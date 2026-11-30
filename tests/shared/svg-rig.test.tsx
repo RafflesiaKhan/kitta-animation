@@ -68,6 +68,23 @@ describe('svg rig pack contract', () => {
     expect(right.parts.find((p) => p.id === 'forearm-left')!.parent).toBe('arm-left');
   });
 
+  it('mirrors an authored rest pose with the view geometry', () => {
+    const art = fixtureArt();
+    const left = { ...art['profile-left'], rest: {
+      body: { x: 12, y: 4 }, head: { rotate: 6 },
+      'arm-left': { rotate: 7, scaleX: 1.1, scaleY: 0.9 }, 'hand-left': { variant: 'open' },
+    } };
+    const right = mirrorView(left);
+    const withRest = assemblePack({ ...art, 'profile-left': left, 'profile-right': right }, 'human', { head: { rotate: 2 } });
+    expect(validateSvgRigPack(withRest)).toEqual([]);
+    expect(withRest.views['profile-right'].rest).toStrictEqual({
+      body: { x: -12, y: 4 }, head: { rotate: -6 },
+      'arm-right': { rotate: -7, scaleX: 1.1, scaleY: 0.9 }, 'hand-right': { variant: 'open' },
+    });
+    expect(mirrorView(right).rest).toStrictEqual(left.rest);
+    expect(mirrorView(art['profile-left'])).not.toHaveProperty('rest');
+  });
+
   it('sanitises per-use options', () => {
     expect(rigOptions({ view: 'back', framing: 'full', proportions: { legLength: 9, headScale: 1.1, bogus: 2 }, pack: 'x' }))
       .toEqual({ view: 'back', framing: 'full', proportions: { legLength: 1.25, headScale: 1.1 } });

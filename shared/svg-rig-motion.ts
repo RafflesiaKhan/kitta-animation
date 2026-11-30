@@ -228,6 +228,13 @@ export function mirrorView(art: ViewArt): ViewArt {
   return {
     ...art,
     mouthPart: art.mouthPart && swapSide(art.mouthPart),
+    ...(art.rest ? {
+      rest: Object.fromEntries(Object.entries(art.rest).map(([id, { x, rotate, ...t }]) => [swapSide(id), {
+        ...t,
+        ...(x === undefined ? {} : { x: -x }),
+        ...(rotate === undefined ? {} : { rotate: -rotate }),
+      }])),
+    } : {}),
     parts: art.parts.map((p) => ({
       ...p, id: swapSide(p.id), parent: p.parent && swapSide(p.parent),
       x: p.parent === null ? 1000 - p.x : -p.x,
