@@ -1,4 +1,4 @@
-import { placeParts } from './svg-rig-eval';
+import { placeParts, type Matrix } from './svg-rig-eval';
 import type { Pt } from './svg-rig-measure';
 import {
   SVG_RIG_ACTIONS, SVG_RIG_EXPRESSIONS, SVG_RIG_GESTURES, SVG_RIG_VIEWS,
@@ -217,8 +217,18 @@ export function solveArm(shoulder: Pt, upper: number, fore: number, target: Pt, 
   return { arm: shortAngle(aim + bend * shoulderAngle), forearm: -bend * elbowAngle };
 }
 
+// Undo the common parent's affine transform before applying local joint rotations.
+function parentPoint(point: Pt, matrix?: Matrix): Pt {
+  if (!matrix) return point;
+  const [a, b, c, d, tx, ty] = matrix;
+  const x = point.x - tx, y = point.y - ty, det = a * d - b * c;
+  return { x: (d * x - c * y) / det, y: (a * y - b * x) / det };
+}
+
 export function bindReach(gestures: SvgRigPack['gestures'], front: ViewArt): SvgRigPack['gestures'] {
-  const joints = new Map(placeParts(bindView(front), front.rest ?? {}).map(({ id, matrix }) =>
+  const placed = placeParts(bindView(front), front.rest ?? {});
+  const matrices = new Map(placed.map(p => [p.id, p.matrix]));
+  const joints = new Map(placed.map(({ id, matrix }) =>
     [id, { x: matrix[4], y: matrix[5] }] as const));
   const midpoint = (a?: Pt, b?: Pt) => a && b && ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
   const shoulders = midpoint(joints.get('arm-left'), joints.get('arm-right'));
@@ -231,7 +241,7 @@ export function bindReach(gestures: SvgRigPack['gestures'], front: ViewArt): Svg
   for (const gesture of SVG_RIG_GESTURES) {
     const reach = REACH[gesture];
     if (!reach) continue;
-    const rotations = new Map<string, number>();
+    const rotations = new Map<string, { rotate: number; reachable: boolean }>();
     for (const side of reach.sides) {
       const arm = `arm-${side}`, forearm = `forearm-${side}`;
       const shoulder = joints.get(arm), elbow = joints.get(forearm), wrist = joints.get(`hand-${side}`);
@@ -250,17 +260,28 @@ export function bindReach(gestures: SvgRigPack['gestures'], front: ViewArt): Svg
       const fore = length(elbow, wrist), distance = length(shoulder, target);
       const offset = distance ? 0.45 * fore / distance : 0;
       const goal = { x: target.x + (shoulder.x - target.x) * offset, y: target.y + (shoulder.y - target.y) * offset };
-      const solved = solveArm(shoulder, length(shoulder, elbow), fore, goal, side);
+      const parentId = front.parts.find(p => p.id === arm)?.parent;
+      const parent = parentId ? matrices.get(parentId) : undefined;
+      const s = parentPoint(shoulder, parent), e = parentPoint(elbow, parent);
+      const w = parentPoint(wrist, parent), g = parentPoint(goal, parent);
+      const upper = length(s, e), lower = length(e, w), reachDistance = length(s, g);
+      const reachable = reachDistance >= Math.abs(upper - lower) && reachDistance <= upper + lower;
+      const solved = solveArm(s, upper, lower, g, side);
       // Clip rotations add to the authored segment bearings, including the effective front rest pose.
-      const upperBearing = bearing(shoulder, elbow);
-      rotations.set(arm, shortAngle(solved.arm - upperBearing));
-      rotations.set(forearm, shortAngle(solved.forearm - bearing(elbow, wrist) + upperBearing));
+      const upperBearing = bearing(s, e);
+      rotations.set(arm, { rotate: shortAngle(solved.arm - upperBearing), reachable });
+      rotations.set(forearm, { rotate: shortAngle(solved.forearm - bearing(e, w) + upperBearing), reachable });
     }
     const clip = gestures[gesture];
     bound[gesture] = { ...clip, tracks: clip.tracks.map(track => {
-      const rotate = rotations.get(track.part);
-      return rotate === undefined ? track : { ...track, keys: track.keys.map(key =>
-        key.at > 0 && key.at < 1 && key.rotate !== undefined ? { ...key, rotate } : key) };
+      const binding = rotations.get(track.part);
+      const hold = track.keys.find(key => key.at > 0 && key.at < 1 && key.rotate !== undefined)?.rotate;
+      if (!binding || hold === undefined) return track;
+      return { ...track, keys: track.keys.map(key => {
+        if (key.at <= 0 || key.at >= 1 || key.rotate === undefined) return key;
+        const variation = binding.reachable ? key.rotate - hold : 0;
+        return { ...key, rotate: binding.rotate + variation };
+      }) };
     }) };
   }
   return bound;

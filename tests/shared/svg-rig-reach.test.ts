@@ -60,3 +60,36 @@ describe('two-bone arm reach', () => {
     }
   }
 });
+
+it('keeps the scratch motion around a reachable hold and clamps an unreachable scratch', () => {
+  const art = fixtureArt();
+  for (const part of art.front.parts.filter(p => /^(forearm|hand)-right$/.test(p.id))) {
+    part.x *= 1.5;
+    part.y *= 1.5;
+  }
+  const forearmKeys = (clip: typeof GESTURE_CLIPS['scratch-head']) =>
+    clip.tracks.find(track => track.part === 'forearm-right')!.keys;
+  const source = forearmKeys(GESTURE_CLIPS['scratch-head']);
+  const bound = forearmKeys(assemblePack(art, 'human').gestures['scratch-head']);
+  const clamped = forearmKeys(fixturePack().gestures['scratch-head']);
+  expect(bound.map(key => key.at)).toEqual(source.map(key => key.at));
+  for (let i = 1; i < source.length - 1; i++) {
+    expect(bound[i].rotate! - bound[1].rotate!).toBeCloseTo(source[i].rotate! - source[1].rotate!);
+    expect(clamped[i].rotate).toBe(clamped[1].rotate);
+  }
+});
+
+it('reaches the world-space think target under nonuniform body scale', () => {
+  const pack = assemblePack(fixtureArt(), 'human', { body: { scaleX: 1.5 } });
+  const view = pack.views.front;
+  const joints = placeParts(view, view.rest!);
+  const point = (id: string, parts = joints) => {
+    const [, , , , x, y] = parts.find(p => p.id === id)!.matrix;
+    return { x, y };
+  };
+  const mouth = point('mouth'), shoulder = point('arm-right');
+  const offset = 0.45 * distance(point('forearm-right'), point('hand-right')) / distance(mouth, shoulder);
+  const expected = { x: mouth.x + (shoulder.x - mouth.x) * offset, y: mouth.y + (shoulder.y - mouth.y) * offset };
+  const pose = performancePose(pack, view, { expression: 'neutral', gesture: 'think', gestureProgress: 0.5, blink: false, mouth: 'X', bob: 0 });
+  expect(distance(point('hand-right', placeParts(view, pose)), expected)).toBeLessThan(1);
+});
