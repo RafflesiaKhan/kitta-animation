@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { SVG_RIG_ACTIONS, SVG_RIG_EXPRESSIONS, SVG_RIG_GESTURES, SVG_RIG_VIEWS, rigOptions, validateSvgRigPack, validateSvgRigView, type SvgRigCharacter } from '../../shared/svg-rig';
 import { fixtureArt, fixturePack } from '../../shared/svg-rig-fixture';
-import { bindView, mirrorPath, mirrorView } from '../../shared/svg-rig-motion';
+import { assemblePack, bindView, mirrorPath, mirrorView } from '../../shared/svg-rig-motion';
 import { performancePose, poseRig, rigMotionFor } from '../../shared/svg-rig-eval';
 import { SvgRigCharacterView } from '../../shared/character/SvgRigCharacter';
 import { CharacterView } from '../../shared/character/CharacterView';
@@ -25,6 +25,27 @@ describe('svg rig pack contract', () => {
     expect(Object.keys(pack.gestures)).toEqual([...SVG_RIG_GESTURES]);
     expect(Object.keys(pack.actions)).toEqual([...SVG_RIG_ACTIONS]);
     expect(pack.views.back.mouthPart).toBeNull();
+  });
+
+  it('keeps a view-specific rest when assembling with a default', () => {
+    const art = fixtureArt();
+    const rest = { head: { rotate: 6 }, body: { rotate: -3, x: 12 } };
+    const frontRest = { head: { rotate: -10 }, body: { rotate: 6, x: -20 } };
+    const withRest = assemblePack({ ...art, front: { ...art.front, rest: frontRest } }, 'human', rest);
+    expect(validateSvgRigPack(withRest)).toEqual([]);
+    expect(withRest.views.front.rest).toEqual(frontRest);
+    for (const view of SVG_RIG_VIEWS.slice(1)) expect(withRest.views[view].rest).toEqual(rest);
+  });
+
+  it('rejects out-of-bound rest', () => {
+    const front = pack.views.front;
+    expect(validateSvgRigView({ ...front, rest: { head: { rotate: 25 } } }).join()).toMatch(/rest: head rotate/);
+    expect(validateSvgRigView({ ...front, rest: { body: { rotate: -6.1, x: 20.1 } } })).toEqual([
+      expect.stringMatching(/rest: body rotate/), expect.stringMatching(/rest: body x/),
+    ]);
+    expect(validateSvgRigView({ ...front, rest: { unknown: { rotate: 1 }, head: { scaleX: 0 } } })).toEqual([
+      expect.stringMatching(/rest: missing part unknown/), expect.stringMatching(/rest.head.scaleX/),
+    ]);
   });
 
   it('rejects unsafe or incomplete artwork', () => {
@@ -55,6 +76,41 @@ describe('svg rig pack contract', () => {
 });
 
 describe('svg rig composition', () => {
+  it('preserves the legacy neutral front markup', () => {
+    expect(svg({})).toMatchSnapshot();
+  });
+
+  it('applies a view rest posture under every expression and motion', () => {
+    const rest = { head: { rotate: 6 }, body: { rotate: -3, x: 12 } };
+    const withRest = assemblePack(fixtureArt(), 'human', rest);
+    expect(validateSvgRigPack(withRest)).toEqual([]);
+    const pose = (frame: FrameState) => performancePose(withRest, withRest.views.front, frame);
+    const legacy = (frame: FrameState) => performancePose(pack, pack.views.front, frame);
+    expect(pose(REST).head.rotate).toBeCloseTo(6 + (legacy(REST).head.rotate ?? 0));
+    const nod: FrameState = { ...REST, gesture: 'nod', gestureProgress: 0.25, timeMs: 1000 };
+    expect(pose(nod).head.rotate).toBeCloseTo(6 + (legacy(nod).head.rotate ?? 0));
+    expect(pose(nod).head.y).toBe(10);
+    for (const expression of SVG_RIG_EXPRESSIONS) {
+      for (const gesture of ['none', ...SVG_RIG_GESTURES, ...SVG_RIG_ACTIONS]) {
+        const frame: FrameState = { ...REST, expression: expression as FrameState['expression'], gesture, gestureProgress: 0.4, timeMs: 1000 };
+        const base = legacy(frame);
+        const posed = pose(frame);
+        expect(posed.head.rotate).toBeCloseTo(6 + (base.head.rotate ?? 0));
+        expect(posed.body.rotate).toBeCloseTo(-3 + (base.body.rotate ?? 0));
+        expect(posed.body.x).toBeCloseTo(12 + (base.body.x ?? 0));
+      }
+    }
+  });
+
+  it('keeps arm rest transforms when a gesture replaces the action on that arm', () => {
+    const withRest = assemblePack(fixtureArt(), 'human', { 'arm-right': { rotate: 7, x: 4, scaleX: 1.1 } });
+    expect(validateSvgRigPack(withRest)).toEqual([]);
+    const frame = { ...REST, gesture: 'wave', gestureProgress: 0.5, timeMs: 1000 };
+    const pose = performancePose(withRest, withRest.views.front, frame);
+    expect(pose['arm-right']).toEqual({ rotate: -133, x: 4, scaleX: 1.1 });
+    expect(pose['arm-left'].rotate).toBeCloseTo(1.5);
+  });
+
   it('is deterministic: the same frame always draws the same markup, in any seek order', () => {
     const frames = [0, 700, 1300, 2600].map((ms) => ({ ...REST, timeMs: ms, gesture: 'wave', gestureProgress: ms / 2600 }));
     const forward = frames.map((f) => svg(f));

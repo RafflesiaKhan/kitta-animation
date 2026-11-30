@@ -9,7 +9,7 @@ import {
 // needs artwork; the motion is written once here and bound to each view when the pack is assembled.
 
 /** The artwork of one view: what a model (or the fixture) draws. Poses are added by `bindView`. */
-export type ViewArt = Pick<SvgRigView, 'parts' | 'mouthPart' | 'waistY' | 'groundY'>;
+export type ViewArt = Pick<SvgRigView, 'parts' | 'mouthPart' | 'waistY' | 'groundY' | 'rest'>;
 
 type Face = {
   brow?: number; browY?: number; browIn?: number; eye?: number; eyeVariant?: string; look?: [number, number];
@@ -182,8 +182,12 @@ export function bindClip(c: RigClip, views: RigPart[][]): RigClip {
 export const bindView = (art: ViewArt): SvgRigView => ({ ...art, expressions: expressionsFor(art.parts), blink: blinkFor(art.parts) });
 
 /** A complete pack from the six views' artwork: shared expressions, blink, gestures and actions bound to them. */
-export function assemblePack(art: Record<SvgRigViewId, ViewArt>, bodyFamily: SvgRigPack['bodyFamily']): SvgRigPack {
-  const views = Object.fromEntries(SVG_RIG_VIEWS.map((v) => [v, bindView(art[v])])) as Record<SvgRigViewId, SvgRigView>;
+export function assemblePack(art: Record<SvgRigViewId, ViewArt>, bodyFamily: SvgRigPack['bodyFamily'], rest?: RigPose): SvgRigPack {
+  const views = Object.fromEntries(SVG_RIG_VIEWS.map((v) => {
+    const view = bindView(art[v]);
+    if (view.rest === undefined && rest !== undefined) view.rest = rest;
+    return [v, view];
+  })) as Record<SvgRigViewId, SvgRigView>;
   const parts = SVG_RIG_VIEWS.map((v) => art[v].parts);
   return {
     version: 1, bodyFamily, views,

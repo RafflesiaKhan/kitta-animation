@@ -26,7 +26,7 @@ export interface RigTransform { x?:number; y?:number; rotate?:number; scaleX?:nu
 export type RigPose = Record<string,RigTransform>;
 export interface RigKey extends RigTransform { at:number }
 export interface RigClip { durationMs:number; loop:boolean; tracks:{part:string;keys:RigKey[]}[] }
-export interface SvgRigView { parts:RigPart[]; expressions:Record<SvgRigExpression,RigPose>; mouthPart:string|null; blink:RigPose; waistY:number; groundY:number }
+export interface SvgRigView { parts:RigPart[]; expressions:Record<SvgRigExpression,RigPose>; mouthPart:string|null; blink:RigPose; waistY:number; groundY:number; rest?:RigPose }
 export interface SvgRigPack {
  version:1; bodyFamily:'human'|'upright-animal';
  views:Record<SvgRigViewId,SvgRigView>;
@@ -104,6 +104,13 @@ export function validateSvgRigView(value:unknown):string[]{
  if(!object(value.expressions))e.push('view: missing expressions');
  else for(const expression of SVG_RIG_EXPRESSIONS)e.push(...poseErrors(value.expressions[expression],`expression ${expression}`,parts));
  e.push(...poseErrors(value.blink,'blink',parts));
+ if(value.rest!==undefined){
+  e.push(...poseErrors(value.rest,'rest',parts));
+  if(object(value.rest))for(const [part,key,max] of [['head','rotate',10],['body','rotate',6],['body','x',20]] as const){
+   const t=value.rest[part];
+   if(object(t)&&t[key]!==undefined&&!finite(t[key],-max,max))e.push(`rest: ${part} ${key} must be within ±${max}`);
+  }
+ }
  if(value.mouthPart!==null){
   if(typeof value.mouthPart!=='string'||!parts.has(value.mouthPart))e.push('view: missing mouth part');
   else for(const shape of [...SVG_RIG_MOUTHS,...SVG_RIG_MOUTH_EXTRAS])if(!parts.get(value.mouthPart)?.variants?.[shape])e.push(`mouth: missing ${shape}`);

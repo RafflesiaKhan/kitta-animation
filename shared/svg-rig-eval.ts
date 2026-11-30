@@ -92,14 +92,18 @@ export function performancePose(pack: SvgRigPack, view: SvgRigView, frame: Frame
   const ids = new Set(view.parts.map((p) => p.id));
   const expr = (name: string) => view.expressions[name as SvgRigExpression] ?? view.expressions.neutral ?? {};
   const blend = frame.fromExpression !== undefined && frame.blend !== undefined ? Math.min(1, Math.max(0, frame.blend)) : 1;
-  let pose: RigPose = {};
+  const pose: RigPose = {};
   const add = (p: RigPose, replaceArms = false) => {
     for (const [id, t] of Object.entries(p)) {
       if (!ids.has(id)) continue;
-      pose[id] = replaceArms && ARM.test(id) ? combine(stripRest(pose[id]), t) : combine(pose[id], t);
+      const prior = pose[id];
+      // On a gesturing arm, discard prior motion but keep the view's rest transform and the current variant.
+      const base = replaceArms && ARM.test(id) ? { ...view.rest?.[id], variant: prior?.variant } : prior;
+      pose[id] = combine(base, t);
     }
   };
-  // body action first (idle when nothing plays), then the gesture, which owns the arm channels it moves
+  if (view.rest) add(view.rest);
+  // body action (idle when nothing plays), then the gesture, which owns the arm channels it moves
   const motion = rigMotionFor(frame.gesture);
   const time = frame.timeMs ?? 0;
   const action = motion.action ? pack.actions[motion.action] : undefined;
@@ -134,9 +138,6 @@ export function performancePose(pack: SvgRigPack, view: SvgRigView, frame: Frame
   add(extra);
   return pose;
 }
-
-/** The arm channel without its idle sway, so a gesture fully owns it. */
-const stripRest = (t?: RigTransform): RigTransform => (t?.variant ? { variant: t.variant } : {});
 
 /** World matrices from the hierarchy; proportions scale segments locally and move descendants' joints with them. */
 export function placeParts(view: SvgRigView, pose: RigPose, proportions: RigProportions = {}): PlacedPart[] {
