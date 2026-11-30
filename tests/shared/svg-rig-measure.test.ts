@@ -138,6 +138,39 @@ describe('rig skeleton from body measurement', () => {
     expect(Object.values(joints).every(({ x, y }) => Number.isFinite(x) && Number.isFinite(y))).toBe(true);
   });
 
+  it.each([
+    ['hip-left', 'hip-right', { x: 0.90, y: 0.54 }],
+    ['hip-right', 'hip-left', { x: 0.10, y: 0.56 }],
+  ] as const)('uses the measured %s to place the missing %s', (measured, missing, point) => {
+    const m: BodyMeasure = {
+      ...full, visible: 'to-waist',
+      points: {
+        ...full.points, [measured]: point, [missing]: null,
+        'knee-left': null, 'knee-right': null, 'ankle-left': null, 'ankle-right': null,
+      },
+    };
+    expect(measureProblems(m)).toEqual([]);
+    const rig = skeletonFromMeasure(m, 0.5);
+    expect(rig.joints[measured]).toEqual(toCanvas(point, rig));
+    expect(rig.joints['hip-left'].x).toBeLessThan(rig.joints['hip-right'].x);
+    expect(rig.joints['hip-left'].y).toBeCloseTo(rig.joints['hip-right'].y);
+  });
+
+  it('preserves ankles near the crown without blowing up the transform', () => {
+    const left = { x: 0.29, y: 0.06005 };
+    const right = { x: 0.67, y: 0.06015 };
+    const m: BodyMeasure = {
+      ...full, points: { ...full.points, 'ankle-left': left, 'ankle-right': right },
+    };
+    expect(measureProblems(m)).toEqual([]);
+    const rig = skeletonFromMeasure(m, 0.5);
+    expect(rig.pictureBox.height).toBe(880);
+    expect(rig.joints.hips.y).toBeLessThan(rig.groundY);
+    expect(rig.joints['ankle-left']).toEqual(toCanvas(left, rig));
+    expect(rig.joints['ankle-right']).toEqual(toCanvas(right, rig));
+    expect(rig.joints['ankle-left'].y).toBeLessThan(rig.joints['ankle-right'].y);
+  });
+
   it('keeps the transform finite and upright when measured ankles give a degenerate scale', () => {
     const rig = skeletonFromMeasure({
       ...full,

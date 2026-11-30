@@ -90,8 +90,10 @@ export function skeletonFromMeasure(m: BodyMeasure, aspect: number): RigSkeleton
   if (!measuredLeftHip || !measuredRightHip) inferred.push('torso');
   const hipHalfWidth = (rightShoulder.x - leftShoulder.x) / 4;
   const hipY = measuredLeftHip?.y ?? measuredRightHip?.y ?? neck.y + 1.6 * headHeight;
-  const leftHip = measuredLeftHip ?? { x: neck.x - hipHalfWidth, y: hipY };
-  const rightHip = measuredRightHip ?? { x: neck.x + hipHalfWidth, y: hipY };
+  const hipCenterX = measuredLeftHip ? measuredLeftHip.x + hipHalfWidth
+    : measuredRightHip ? measuredRightHip.x - hipHalfWidth : neck.x;
+  const leftHip = measuredLeftHip ?? { x: hipCenterX - hipHalfWidth, y: hipY };
+  const rightHip = measuredRightHip ?? { x: hipCenterX + hipHalfWidth, y: hipY };
   const hips = between(leftHip, rightHip, 0.5);
 
   const legOffset = m.visible === 'head-shoulders'
@@ -115,8 +117,9 @@ export function skeletonFromMeasure(m: BodyMeasure, aspect: number): RigSkeleton
     ? (measuredLeftAnkle.y + measuredRightAnkle.y) / 2
     : measuredLeftAnkle?.y ?? measuredRightAnkle?.y ?? (leftLeg.ankle.y + rightLeg.ankle.y) / 2;
   const span = ankleY - head.y;
-  // A folded pose can put both ankles at or above the crown.
-  const scale = 880 / (span > Number.EPSILON ? span : 1);
+  const torsoBottom = Math.max(leftShoulder.y, rightShoulder.y, leftHip.y, rightHip.y);
+  // A folded pose can put the ankle line inside the torso.
+  const scale = 880 / (ankleY > torsoBottom && span > Number.EPSILON ? span : 1);
   const width = scale * aspect;
   const scaleX = finite(width) && width > 0 ? width : scale;
   const pictureBox = { x: 500 - hips.x * scaleX, y: 40 - head.y * scale, width: scaleX, height: scale };
