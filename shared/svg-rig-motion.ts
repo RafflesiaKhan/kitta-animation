@@ -225,6 +225,48 @@ function parentPoint(point: Pt, matrix?: Matrix): Pt {
   return { x: (d * x - c * y) / det, y: (a * y - b * x) / det };
 }
 
+// An elbow rotation traces an ellipse after the upper arm's nonuniform scale. Find the
+// crossings with the goal radius, then rotate the shoulder to aim the wrist at the goal.
+function scaledArmReach(elbow: Pt, wrist: Pt, goal: Pt, rest: RigTransform, side: Side) {
+  const origin = { x: 0, y: 0 }, sx = rest.scaleX ?? 1, sy = rest.scaleY ?? 1;
+  const fore = length(elbow, wrist), initial = bearing(elbow, wrist);
+  const radius = length(origin, goal), aim = bearing(origin, goal);
+  const endpoint = (angle: number) => ({
+    x: sx * (elbow.x - fore * Math.sin(angle / degrees)),
+    y: sy * (elbow.y + fore * Math.cos(angle / degrees)),
+  });
+  const error = (angle: number) => Math.abs(length(origin, endpoint(angle)) - radius);
+  const pose = (angle: number) => ({
+    arm: shortAngle(aim - bearing(origin, endpoint(angle)) - (rest.rotate ?? 0)),
+    forearm: shortAngle(angle - initial),
+  });
+  // If no circle crossing exists, align the two bones and point straight at the goal.
+  let result = { ...pose(bearing(origin, elbow)), reachable: false }, bestOutside = -Infinity;
+  const step = 5;
+  for (let angle = -180; angle < 180; angle += step) {
+    const middle = error(angle);
+    if (middle > error(angle - step) || middle > error(angle + step)) continue;
+    // Refine local minima of the absolute radius error, including tangent contacts.
+    let lo = angle - step, hi = angle + step;
+    for (let i = 0; i < 64; i++) {
+      const a = (2 * lo + hi) / 3, b = (lo + 2 * hi) / 3;
+      if (error(a) <= error(b)) hi = b;
+      else lo = a;
+    }
+    const candidate = (lo + hi) / 2;
+    if (error(candidate) > 1e-5) continue;
+    const solved = pose(candidate);
+    const rotation = (solved.arm + (rest.rotate ?? 0)) / degrees;
+    const elbowX = sx * elbow.x * Math.cos(rotation) - sy * elbow.y * Math.sin(rotation);
+    const outside = side === 'right' ? elbowX : -elbowX;
+    if (outside > bestOutside) {
+      result = { ...solved, reachable: true };
+      bestOutside = outside;
+    }
+  }
+  return result;
+}
+
 export function bindReach(gestures: SvgRigPack['gestures'], front: ViewArt): SvgRigPack['gestures'] {
   const placed = placeParts(bindView(front), front.rest ?? {});
   const matrices = new Map(placed.map(p => [p.id, p.matrix]));
@@ -264,6 +306,15 @@ export function bindReach(gestures: SvgRigPack['gestures'], front: ViewArt): Svg
       const parent = parentId ? matrices.get(parentId) : undefined;
       const s = parentPoint(shoulder, parent), e = parentPoint(elbow, parent);
       const w = parentPoint(wrist, parent), g = parentPoint(goal, parent);
+      const armRest = front.rest?.[arm];
+      if (armRest && (armRest.scaleX ?? 1) !== (armRest.scaleY ?? 1)) {
+        const matrix = matrices.get(arm);
+        const solved = scaledArmReach(parentPoint(elbow, matrix), parentPoint(wrist, matrix),
+          { x: g.x - s.x, y: g.y - s.y }, armRest, side);
+        rotations.set(arm, { rotate: solved.arm, reachable: solved.reachable });
+        rotations.set(forearm, { rotate: solved.forearm, reachable: solved.reachable });
+        continue;
+      }
       const upper = length(s, e), lower = length(e, w), reachDistance = length(s, g);
       const reachable = reachDistance >= Math.abs(upper - lower) && reachDistance <= upper + lower;
       const solved = solveArm(s, upper, lower, g, side);

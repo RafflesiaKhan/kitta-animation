@@ -79,8 +79,8 @@ it('keeps the scratch motion around a reachable hold and clamps an unreachable s
   }
 });
 
-it('reaches the world-space think target under nonuniform body scale', () => {
-  const pack = assemblePack(fixtureArt(), 'human', { body: { scaleX: 1.5 } });
+it.each(['body', 'arm-right'])('reaches the world-space think target under nonuniform %s scale', part => {
+  const pack = assemblePack(fixtureArt(), 'human', { [part]: { scaleX: 1.5 } });
   const view = pack.views.front;
   const joints = placeParts(view, view.rest!);
   const point = (id: string, parts = joints) => {
