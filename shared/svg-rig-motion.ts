@@ -1,3 +1,5 @@
+import { placeParts } from './svg-rig-eval';
+import type { Pt } from './svg-rig-measure';
 import {
   SVG_RIG_ACTIONS, SVG_RIG_EXPRESSIONS, SVG_RIG_GESTURES, SVG_RIG_VIEWS,
   type RigClip, type RigKey, type RigPart, type RigPose, type RigShape, type RigTransform,
@@ -181,6 +183,89 @@ export function bindClip(c: RigClip, views: RigPart[][]): RigClip {
 /** Adds the shared expressions and blink to one view's artwork. */
 export const bindView = (art: ViewArt): SvgRigView => ({ ...art, expressions: expressionsFor(art.parts), blink: blinkFor(art.parts) });
 
+type Side = 'left' | 'right';
+type ReachTarget = 'mouth' | 'brow' | 'chest' | 'hip' | 'head-top';
+
+export const REACH: Partial<Record<SvgRigGesture, { sides: Side[]; target: ReachTarget }>> = {
+  think: { sides: ['right'], target: 'mouth' },
+  facepalm: { sides: ['right'], target: 'brow' },
+  'hand-to-chest': { sides: ['right'], target: 'chest' },
+  salute: { sides: ['right'], target: 'brow' },
+  'scratch-head': { sides: ['right'], target: 'head-top' },
+  'hands-on-hips': { sides: ['left', 'right'], target: 'hip' },
+  namaste: { sides: ['left', 'right'], target: 'chest' },
+  'folded-arms': { sides: ['left', 'right'], target: 'chest' },
+};
+
+const degrees = 180 / Math.PI;
+const bearing = (a: Pt, b: Pt) => Math.atan2(a.x - b.x, b.y - a.y) * degrees;
+const length = (a: Pt, b: Pt) => Math.hypot(b.x - a.x, b.y - a.y);
+const shortAngle = (angle: number) => ((angle + 540) % 360) - 180;
+
+/** Two hanging segments, with the elbow on the outer side of the shoulder-to-wrist line. */
+export function solveArm(shoulder: Pt, upper: number, fore: number, target: Pt, side: Side) {
+  const distance = length(shoulder, target), aim = bearing(shoulder, target);
+  if (distance >= upper + fore || distance < Math.abs(upper - fore) || upper <= 0 || fore <= 0) {
+    return { arm: aim, forearm: 0 };
+  }
+  const outward = side === 'right' ? 1 : -1;
+  if (distance === 0) return { arm: -90 * outward, forearm: 180 };
+  const acos = (n: number) => Math.acos(Math.max(-1, Math.min(1, n))) * degrees;
+  const bend = (target.y < shoulder.y ? 1 : -1) * outward;
+  const shoulderAngle = acos((upper ** 2 + distance ** 2 - fore ** 2) / (2 * upper * distance));
+  const elbowAngle = acos((distance ** 2 - upper ** 2 - fore ** 2) / (2 * upper * fore));
+  return { arm: shortAngle(aim + bend * shoulderAngle), forearm: -bend * elbowAngle };
+}
+
+export function bindReach(gestures: SvgRigPack['gestures'], front: ViewArt): SvgRigPack['gestures'] {
+  const joints = new Map(placeParts(bindView(front), front.rest ?? {}).map(({ id, matrix }) =>
+    [id, { x: matrix[4], y: matrix[5] }] as const));
+  const midpoint = (a?: Pt, b?: Pt) => a && b && ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  const shoulders = midpoint(joints.get('arm-left'), joints.get('arm-right'));
+  const hips = midpoint(joints.get('leg-left'), joints.get('leg-right'));
+  const chest = shoulders && hips && {
+    x: shoulders.x + (hips.x - shoulders.x) * 0.35, y: shoulders.y + (hips.y - shoulders.y) * 0.35,
+  };
+  const mouth = joints.get(front.mouthPart ?? 'mouth');
+  const bound = { ...gestures };
+  for (const gesture of SVG_RIG_GESTURES) {
+    const reach = REACH[gesture];
+    if (!reach) continue;
+    const rotations = new Map<string, number>();
+    for (const side of reach.sides) {
+      const arm = `arm-${side}`, forearm = `forearm-${side}`;
+      const shoulder = joints.get(arm), elbow = joints.get(forearm), wrist = joints.get(`hand-${side}`);
+      if (!shoulder || !elbow || !wrist) continue;
+      const outward = side === 'left' ? -1 : 1;
+      const brow = joints.get(`brow-${side}`);
+      let target: Pt | undefined;
+      switch (reach.target) {
+        case 'mouth': target = mouth; break;
+        case 'hip': target = joints.get(`leg-${side}`); break;
+        case 'brow': target = brow && { x: brow.x + (gesture === 'salute' ? 40 * outward : 0), y: brow.y }; break;
+        case 'chest': target = chest && { x: chest.x - (gesture === 'folded-arms' ? 60 * outward : 0), y: chest.y }; break;
+        case 'head-top': target = brow && mouth && { x: brow.x, y: brow.y - 0.6 * (mouth.y - brow.y) }; break;
+      }
+      if (!target) continue;
+      const fore = length(elbow, wrist), distance = length(shoulder, target);
+      const offset = distance ? 0.45 * fore / distance : 0;
+      const goal = { x: target.x + (shoulder.x - target.x) * offset, y: target.y + (shoulder.y - target.y) * offset };
+      const solved = solveArm(shoulder, length(shoulder, elbow), fore, goal, side);
+      // Clip rotations add to the authored segment bearings, including the effective front rest pose.
+      const upperBearing = bearing(shoulder, elbow);
+      rotations.set(arm, shortAngle(solved.arm - upperBearing));
+      rotations.set(forearm, shortAngle(solved.forearm - bearing(elbow, wrist) + upperBearing));
+    }
+    const clip = gestures[gesture];
+    bound[gesture] = { ...clip, tracks: clip.tracks.map(track => {
+      const rotate = rotations.get(track.part);
+      return rotate === undefined ? track : { ...track, keys: track.keys.map(key =>
+        key.at > 0 && key.at < 1 && key.rotate !== undefined ? { ...key, rotate } : key) };
+    }) };
+  }
+  return bound;
+}
+
 /** A complete pack from the six views' artwork: shared expressions, blink, gestures and actions bound to them. */
 export function assemblePack(art: Record<SvgRigViewId, ViewArt>, bodyFamily: SvgRigPack['bodyFamily'], rest?: RigPose): SvgRigPack {
   const views = Object.fromEntries(SVG_RIG_VIEWS.map((v) => {
@@ -189,9 +274,10 @@ export function assemblePack(art: Record<SvgRigViewId, ViewArt>, bodyFamily: Svg
     return [v, view];
   })) as Record<SvgRigViewId, SvgRigView>;
   const parts = SVG_RIG_VIEWS.map((v) => art[v].parts);
+  const gestures = Object.fromEntries(SVG_RIG_GESTURES.map((g) => [g, bindClip(GESTURE_CLIPS[g], parts)])) as SvgRigPack['gestures'];
   return {
     version: 1, bodyFamily, views,
-    gestures: Object.fromEntries(SVG_RIG_GESTURES.map((g) => [g, bindClip(GESTURE_CLIPS[g], parts)])) as SvgRigPack['gestures'],
+    gestures: bindReach(gestures, views.front),
     actions: Object.fromEntries(SVG_RIG_ACTIONS.map((a) => [a, bindClip(ACTION_CLIPS[a], parts)])) as SvgRigPack['actions'],
   };
 }
