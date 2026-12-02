@@ -86,19 +86,21 @@ describe('skeletonDrift', () => {
     expect(skeletonDrift(front, skeleton)).toEqual([expect.stringMatching(/torso width/i)]);
   });
 
-  it('keeps attached torso details but ignores unrelated roots and the tail subtree', () => {
-    const { front, skeleton } = haru();
-    front.parts.find(p => p.id === 'torso')!.shapes = [
-      { kind: 'rect', x: -180, width: 360, height: 100, fill: '#000' },
-    ];
-    front.parts.push(
-      { id: 'coat', parent: 'torso', x: 180, y: 0, shapes: [{ kind: 'rect', width: 50, height: 20, fill: '#000' }] },
-      { id: 'backdrop', parent: null, x: 0, y: 0, shapes: [{ kind: 'rect', width: 1000, height: 1000, fill: '#000' }] },
-      { id: 'tail-base', parent: 'body', x: 200, y: 0, shapes: [] },
-      { id: 'tuft', parent: 'tail-base', x: 250, y: 0, shapes: [{ kind: 'ellipse', rx: 30, ry: 30, fill: '#000' }] },
-    );
-    expect(skeletonDrift(front, skeleton)).toEqual([]);
-  });
+  it.each(['tail', 'tail-base', 'fox-tail', 'fox-tail-base'])(
+    'keeps trunk clothing but ignores unrelated roots and the %s subtree', tailId => {
+      const { front, skeleton } = haru();
+      front.parts.find(p => p.id === 'torso')!.shapes = [
+        { kind: 'rect', x: -180, width: 360, height: 100, fill: '#000' },
+      ];
+      front.parts.push(
+        { id: 'tailcoat', parent: 'torso', x: 180, y: 0, shapes: [{ kind: 'rect', width: 50, height: 20, fill: '#000' }] },
+        { id: 'backdrop', parent: null, x: 0, y: 0, shapes: [{ kind: 'rect', width: 1000, height: 1000, fill: '#000' }] },
+        { id: tailId, parent: 'body', x: 200, y: 0, shapes: [] },
+        { id: 'tuft', parent: tailId, x: 250, y: 0, shapes: [{ kind: 'ellipse', rx: 30, ry: 30, fill: '#000' }] },
+      );
+      expect(skeletonDrift(front, skeleton)).toEqual([]);
+    },
+  );
 
   it.each<RigShape>([
     { kind: 'rect', x: -215, width: 430, height: 100, fill: 'none' },

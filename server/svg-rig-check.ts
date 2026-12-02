@@ -127,7 +127,7 @@ export function skeletonDrift(art: ViewArt, sk: RigSkeleton, tolerance = 15): st
     const seen = new Set<string>();
     for (let part: string | null = id; part; part = parents.get(part) ?? null) {
       if (part === 'body') return true;
-      if (JOINTS.has(part) || /^tail(?:-|$)/.test(part) || seen.has(part)) return false;
+      if (JOINTS.has(part) || /(?:^|-)tail(?:-|$)/.test(part) || seen.has(part)) return false;
       seen.add(part);
     }
     return false;
