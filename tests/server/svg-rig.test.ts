@@ -9,7 +9,7 @@ import { Resvg } from '@resvg/resvg-js';
 import { CHARACTERS_DIR } from '../../server/characters';
 import { setSettingsFileForTests, resetSettingsCache } from '../../server/settings';
 import { publishRig, readRig, readRigWith, listRigs, RigStorageError } from '../../server/svg-rig-storage';
-import { cancelRigJob, discardRigJob, getRigJob, listRigJobs, resumeRigJob, rigModels, setRigChatForTests, startRigJob, viewProblems } from '../../server/svg-rig-create';
+import { cancelRigJob, discardRigJob, getRigJob, listRigJobs, resumeRigJob, rigJobFile, rigModels, setRigChatForTests, startRigJob, viewProblems } from '../../server/svg-rig-create';
 import { hydrateScene, snapshotScene } from '../../server/scene';
 import { AnthropicError } from '../../server/anthropic';
 import { recordUsage } from '../../server/usage';
@@ -229,14 +229,14 @@ describe('svg rig generation job', () => {
     expect((await readRig(job.id)).pack?.views.front.rest?.head?.rotate).toBe(4);
   });
 
-  it('shares one run between concurrent Resume calls', async () => {
+  it.each(['same', 'upper'])('shares one run between concurrent Resume calls (%s case)', async casing => {
     script.measure = () => { throw new AnthropicError('no_credit'); };
     const failed = await settle((await start({ paintFront: 'always' })).id);
     expect(failed.stage).toBe('failed');
     calls.length = 0;
     script.measure = () => full;
     vi.mocked(paint).mockResolvedValue(png);
-    await Promise.all([resumeRigJob(failed.id), resumeRigJob(failed.id)]);
+    await Promise.all([resumeRigJob(failed.id), resumeRigJob(casing === 'upper' ? failed.id.toUpperCase() : failed.id)]);
     expect((await settle(failed.id)).stage).toBe('done');
     expect(calls.filter(c => c.tool === 'measure_body')).toHaveLength(2);
     expect(paint).toHaveBeenCalledTimes(1);
@@ -282,6 +282,23 @@ describe('svg rig generation job', () => {
     expect(paint).not.toHaveBeenCalled();
   });
 
+  it('uses the same work files and discard reservation for uppercase IDs', async () => {
+    script.measure = () => { throw new AnthropicError('no_credit'); };
+    const job = await settle((await start()).id);
+    const upper = job.id.toUpperCase();
+    expect((await getRigJob(upper)).id).toBe(job.id);
+    expect(rigJobFile(upper, 'reference.png')).toBe(join(CHARACTERS_DIR, job.id, 'work', 'reference.png'));
+    expect(rigJobFile(upper, 'rig-job.json')).toBeNull();
+    calls.length = 0;
+    const [discarded, resumed, discardedAgain] = await Promise.allSettled([
+      discardRigJob(job.id), resumeRigJob(upper), discardRigJob(upper),
+    ]);
+    expect(discarded.status).toBe('fulfilled');
+    for (const result of [resumed, discardedAgain])
+      expect(result).toMatchObject({ status: 'rejected', reason: { code: 'busy' } });
+    expect(calls).toHaveLength(0);
+  });
+
   it('aborts an in-flight painting before measurement or drawing', async () => {
     vi.mocked(paint).mockImplementation((_provider, _prompt, _refs, _shape, signal) =>
       new Promise((_resolve, reject) => {
@@ -290,7 +307,10 @@ describe('svg rig generation job', () => {
       }));
     const job = await start({ paintFront: 'always' });
     await vi.waitFor(() => expect(paint).toHaveBeenCalledTimes(1));
-    expect((await cancelRigJob(job.id)).stage).toBe('cancelled');
+    try {
+      expect((await getRigJob(job.id.toUpperCase())).stage).toBe('paint');
+      expect((await cancelRigJob(job.id.toUpperCase())).stage).toBe('cancelled');
+    } finally { await cancelRigJob(job.id); }
     expect(vi.mocked(paint).mock.calls[0][4]?.aborted).toBe(true);
     expect(calls.map(c => c.tool)).toEqual(['describe_character', 'measure_body']);
     expect(existsSync(join(CHARACTERS_DIR, job.id, 'work', 'painted.png'))).toBe(false);

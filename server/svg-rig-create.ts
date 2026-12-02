@@ -156,8 +156,13 @@ const FINAL_SHEET: Parameters<typeof renderSheet>[1] = [
 
 // ---------- jobs ----------
 
-export async function getRigJob(id: string): Promise<RigJob> {
+function jobId(id: string): string {
   if (!UUID_RE.test(id)) throw new RigJobError('not_found');
+  return id.toLowerCase();
+}
+
+export async function getRigJob(rawId: string): Promise<RigJob> {
+  const id = jobId(rawId);
   let job: RigJob;
   try { job = JSON.parse(await readFile(join(workOf(id), 'rig-job.json'), 'utf8')) as RigJob; } catch { throw new RigJobError('not_found'); }
   job.paintFront ??= 'auto';
@@ -170,14 +175,15 @@ export async function getRigJob(id: string): Promise<RigJob> {
 /** Unfinished jobs (running, failed, cancelled or interrupted), newest first. */
 export async function listRigJobs(): Promise<RigJob[]> {
   if (!existsSync(CHARACTERS_DIR)) return [];
-  const ids = (await readdir(CHARACTERS_DIR)).filter((d) => UUID_RE.test(d) && existsSync(join(workOf(d), 'rig-job.json')));
+  const ids = (await readdir(CHARACTERS_DIR)).filter(d => UUID_RE.test(d)).map(d => d.toLowerCase())
+    .filter(id => existsSync(join(workOf(id), 'rig-job.json')));
   const jobs = await Promise.all(ids.map((id) => getRigJob(id).catch(() => null)));
   return jobs.filter((j): j is RigJob => j !== null && j.stage !== 'done').sort((a, b) => b.startedAt.localeCompare(a.startedAt));
 }
 
 export function rigJobFile(id: string, file: string): string | null {
   if (!UUID_RE.test(id) || !(RIG_WORK_FILES as readonly string[]).includes(file)) return null;
-  const p = join(workOf(id), file);
+  const p = join(workOf(id.toLowerCase()), file);
   return existsSync(p) ? p : null;
 }
 
@@ -209,7 +215,8 @@ async function saveJob(job: RigJob): Promise<void> {
   await checkpoint(join(workOf(job.id), 'rig-job.json'), JSON.stringify(job, null, 2));
 }
 
-export async function resumeRigJob(id: string): Promise<RigJob> {
+export async function resumeRigJob(rawId: string): Promise<RigJob> {
+  const id = jobId(rawId);
   return launch(id, async () => {
     const job = await getRigJob(id);
     if (job.stage === 'done') throw new RigJobError('busy');
@@ -227,7 +234,8 @@ export async function resumeRigJob(id: string): Promise<RigJob> {
   });
 }
 
-export async function cancelRigJob(id: string): Promise<RigJob> {
+export async function cancelRigJob(rawId: string): Promise<RigJob> {
+  const id = jobId(rawId);
   const job = await getRigJob(id);
   const r = running.get(id);
   if (r) { r.ac.abort(); await r.done; }
@@ -235,7 +243,8 @@ export async function cancelRigJob(id: string): Promise<RigJob> {
   return getRigJob(id);
 }
 
-export async function discardRigJob(id: string): Promise<void> {
+export async function discardRigJob(rawId: string): Promise<void> {
+  const id = jobId(rawId);
   if (discarding.has(id)) throw new RigJobError('busy');
   discarding.add(id);
   const active = running.get(id);
