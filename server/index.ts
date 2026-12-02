@@ -527,7 +527,7 @@ export function createApp(options: { backgroundsDir?: string } = {}) {
   };
 
   app.get('/api/rig-models', (_req, res) => {
-    res.json({ models: rigModels() });
+    res.json({ models: rigModels(), painters: imageProviders() });
   });
 
   app.get('/api/rig-jobs', async (_req, res) => {
@@ -542,11 +542,16 @@ export function createApp(options: { backgroundsDir?: string } = {}) {
       const provider = req.body?.provider === 'anthropic' || req.body?.provider === 'openai' ? req.body.provider : null;
       const model = typeof req.body?.model === 'string' ? req.body.model : '';
       if (err || !ref || !IMAGE_TYPES.includes(ref.mimetype)) return res.status(400).json({ error: 'Add a reference picture: PNG, JPEG or WebP, up to 10 MB.' });
+      const paintFront = req.body?.paintFront ?? 'auto';
+      const painters = imageProviders();
+      const painter = req.body?.painter ?? painters[0] ?? null;
+      if (!['auto', 'always', 'never'].includes(paintFront) || (painter !== null && !painters.includes(painter)))
+        return res.status(400).json({ error: 'Invalid paint mode or unavailable painter.' });
       if (!provider || description.length > 400 || name.length > 40) return res.status(400).json({ error: 'Invalid request' });
       try {
         const reference = await toPng(ref.buffer, false).catch(() => null);
         if (!reference) return res.status(400).json({ error: 'That picture could not be read.' });
-        res.json({ job: await startRigJob({ name, description, provider, model, reference }) });
+        res.json({ job: await startRigJob({ name, description, provider, model, reference, paintFront, painter }) });
       } catch (e) {
         sendRigJobError(res, e);
       }

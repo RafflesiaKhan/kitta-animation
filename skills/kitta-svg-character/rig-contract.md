@@ -14,7 +14,7 @@ Required parts (in every view, even when empty — use `shapes: []` for a part y
 
 | id | parent | joint |
 | --- | --- | --- |
-| body | null | hips/waist centre, about (500, 600) |
+| body | null | hips/waist centre from the given skeleton |
 | head | body | base of the neck |
 | eye-left, eye-right | head | eye centre |
 | brow-left, brow-right | head | brow centre |
@@ -43,11 +43,14 @@ Variants (replacement shape lists, same coordinates):
 - `eye-*` (optional): `closed` (a curved lid line; Kitta hides the pupil).
 
 The view also has `mouthPart: "mouth"` (`null` for the back view), `waistY` (the hip line: waist-up framing crops
-here) and `groundY` (where the soles touch, ≤ 990).
+here) and `groundY` (where the soles touch).
 
 Draw the **resting face**: relaxed level brows, open eyes, closed relaxed mouth (`X`), even when the reference shows
 an emotion (angry brows, a shout). Kitta adds every expression on top of the rest pose by moving the brows, lids and
 mouth, so an emotion baked into the drawing would show in all 36 expressions. Record the reference's mood in the design.
 
-Lengths matter: the hand must reach the face when the arm folds; arms usually end near mid-thigh. Keep joints where
-the parts really bend (shoulder at the top of the sleeve, elbow at the sleeve end) so rotations look natural.
+Use the given skeleton's joint coordinates, waistY and groundY. Its joints are in canvas space.
+Subtract the parent's canvas joint to get each child's local pivot. Follow the measured widths at their named heights.
+Keep the front artwork aligned with the supplied grid. Kitta applies the measured posture when it binds the rig.
+For layering, the shoulder mass belongs to the torso; each upper arm starts inside it, so the silhouette keeps its own slope.
+For an animal's tail, use a distinct part whose id contains a hyphen-delimited tail token, such as tail or tail-tip.

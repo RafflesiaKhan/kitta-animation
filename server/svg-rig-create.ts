@@ -4,13 +4,17 @@ import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promise
 import { join } from 'node:path';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { Resvg } from '@resvg/resvg-js';
 import { KNOWN_MODELS } from '../shared/prices';
-import { SVG_RIG_VIEWS, validateSvgRigPack, validateSvgRigView, type SvgRigViewId } from '../shared/svg-rig';
+import { SVG_RIG_VIEWS, validateSvgRigPack, validateSvgRigView, type RigPose, type SvgRigViewId } from '../shared/svg-rig';
+import { measureProblems, skeletonFromMeasure, restFromPosture, type BodyMeasure, type RigSkeleton } from '../shared/svg-rig-measure';
+import { pictureOnCanvas, renderOverlay, skeletonDrift } from './svg-rig-check';
+import { imageProviders, paint } from './images';
 import { assemblePack, bindView, mirrorView, type ViewArt } from '../shared/svg-rig-motion';
 import { RIG_RUNNING_STAGES, type RigJob, type RigModel, type RigProvider } from '../shared/svg-rig-job';
 import { SvgRigCharacterView } from '../shared/character/SvgRigCharacter';
-import type { FrameState } from '../shared/types';
+import type { FrameState, ImageProvider } from '../shared/types';
 import { anthropicModel, claudeToolChat } from './anthropic';
 import { CHARACTERS_DIR } from './characters';
 import { drawModel, openaiToolChat } from './openai';
@@ -21,12 +25,12 @@ import { jobMessage } from './vector-create';
 import { publishRig } from './svg-rig-storage';
 
 // Creating a reference-made SVG character in the background (version 2 planning/reference-svg-character-plan.md §6):
-// design → front (validated, rendered and reviewed against the reference) → other views → bind the shared motion →
+// design → measure → optional full-body painting and measurement → front (validated, rendered and reviewed against the reference) → other views → bind the shared motion →
 // validate the whole pack → publish. Every accepted result is saved in data/characters/<id>/work/, so Resume skips
 // what is already paid for; meta.json is written last, so the library only lists finished characters.
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-export const RIG_WORK_FILES = ['reference.png', 'check.png', 'sheet.png'] as const;
+export const RIG_WORK_FILES = ['reference.png', 'painted.png', 'overlay.png', 'check.png', 'sheet.png'] as const;
 /** Bounds per run: structural repairs per view, and model calls in all (a resumed run gets a fresh budget). */
 const MAX_REPAIRS = 2;
 const MAX_CALLS = 16;
@@ -70,10 +74,21 @@ const DESIGN_TOOL: ToolSpec = {
       name: { type: 'string', description: 'A short name for the character.' },
       bodyFamily: { type: 'string', enum: ['human', 'upright-animal', 'quadruped', 'bird', 'other'] },
       symmetric: { type: 'boolean', description: 'true when mirroring the left-facing views gives correct right-facing views.' },
-      design: { type: 'string', description: 'Silhouette, proportions with canvas numbers, palette (hex), face, costume, asymmetric items.' },
+      design: { type: 'string', description: 'Silhouette, observed proportions, palette (hex), face, costume, asymmetric items.' },
       inferred: { type: 'string', description: 'What the reference does not show and what you assumed.' },
     },
     required: ['bodyFamily', 'symmetric', 'design'],
+  },
+};
+const PAINT_PROMPT = 'Repaint exactly this character full-body: standing relaxed, facing the viewer, arms at the sides, the whole figure from head to feet with a margin, plain white background. Keep the art style, colours, outlines, face and the proportions of every visible part; infer only what the picture does not show.';
+const MEASURE_TOOL: ToolSpec = {
+  name: 'measure_body', description: 'Measure the visible character in this picture.',
+  parameters: {
+    properties: {
+      visible: { type: 'string', enum: ['full', 'to-knees', 'to-waist', 'head-shoulders'] },
+      points: { type: 'object' }, widths: { type: 'object' }, posture: { type: 'object' },
+    },
+    required: ['visible', 'points', 'widths', 'posture'],
   },
 };
 const VIEW_TOOL: ToolSpec = {
@@ -94,12 +109,18 @@ const VIEW_TOOL: ToolSpec = {
 interface Design { name?: string; bodyFamily: string; symmetric: boolean; design: string; inferred?: string }
 
 /** Problems with one submitted view, in words the model can act on. */
-export function viewProblems(value: unknown, view: SvgRigViewId): string[] {
+export function viewProblems(value: unknown, view: SvgRigViewId, sk?: Pick<RigSkeleton, 'waistY' | 'groundY'> | RigSkeleton): string[] {
   const v = value as Partial<ViewArt> | null;
   if (!v || typeof v !== 'object' || !Array.isArray(v.parts)) return ['parts: expected an array of parts'];
   const art: ViewArt = { parts: v.parts, mouthPart: v.mouthPart ?? null, waistY: Number(v.waistY), groundY: Number(v.groundY) };
   const out = validateSvgRigView(bindView(art));
   if (view !== 'back' && art.mouthPart === null) out.push('mouthPart: this view speaks, so it needs "mouth"');
+  if (out.length === 0 && sk) {
+    if (view === 'front' && 'joints' in sk) out.push(...skeletonDrift(art, sk));
+    else for (const level of ['waistY', 'groundY'] as const) {
+      if (Math.abs(art[level] - sk[level]) > 5) out.push(level + ' must match ' + sk[level]);
+    }
+  }
   return out;
 }
 const artOf = (v: Record<string, unknown>): ViewArt => ({ parts: v.parts as ViewArt['parts'], mouthPart: (v.mouthPart as string | null) ?? null, waistY: Number(v.waistY), groundY: Number(v.groundY) });
@@ -108,9 +129,9 @@ const artOf = (v: Record<string, unknown>): ViewArt => ({ parts: v.parts as View
 
 const REST: FrameState = { expression: 'neutral', mouth: 'X', gesture: 'none', gestureProgress: 0, blink: false, bob: 0, timeMs: 0 };
 /** A sheet of the art rendered by Kitta's own renderer, as PNG (missing views fall back to the front, for previews). */
-export function renderSheet(art: Partial<Record<SvgRigViewId, ViewArt>>, cells: { view?: SvgRigViewId; framing?: 'waist' | 'full'; frame?: Partial<FrameState> }[]): Buffer {
+export function renderSheet(art: Partial<Record<SvgRigViewId, ViewArt>>, cells: { view?: SvgRigViewId; framing?: 'waist' | 'full'; frame?: Partial<FrameState> }[], rest?: RigPose): Buffer {
   const front = art.front!;
-  const pack = assemblePack(Object.fromEntries(SVG_RIG_VIEWS.map((v) => [v, art[v] ?? front])) as Record<SvgRigViewId, ViewArt>, 'human');
+  const pack = assemblePack(Object.fromEntries(SVG_RIG_VIEWS.map((v) => [v, art[v] ?? front])) as Record<SvgRigViewId, ViewArt>, 'human', rest);
   const S = 320, cols = Math.min(cells.length, 6), rows = Math.ceil(cells.length / cols);
   const inner = cells.map((c, i) => `<g transform="translate(${(i % cols) * S} ${Math.floor(i / cols) * S})">${renderToStaticMarkup(createElement(SvgRigCharacterView, {
     character: { kind: 'svg-rig', id: 'preview', name: '', packVersion: 1, pack, view: c.view, framing: c.framing }, frame: { ...REST, ...c.frame }, width: S, height: S,
@@ -126,6 +147,9 @@ const FINAL_SHEET: Parameters<typeof renderSheet>[1] = [
   ...SVG_RIG_VIEWS.map((view) => ({ view, framing: 'full' as const })),
   { frame: { expression: 'happy' } }, { frame: { expression: 'sad' } }, { frame: { expression: 'angry', mouth: 'C' } },
   { frame: { expression: 'surprised', mouth: 'D' } }, { framing: 'full', frame: { gesture: 'wave', gestureProgress: 0.5 } }, { view: 'profile-left', framing: 'full', frame: { gesture: 'walk', gestureProgress: 0.125, gestureDurationMs: 2000 } },
+  ...(['think', 'facepalm', 'hand-to-chest'] as const).map(gesture => ({
+    framing: 'full' as const, frame: { gesture, gestureProgress: 0.5 },
+  })),
 ];
 
 // ---------- jobs ----------
@@ -134,6 +158,10 @@ export async function getRigJob(id: string): Promise<RigJob> {
   if (!UUID_RE.test(id)) throw new RigJobError('not_found');
   let job: RigJob;
   try { job = JSON.parse(await readFile(join(workOf(id), 'rig-job.json'), 'utf8')) as RigJob; } catch { throw new RigJobError('not_found'); }
+  job.paintFront ??= 'auto';
+  job.painter ??= null;
+  job.painted ??= false;
+  job.hasOverlay ??= false;
   return RIG_RUNNING_STAGES.includes(job.stage) && !running.has(id) ? { ...job, stage: 'interrupted', message: 'Stopped when Kitta closed. Resume to carry on.' } : job;
 }
 
@@ -151,7 +179,7 @@ export function rigJobFile(id: string, file: string): string | null {
   return existsSync(p) ? p : null;
 }
 
-export interface StartRigInput { name: string; description: string; provider: RigProvider; model: string; reference: Buffer }
+export interface StartRigInput { name: string; description: string; provider: RigProvider; model: string; reference: Buffer; paintFront?: RigJob['paintFront']; painter?: ImageProvider | null }
 
 /** `reference` is a PNG (the route converts uploads). The model must be one rigModels() offers. */
 export async function startRigJob(inp: StartRigInput): Promise<RigJob> {
@@ -163,17 +191,22 @@ export async function startRigJob(inp: StartRigInput): Promise<RigJob> {
   const job: RigJob = {
     id, name: inp.name || 'New character', description: inp.description, provider: inp.provider, model: inp.model, stage: 'design',
     viewsDone: [], viewsPlanned: ['front', 'three-quarter-left', 'profile-left', 'back'], calls: 0, repairs: 0, input: 0, output: 0, cost: 0,
-    hasCheck: false, hasSheet: false, startedAt: now, updatedAt: now,
+    paintFront: inp.paintFront ?? 'auto', painter: inp.painter === undefined ? imageProviders()[0] ?? null : inp.painter,
+    painted: false, hasOverlay: false, hasCheck: false, hasSheet: false, startedAt: now, updatedAt: now,
   };
   await saveJob(job);
   launch(id);
   return job;
 }
 
+async function checkpoint(path: string, value: string | Buffer) {
+  const tmp = path + '-' + randomUUID() + '.tmp';
+  await writeFile(tmp, value);
+  await rename(tmp, path);
+}
+
 async function saveJob(job: RigJob): Promise<void> {
-  const tmp = join(workOf(job.id), `rig-job-${randomUUID()}.tmp`);
-  await writeFile(tmp, JSON.stringify(job, null, 2));
-  await rename(tmp, join(workOf(job.id), 'rig-job.json'));
+  await checkpoint(join(workOf(job.id), 'rig-job.json'), JSON.stringify(job, null, 2));
 }
 
 export async function resumeRigJob(id: string): Promise<RigJob> {
@@ -181,7 +214,13 @@ export async function resumeRigJob(id: string): Promise<RigJob> {
   if (running.has(id)) return job;
   if (job.stage === 'done') throw new RigJobError('busy');
   const { message: _m, ...rest } = job;
-  await saveJob({ ...rest, stage: existsSync(join(workOf(id), 'design.json')) ? (job.viewsDone.includes('front') ? 'views' : 'front') : 'design', updatedAt: new Date().toISOString() });
+  const has = (file: string) => existsSync(join(workOf(id), file));
+  let stage: RigJob['stage'] = 'design';
+  if (has('view-front.json')) stage = 'views';
+  else if (has('measure.json')) stage = 'front';
+  else if (has('painted.png')) stage = 'paint';
+  else if (has('design.json')) stage = 'measure';
+  await saveJob({ ...rest, stage, updatedAt: new Date().toISOString() });
   launch(id);
   return getRigJob(id);
 }
@@ -213,9 +252,12 @@ async function run(id: string, signal: AbortSignal): Promise<void> {
   const save = (patch: Partial<RigJob>) => { job = { ...job, ...patch, message: patch.message, updatedAt: new Date().toISOString() }; return saveJob(job); };
   const stop = () => { if (signal.aborted) throw new DOMException('Cancelled', 'AbortError'); };
   let callsThisRun = 0;
-  const send = async (chat: ToolChat, blocks: ChatBlock[], repair = false) => {
+  const countCall = () => {
     if (++callsThisRun > MAX_CALLS) throw new StopError(`Stopped at the limit of ${MAX_CALLS} model calls for one run. Resume to continue; finished views are kept.`);
     stop();
+  };
+  const send = async (chat: ToolChat, blocks: ChatBlock[], repair = false) => {
+    countCall();
     const r = await chat.send(blocks, signal);
     await save({ calls: job.calls + 1, repairs: job.repairs + (repair ? 1 : 0) });
     return r.input as Record<string, unknown>;
@@ -250,16 +292,74 @@ async function run(id: string, signal: AbortSignal): Promise<void> {
         const p = join(work, `view-${v}.json`);
         if (existsSync(p)) art[v] = JSON.parse(await readFile(p, 'utf8')) as ViewArt;
       }
+      // An accepted front from an older job keeps its authored geometry.
+      let picture: Buffer = reference;
+      let skeleton: RigSkeleton | undefined;
+      let rest: RigPose | undefined;
+      const measurePath = join(work, 'measure.json');
+      if (!art.front || existsSync(measurePath)) {
+        const measure = async (png: Buffer, stage: 'measure' | 'paint'): Promise<BodyMeasure> => {
+          await save({ stage });
+          const chat = chatFor(job.provider, skill('measure.md'), MEASURE_TOOL, job.model);
+          let value = await send(chat, [{ type: 'image', png }, { type: 'text', text: 'Measure the character in this picture.' }]);
+          for (let i = 0; ; i++) {
+            const problems = measureProblems(value);
+            if (!problems.length) return value as unknown as BodyMeasure;
+            if (i === MAX_REPAIRS) throw new StopError('The body measurement still had problems: ' + problems.join('; '));
+            value = await send(chat, [{ type: 'text', text: 'Correct the complete measurement: ' + problems.join('; ') }], true);
+          }
+        };
+        const refPath = join(work, 'measure-reference.json');
+        const original: BodyMeasure = existsSync(refPath) ? JSON.parse(await readFile(refPath, 'utf8')) : await measure(reference, 'measure');
+        if (!existsSync(refPath)) await checkpoint(refPath, JSON.stringify(original));
+        await save({ visible: original.visible });
+        const paintedPath = join(work, 'painted.png');
+        const shouldPaint = job.paintFront === 'always' || (job.paintFront === 'auto' && original.visible !== 'full');
+        if (existsSync(paintedPath)) picture = await readFile(paintedPath);
+        else if (!existsSync(measurePath) && shouldPaint && job.painter && imageProviders().includes(job.painter)) {
+          await save({ stage: 'paint' });
+          countCall();
+          const raw = await paint(job.painter, PAINT_PROMPT + '\n\n' + designText, [{ data: reference, mimeType: 'image/png' }], 'portrait');
+          picture = raw;
+          if (!raw.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) {
+            const img = await loadImage(raw);
+            const canvas = createCanvas(img.width, img.height);
+            canvas.getContext('2d').drawImage(img, 0, 0);
+            picture = canvas.toBuffer('image/png');
+          }
+          await checkpoint(paintedPath, picture);
+          await save({ calls: job.calls + 1 });
+        }
+        const painted = existsSync(paintedPath);
+        await save({ painted });
+        stop();
+        let drawing: BodyMeasure;
+        if (existsSync(measurePath)) drawing = JSON.parse(await readFile(measurePath, 'utf8'));
+        else {
+          drawing = painted ? await measure(picture, 'paint') : original;
+          await checkpoint(measurePath, JSON.stringify(drawing));
+        }
+        // Both picture inputs are PNGs; IHDR contains their unscaled dimensions.
+        skeleton = skeletonFromMeasure(drawing, picture.readUInt32BE(16) / picture.readUInt32BE(20));
+        rest = restFromPosture(drawing.posture);
+        const inference = skeleton.inferred.length ? 'Inferred from proportions: ' + skeleton.inferred.join(', ') + '.' : '';
+        const previous = job.inferred ?? design.inferred ?? '';
+        if (inference && !previous.includes(inference)) await save({ inferred: [previous, inference].filter(Boolean).join(' ') });
+      }
       const drawView = async (view: SvgRigViewId): Promise<ViewArt> => {
         const front = view !== 'front' ? art.front : undefined;
         const system = `${skill('SKILL.md', 'rig-contract.md', ...(front ? ['views.md'] : []))}\n\nAnswer every turn by calling draw_view exactly once with the complete view.`;
         const chat = chatFor(job.provider, system, VIEW_TOOL, job.model);
-        const blocks: ChatBlock[] = [refBlock, { type: 'text', text: `${designText}\n\nDraw the ${view} view.` }];
+        const blocks: ChatBlock[] = [{ type: 'image', png: picture }, { type: 'text', text: `${designText}\n\nDraw the ${view} view.` }];
+        if (skeleton) {
+          blocks.push({ type: 'text', text: 'Measured front skeleton in canvas coordinates. Use its waistY and groundY for every view.\n' + JSON.stringify(skeleton) });
+          if (!front) blocks.push({ type: 'image', png: await pictureOnCanvas(picture, skeleton, { grid: true, joints: true }) });
+        }
         if (front) blocks.push({ type: 'text', text: `The accepted front view (same ids, joints, colours and line weight):\n${JSON.stringify(front)}` }, { type: 'image', png: renderSheet({ front }, [{ framing: 'full' }]) });
         const attempt = async (first: ChatBlock[]) => {
           let out = await send(chat, first);
           for (let i = 0; ; i++) {
-            const problems = viewProblems(out, view);
+            const problems = viewProblems(out, view, skeleton ?? front);
             if (!problems.length) return artOf(out);
             if (i >= MAX_REPAIRS) throw new StopError(`The ${view} view still had problems after ${MAX_REPAIRS} repairs (${problems.slice(0, 2).join('; ')}). Resume to try again.`);
             out = await send(chat, [{ type: 'text', text: `Kitta's check found these problems:\n- ${problems.slice(0, 25).join('\n- ')}\n\nCall draw_view again with the complete corrected view.` }], true);
@@ -271,11 +371,18 @@ async function run(id: string, signal: AbortSignal): Promise<void> {
           const check = renderSheet({ front: accepted }, FRONT_CHECK);
           await writeFile(join(work, 'check.png'), check);
           await save({ hasCheck: true });
+          const overlay = skeleton ? await renderOverlay(accepted, picture, skeleton) : undefined;
           const reviewed = await send(chat, [
             { type: 'text', text: 'Your view as Kitta renders it: full body, happy, angry talking, surprised talking, waving, explaining. Compare it with the reference: likeness, proportions, detached or misplaced joints, wrong layering, mouths and hands. Call draw_view with the complete improved view (or the same one if it is right).' },
             { type: 'image', png: check },
+            ...(overlay ? [{ type: 'text' as const, text: 'Compare the overlay with the measured joints and silhouette.' }, { type: 'image' as const, png: overlay }] : []),
+            { type: 'text', text: 'Original reference for likeness:' }, refBlock,
           ], true);
-          if (!viewProblems(reviewed, view).length) accepted = artOf(reviewed);
+          if (!viewProblems(reviewed, view, skeleton).length) accepted = artOf(reviewed);
+          if (skeleton) {
+            await checkpoint(join(work, 'overlay.png'), await renderOverlay(accepted, picture, skeleton));
+            await save({ hasOverlay: true });
+          }
           await writeFile(join(work, 'check.png'), renderSheet({ front: accepted }, FRONT_CHECK));
         }
         return accepted;
@@ -293,10 +400,10 @@ async function run(id: string, signal: AbortSignal): Promise<void> {
       await save({ stage: 'assemble' });
       art['three-quarter-right'] ??= mirrorView(art['three-quarter-left']!);
       art['profile-right'] ??= mirrorView(art['profile-left']!);
-      const pack = assemblePack(art as Record<SvgRigViewId, ViewArt>, design.bodyFamily);
+      const pack = assemblePack(art as Record<SvgRigViewId, ViewArt>, design.bodyFamily, rest);
       const errors = validateSvgRigPack(pack);
       if (errors.length) throw new StopError(`The finished character did not pass the check (${errors.slice(0, 2).join('; ')}).`);
-      await writeFile(join(work, 'sheet.png'), renderSheet(art, FINAL_SHEET));
+      await writeFile(join(work, 'sheet.png'), renderSheet(art, FINAL_SHEET, rest));
       await save({ hasSheet: true });
       stop();
       await publishRig(id, job.name, pack);

@@ -1,8 +1,11 @@
+import type { BodyMeasure } from './svg-rig-measure';
+import type { ImageProvider } from './types';
+
 // A reference-made SVG character being generated in the background (server/svg-rig-create.ts), as the form shows it.
 
 /** design: reading the reference; front: drawing and checking the front view; views: the other views; assemble: binding and publishing. */
-export type RigJobStage = 'design' | 'front' | 'views' | 'assemble' | 'done' | 'failed' | 'cancelled' | 'interrupted';
-export const RIG_RUNNING_STAGES: RigJobStage[] = ['design', 'front', 'views', 'assemble'];
+export type RigJobStage = 'design' | 'measure' | 'paint' | 'front' | 'views' | 'assemble' | 'done' | 'failed' | 'cancelled' | 'interrupted';
+export const RIG_RUNNING_STAGES: RigJobStage[] = ['design', 'measure', 'paint', 'front', 'views', 'assemble'];
 export type RigProvider = 'anthropic' | 'openai';
 
 export interface RigJob {
@@ -13,6 +16,12 @@ export interface RigJob {
   /** Snapshot of who draws, for the whole job (resume keeps it). */
   provider: RigProvider;
   model: string;
+  paintFront: 'auto' | 'always' | 'never';
+  painter: ImageProvider | null;
+  painted: boolean;
+  hasOverlay: boolean;
+  /** How much of the original reference was visible. */
+  visible?: BodyMeasure['visible'];
   stage: RigJobStage;
   /** Views accepted so far (front first). */
   viewsDone: string[];

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeAll, beforeEach, afterAll } from 'vitest';
 import request from 'supertest';
-import { existsSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,8 +19,46 @@ import type { RigJob } from '../../shared/svg-rig-job';
 import type { ChatBlock, ToolChat } from '../../server/tool-chat';
 import type { Scene } from '../../shared/scene';
 
+import { imageProviders, paint } from '../../server/images';
+import { skeletonFromMeasure, type BodyMeasure } from '../../shared/svg-rig-measure';
+vi.mock('../../server/images', () => ({ paint: vi.fn(), imageProviders: vi.fn(), locateMouth: vi.fn() }));
+
+const full: BodyMeasure = {
+  visible: 'full', points: {
+    'head-top': { x: .5, y: .04 }, chin: { x: .5, y: .32 },
+    'shoulder-left': { x: .32, y: .4 }, 'shoulder-right': { x: .68, y: .4 },
+    'elbow-left': { x: .32, y: .54 }, 'elbow-right': { x: .68, y: .54 },
+    'wrist-left': { x: .32, y: .65 }, 'wrist-right': { x: .68, y: .65 },
+    'hip-left': { x: .43, y: .6 }, 'hip-right': { x: .57, y: .6 },
+    'knee-left': { x: .43, y: .77 }, 'knee-right': { x: .57, y: .77 },
+    'ankle-left': { x: .43, y: .92 }, 'ankle-right': { x: .57, y: .92 },
+  }, widths: {}, posture: { headTilt: 4, lean: 2, weightShift: .5 },
+};
+const partial: BodyMeasure = { ...full, visible: 'head-shoulders', points: {
+  ...full.points, 'hip-left': null, 'hip-right': null, 'knee-left': null, 'knee-right': null, 'ankle-left': null, 'ankle-right': null,
+} };
+// Fit Haru's authored parts to the scripted measurement like the drawing model should.
+function fitted(measure: BodyMeasure) {
+  const views = fixtureArt();
+  const sk = skeletonFromMeasure(measure, 1);
+  for (const view of Object.values(views)) {
+    view.waistY = sk.waistY;
+    view.groundY = sk.groundY;
+  }
+  const pivots: Record<string, { x: number; y: number }> = { head: sk.joints.neck, body: sk.joints.hips };
+  for (const side of ['left', 'right'] as const) {
+    for (const [part, landmark] of [['arm','shoulder'],['forearm','elbow'],['hand','wrist'],['leg','hip'],['shin','knee'],['foot','ankle']] as const)
+      pivots[part + '-' + side] = sk.joints[landmark + '-' + side as keyof typeof sk.joints];
+  }
+  for (const p of views.front.parts) if (pivots[p.id]) {
+    const parent = p.parent ? pivots[p.parent] : { x: 0, y: 0 };
+    p.x = pivots[p.id].x - parent.x;
+    p.y = pivots[p.id].y - parent.y;
+  }
+  return views;
+}
 const made: string[] = [];
-const art = fixtureArt();
+let art = fitted(full);
 const png = Buffer.from(new Resvg('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#c98d68"/></svg>').render().asPng());
 
 beforeAll(() => {
@@ -87,7 +125,7 @@ describe('svg rig library storage', () => {
 // ---------- generation jobs, with a scripted model ----------
 
 type Turn = (blocks: ChatBlock[]) => unknown | Promise<unknown>;
-let script: { design: Turn; view: Turn };
+let script: { design: Turn; measure: Turn; view: Turn };
 const calls: { tool: string; blocks: ChatBlock[] }[] = [];
 const viewOf = (blocks: ChatBlock[]) => {
   const text = blocks.filter((b) => b.type === 'text').map((b) => (b as { text: string }).text).join(' ');
@@ -96,8 +134,12 @@ const viewOf = (blocks: ChatBlock[]) => {
 beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   calls.length = 0;
+  art = fitted(full);
+  vi.mocked(imageProviders).mockReturnValue(['openai']);
+  vi.mocked(paint).mockReset();
   script = {
-    design: () => ({ name: 'Haru', bodyFamily: 'human', symmetric: true, design: 'Round head, teal kurta.', inferred: 'legs' }),
+    measure: () => full,
+    design: () => ({ name: 'Haru', bodyFamily: 'human', symmetric: true, design: 'Round head, teal kurta.', inferred: 'back' }),
     view: (blocks) => art[viewOf(blocks) ?? 'front'],
   };
   setRigChatForTests((_provider, _system, tool): ToolChat => {
@@ -108,6 +150,7 @@ beforeEach(() => {
         calls.push({ tool: tool.name, blocks });
         recordUsage({ provider: 'anthropic', model: 'claude-opus-5-5', kind: 'draw', input: 1000, output: 2000 });
         if (tool.name === 'describe_character') return { input: await script.design(blocks), usage: {} as never };
+        if (tool.name === 'measure_body') return { input: await script.measure(blocks), usage: {} as never };
         current = viewOf(blocks) ?? current;
         // a repair or review turn continues the view the conversation is about
         return { input: await script.view(viewOf(blocks) ? blocks : [{ type: 'text', text: `Draw the ${current} view` }, ...blocks]), usage: {} as never };
@@ -119,7 +162,7 @@ beforeEach(() => {
 const settle = async (id: string): Promise<RigJob> => {
   for (let i = 0; i < 500; i++) {
     const j = await getRigJob(id);
-    if (!['design', 'front', 'views', 'assemble'].includes(j.stage)) return j;
+    if (!['design', 'measure', 'paint', 'front', 'views', 'assemble'].includes(j.stage)) return j;
     await new Promise((r) => setTimeout(r, 20));
   }
   throw new Error('job did not settle');
@@ -139,16 +182,124 @@ describe('svg rig generation job', () => {
 
   it('designs, draws, reviews and publishes a complete character, tallying usage', async () => {
     const job = await settle((await start()).id);
-    expect(job).toMatchObject({ stage: 'done', name: 'Haru', viewsDone: ['front', 'three-quarter-left', 'profile-left', 'back'], hasCheck: true, hasSheet: true, inferred: 'legs' });
-    // design + front + review + 3 views
-    expect(job.calls).toBe(6);
-    expect(job.input).toBe(6000);
+    expect(job).toMatchObject({ stage: 'done', name: 'Haru', viewsDone: ['front', 'three-quarter-left', 'profile-left', 'back'], hasCheck: true, hasSheet: true, inferred: 'back' });
+    // design + measure + front + review + 3 views
+    expect(job.calls).toBe(7);
+    expect(job.input).toBe(7000);
+    expect(job).toMatchObject({ painted: false, hasOverlay: true, visible: 'full' });
+    expect(paint).not.toHaveBeenCalled();
+    const draw = calls.find(c => viewOf(c.blocks) === 'front')!;
+    expect(draw.blocks.some(b => b.type === 'text' && b.text.includes(JSON.stringify(skeletonFromMeasure(full, 1))))).toBe(true);
     expect(job.cost).toBeGreaterThan(0);
     const c = await readRig(job.id);
     expect(c.pack?.views['profile-right'].parts.find((p) => p.id === 'arm-left')).toBeDefined(); // mirrored
     expect(calls[0].blocks[0]).toMatchObject({ type: 'image' }); // the reference goes to the design step
     expect(calls.find((c) => c.blocks.some((b) => b.type === 'text' && b.text.includes('as Kitta renders it')))).toBeDefined();
     expect((await listRigJobs()).map((j) => j.id)).not.toContain(job.id);
+  });
+
+  it.each(['unavailable', 'never'] as const)('infers hidden legs when paint is %s', async mode => {
+    if (mode === 'unavailable') vi.mocked(imageProviders).mockReturnValue([]);
+    script.measure = () => partial;
+    art = fitted(partial);
+    const job = await settle((await start({ paintFront: mode === 'never' ? 'never' : 'auto' })).id);
+    expect(job).toMatchObject({ stage: 'done', painted: false, visible: 'head-shoulders' });
+    expect(job.inferred).toMatch(/back.*legs/);
+    expect(paint).not.toHaveBeenCalled();
+  });
+
+  it('measures a painting and resumes a failed drawing without repeating accepted work', async () => {
+    const painting = Buffer.from(new Resvg('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>').render().asPng());
+    vi.mocked(paint).mockResolvedValue(painting);
+    script.measure = blocks => blocks.some(b => b.type === 'image' && b.png.equals(painting)) ? full : partial;
+    const good = script.view;
+    script.view = () => ({ parts: [] });
+    const job = await settle((await start()).id);
+    expect(job).toMatchObject({ stage: 'failed', painted: true, visible: 'head-shoulders' });
+    script.view = good;
+    await resumeRigJob(job.id);
+    expect((await settle(job.id)).stage).toBe('done');
+    expect(paint).toHaveBeenCalledExactlyOnceWith('openai', expect.stringContaining('Repaint exactly this character full-body'), [{ data: png, mimeType: 'image/png' }], 'portrait');
+    const measures = calls.filter(c => c.tool === 'measure_body');
+    expect(measures).toHaveLength(2);
+    expect(measures[1].blocks).toContainEqual({ type: 'image', png: painting });
+    const review = calls.find(c => c.blocks.some(b => b.type === 'text' && b.text.includes('as Kitta renders it')))!;
+    expect(review.blocks).toContainEqual({ type: 'image', png });
+    expect(review.blocks.filter(b => b.type === 'image').length).toBeGreaterThanOrEqual(3);
+    expect((await readRig(job.id)).pack?.views.front.rest?.head?.rotate).toBe(4);
+  });
+
+  it('keeps an always-requested painting when its own measurement fails', async () => {
+    vi.mocked(paint).mockResolvedValue(png);
+    let measured = false;
+    script.measure = () => { if (measured) throw new AnthropicError('no_credit'); measured = true; return full; };
+    const job = await settle((await start({ paintFront: 'always' })).id);
+    expect(job).toMatchObject({ stage: 'failed', painted: true });
+    script.measure = async () => {
+      expect((await getRigJob(job.id)).stage).toBe('paint');
+      return full;
+    };
+    await resumeRigJob(job.id);
+    expect((await settle(job.id)).stage).toBe('done');
+    expect(paint).toHaveBeenCalledTimes(1);
+    expect(calls.filter(c => c.tool === 'measure_body')).toHaveLength(3);
+  });
+
+  it.each([true, false])('resumes pre-feature jobs with an accepted front: %s', async accepted => {
+    const id = randomUUID();
+    made.push(id);
+    const dir = join(CHARACTERS_DIR, id, 'work');
+    await mkdir(dir, { recursive: true });
+    const planned = ['front', 'three-quarter-left', 'profile-left', 'back'];
+    const now = new Date().toISOString();
+    writeFileSync(join(dir, 'rig-job.json'), JSON.stringify({
+      id, name: 'Legacy', description: '', provider: 'anthropic', model: 'claude-opus-5-5', stage: 'failed',
+      viewsDone: accepted ? ['front'] : [], viewsPlanned: planned, input: 0, output: 0, cost: 0, calls: 0, repairs: 0,
+      hasCheck: accepted, hasSheet: false, startedAt: now, updatedAt: now,
+    }));
+    writeFileSync(join(dir, 'reference.png'), png);
+    writeFileSync(join(dir, 'design.json'), JSON.stringify({ design: 'Haru', bodyFamily: 'human', symmetric: true }));
+    if (accepted) {
+      art = fixtureArt();
+      writeFileSync(join(dir, 'view-front.json'), JSON.stringify(art.front));
+      let wrong = true;
+      script.view = blocks => {
+        const view = art[viewOf(blocks)!];
+        if (!wrong) return view;
+        wrong = false;
+        return { ...view, waistY: view.waistY + 40 };
+      };
+    }
+    expect(await getRigJob(id)).toMatchObject({ painted: false, hasOverlay: false, painter: null, paintFront: 'auto' });
+    await resumeRigJob(id);
+    const job = await settle(id);
+    expect(job.stage).toBe('done');
+    expect(calls.filter(c => c.tool === 'measure_body')).toHaveLength(accepted ? 0 : 1);
+    expect(paint).not.toHaveBeenCalled();
+    if (accepted) {
+      expect((await readRig(id)).pack?.views.front.parts).toEqual(art.front.parts);
+      expect(calls.some(c => c.blocks.some(b => b.type === 'text' && b.text.includes('waistY must match')))).toBe(true);
+    }
+  });
+
+  it('repairs malformed measurement and joint drift', async () => {
+    let measured = false, drawn = false;
+    script.measure = () => { if (measured) return full; measured = true; return {}; };
+    script.view = blocks => {
+      const v = viewOf(blocks) ?? 'front';
+      if (drawn) return art[v];
+      drawn = true;
+      return { ...art.front, parts: art.front.parts.map(p => p.id === 'arm-left' ? { ...p, x: p.x + 60 } : p) };
+    };
+    expect((await settle((await start()).id)).stage).toBe('done');
+    expect(calls.filter(c => c.tool === 'measure_body')).toHaveLength(2);
+    expect(calls.some(c => c.blocks.some(b => b.type === 'text' && b.text.includes('arm-left joint')))).toBe(true);
+  });
+
+  it('keeps fixed character layout out of prompts', () => {
+    const dir = join(import.meta.dirname, '../../skills/kitta-svg-character');
+    for (const file of readdirSync(dir).filter(f => f.endsWith('.md')))
+      expect(readFileSync(join(dir, file), 'utf8')).not.toMatch(/y≈|\(500, ?600\)/);
   });
 
   it('sends structural problems back for a targeted repair', async () => {
@@ -213,6 +364,9 @@ describe('svg rig generation job', () => {
 describe('svg rig job routes', () => {
   it('requires a reference picture and a known provider', async () => {
     const app = createApp();
+    expect((await request(app).get('/api/rig-models')).body.painters).toEqual(['openai']);
+    expect((await request(app).post('/api/rig-jobs').field('provider', 'anthropic').field('model', 'claude-opus-5-5')
+      .field('painter', 'gemini').attach('reference', png, 'reference.png')).status).toBe(400);
     expect((await request(app).post('/api/rig-jobs').field('provider', 'anthropic').field('model', 'claude-opus-5-5')).status).toBe(400);
     expect((await request(app).get('/api/rig-models')).body.models.length).toBeGreaterThan(0);
     expect((await request(app).get(`/api/rig-jobs/${randomUUID()}`)).status).toBe(404);

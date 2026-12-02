@@ -13,4 +13,4 @@ Draw the requested view from the accepted front view (given as JSON and as a pic
   of the costume.
 
 Keep the same part ids, joints in the same places along the limbs, the same colours, outline colour and line weight,
-the same waistY and groundY.
+and the waistY and groundY provided by the skeleton (or the accepted front for an older character).
