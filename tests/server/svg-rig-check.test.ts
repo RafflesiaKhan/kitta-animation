@@ -1,6 +1,7 @@
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { describe, expect, it } from 'vitest';
 import { pictureOnCanvas, renderOverlay, skeletonDrift } from '../../server/svg-rig-check';
+import type { RigShape } from '../../shared/svg-rig';
 import { placeParts } from '../../shared/svg-rig-eval';
 import { fixtureArt } from '../../shared/svg-rig-fixture';
 import type { RigSkeleton } from '../../shared/svg-rig-measure';
@@ -83,6 +84,50 @@ describe('skeletonDrift', () => {
     const { front, skeleton } = haru();
     skeleton.widths.belly!.right = 500;
     expect(skeletonDrift(front, skeleton)).toEqual([expect.stringMatching(/torso width/i)]);
+  });
+
+  it('keeps attached torso details but ignores unrelated roots and the tail subtree', () => {
+    const { front, skeleton } = haru();
+    front.parts.find(p => p.id === 'torso')!.shapes = [
+      { kind: 'rect', x: -180, width: 360, height: 100, fill: '#000' },
+    ];
+    front.parts.push(
+      { id: 'coat', parent: 'torso', x: 180, y: 0, shapes: [{ kind: 'rect', width: 50, height: 20, fill: '#000' }] },
+      { id: 'backdrop', parent: null, x: 0, y: 0, shapes: [{ kind: 'rect', width: 1000, height: 1000, fill: '#000' }] },
+      { id: 'tail-base', parent: 'body', x: 200, y: 0, shapes: [] },
+      { id: 'tuft', parent: 'tail-base', x: 250, y: 0, shapes: [{ kind: 'ellipse', rx: 30, ry: 30, fill: '#000' }] },
+    );
+    expect(skeletonDrift(front, skeleton)).toEqual([]);
+  });
+
+  it.each<RigShape>([
+    { kind: 'rect', x: -215, width: 430, height: 100, fill: 'none' },
+    { kind: 'rect', x: -215, width: 430, height: 100, fill: 'transparent', stroke: '#0000' },
+    { kind: 'rect', x: -215, width: 430, height: 100, fill: '#ff00', stroke: '#000', strokeWidth: 0 },
+    { kind: 'ellipse', rx: 215, ry: 50, fill: '#ffffff00' },
+    { kind: 'ellipse', rx: 215, ry: 0, fill: '#fff', stroke: '#000' },
+    { kind: 'rect', x: -215, width: 430, height: 0, fill: '#fff', stroke: '#000' },
+    { kind: 'path', d: 'M -215 0 L 215 10', fill: '#fff', stroke: 'none' },
+    { kind: 'path', d: 'M -215 0 M 215 10', fill: 'none', stroke: '#000' },
+  ])('does not let invisible geometry mask a narrow torso (%j)', decoration => {
+    const { front, skeleton } = haru();
+    front.parts.find(p => p.id === 'torso')!.shapes = [
+      { kind: 'rect', x: -80, width: 160, height: 100, fill: '#000' },
+      decoration,
+    ];
+    expect(skeletonDrift(front, skeleton)).toEqual([expect.stringMatching(/torso width is 160 units/i)]);
+  });
+
+  it.each<RigShape>([
+    { kind: 'path', d: 'M 195 0 L 300 0', fill: '#fff0', stroke: '#000', strokeWidth: 20 },
+    { kind: 'path', d: 'M 300 0 L 300 0', fill: 'none', stroke: '#000', strokeWidth: 20 },
+  ])('includes visible strokes with round caps (%j)', decoration => {
+    const { front, skeleton } = haru();
+    front.parts.find(p => p.id === 'torso')!.shapes = [
+      { kind: 'rect', x: -185, width: 385, height: 100, fill: '#000' },
+      decoration,
+    ];
+    expect(skeletonDrift(front, skeleton)).toEqual([expect.stringMatching(/torso width is 495 units/i)]);
   });
 
   it('flags waist and ground drift above five units', () => {

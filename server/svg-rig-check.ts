@@ -78,16 +78,42 @@ export async function renderOverlay(front: ViewArt, picture: Buffer, sk: RigSkel
   return c.toBuffer('image/png');
 }
 
+const invisiblePaint = /^(?:none|transparent|#[\da-f]{3}0|#[\da-f]{6}00)$/i;
+const hexStroke = /^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i;
+
 function shapeExtent(shape: RigShape): [left: number, right: number] | undefined {
+  const hasFill = !invisiblePaint.test(shape.fill);
+  const strokeWidth = shape.stroke && hexStroke.test(shape.stroke) && !invisiblePaint.test(shape.stroke)
+    ? shape.strokeWidth ?? 1 : 0;
+  if (!hasFill && strokeWidth === 0) return undefined;
+
   const x = shape.x ?? 0;
+  const radius = strokeWidth / 2;
   if (shape.kind === 'ellipse') {
     const rx = shape.rx ?? 0;
-    return [x - rx, x + rx];
+    if (rx === 0 || !shape.ry) return undefined;
+    return [x - rx - radius, x + rx + radius];
   }
-  if (shape.kind === 'rect') return [x, x + (shape.width ?? 0)];
+  if (shape.kind === 'rect') {
+    const width = shape.width ?? 0;
+    if (width === 0 || !shape.height) return undefined;
+    return [x - radius, x + width + radius];
+  }
+  if (strokeWidth > 0) {
+    // Match the rig renderer's round joins and caps, including a dot at a zero-length segment.
+    const path = renderToStaticMarkup(createElement('path', {
+      d: shape.d, fill: 'none', stroke: '#000', strokeWidth,
+      strokeLinejoin: 'round', strokeLinecap: 'round',
+    }));
+    const box = new Resvg(`<svg xmlns="http://www.w3.org/2000/svg" width="${SIZE}" height="${SIZE}">${path}</svg>`, {
+      font: { loadSystemFonts: false },
+    }).getBBox();
+    return box && [box.x, box.x + box.width];
+  }
   try {
-    const [left, , right] = new Path2D(shape.d).computeTightBounds();
-    return [left, right];
+    // Simplifying the fill removes open straight lines and other contours with no filled area.
+    const [left, top, right, bottom] = new Path2D(shape.d).simplify().computeTightBounds();
+    return left < right && top < bottom ? [left, right] : undefined;
   } catch {
     // Malformed path data contributes no extent.
     return undefined;
@@ -100,11 +126,11 @@ export function skeletonDrift(art: ViewArt, sk: RigSkeleton, tolerance = 15): st
   const onTorso = (id: string) => {
     const seen = new Set<string>();
     for (let part: string | null = id; part; part = parents.get(part) ?? null) {
-      if (part !== 'body' && JOINTS.has(part)) return false;
-      if (seen.has(part)) return false;
+      if (part === 'body') return true;
+      if (JOINTS.has(part) || /^tail(?:-|$)/.test(part) || seen.has(part)) return false;
       seen.add(part);
     }
-    return true;
+    return false;
   };
 
   const problems: string[] = [];
