@@ -55,14 +55,16 @@ function endpoint(service: Service): { base: string; headers: Record<string, str
  * Sends one request and maps failures like toGeminiError does (401 -> bad_key, 429 -> rate_limited, 5xx -> busy,
  * abort -> timed_out, connection refused -> unreachable). Returns parsed JSON, or the raw bytes when binary.
  */
-async function call(path: string, body: BodyInit | null, timeoutMs: number, json: boolean, service: Service = 'OpenAI', binary = false): Promise<any> {
+async function call(path: string, body: BodyInit | null, timeoutMs: number, json: boolean, service: Service = 'OpenAI', binary = false, signal?: AbortSignal): Promise<any> {
   const { base, headers } = endpoint(service);
   if (json) headers['Content-Type'] = 'application/json';
   const tag = `${service.toLowerCase()} ${path}`;
   let res: Response;
+  const timeout = AbortSignal.timeout(timeoutMs);
   try {
-    res = await fetch(`${base}${path}`, { method: body === null ? 'GET' : 'POST', headers, body, signal: AbortSignal.timeout(timeoutMs) });
+    res = await fetch(`${base}${path}`, { method: body === null ? 'GET' : 'POST', headers, body, signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
   } catch (e) {
+    signal?.throwIfAborted();
     const name = (e as { name?: string })?.name;
     if (name === 'TimeoutError' || name === 'AbortError') { console.warn(`${tag}: timed_out`); throw new OpenAIError('timed_out', service); }
     console.warn(`${tag}: unreachable`, (e as Error)?.message);
@@ -84,17 +86,17 @@ async function call(path: string, body: BodyInit | null, timeoutMs: number, json
 const SIZES: Record<ImageShape, string> = { square: '1024x1024', portrait: '1024x1536', landscape: '1536x1024' };
 
 /** Paints one image (1024² by default); with reference images it is an edit of them (images/edits). */
-export async function generateImage(prompt: string, refs: ImageInput[] = [], shape: ImageShape = 'square'): Promise<Buffer> {
+export async function generateImage(prompt: string, refs: ImageInput[] = [], shape: ImageShape = 'square', signal?: AbortSignal): Promise<Buffer> {
   let out: any;
   if (refs.length === 0) {
-    out = await call('/images/generations', JSON.stringify({ model: imageModel(), prompt, size: SIZES[shape], n: 1 }), IMAGE_TIMEOUT_MS, true);
+    out = await call('/images/generations', JSON.stringify({ model: imageModel(), prompt, size: SIZES[shape], n: 1 }), IMAGE_TIMEOUT_MS, true, 'OpenAI', false, signal);
   } else {
     const form = new FormData();
     form.append('model', imageModel());
     form.append('prompt', prompt);
     form.append('size', SIZES[shape]);
     refs.forEach((r, i) => form.append('image[]', new Blob([new Uint8Array(r.data)], { type: r.mimeType }), `ref-${i}.${r.mimeType.split('/')[1]}`));
-    out = await call('/images/edits', form, IMAGE_TIMEOUT_MS, false);
+    out = await call('/images/edits', form, IMAGE_TIMEOUT_MS, false, 'OpenAI', false, signal);
   }
   recordOpenAI('image', imageModel(), out?.usage);
   const b64 = out?.data?.[0]?.b64_json;

@@ -219,7 +219,7 @@ describe('svg rig generation job', () => {
     script.view = good;
     await resumeRigJob(job.id);
     expect((await settle(job.id)).stage).toBe('done');
-    expect(paint).toHaveBeenCalledExactlyOnceWith('openai', expect.stringContaining('Repaint exactly this character full-body'), [{ data: png, mimeType: 'image/png' }], 'portrait');
+    expect(paint).toHaveBeenCalledExactlyOnceWith('openai', expect.stringContaining('Repaint exactly this character full-body'), [{ data: png, mimeType: 'image/png' }], 'portrait', expect.any(AbortSignal));
     const measures = calls.filter(c => c.tool === 'measure_body');
     expect(measures).toHaveLength(2);
     expect(measures[1].blocks).toContainEqual({ type: 'image', png: painting });
@@ -227,6 +227,48 @@ describe('svg rig generation job', () => {
     expect(review.blocks).toContainEqual({ type: 'image', png });
     expect(review.blocks.filter(b => b.type === 'image').length).toBeGreaterThanOrEqual(3);
     expect((await readRig(job.id)).pack?.views.front.rest?.head?.rotate).toBe(4);
+  });
+
+  it('shares one run between concurrent Resume calls', async () => {
+    script.measure = () => { throw new AnthropicError('no_credit'); };
+    const failed = await settle((await start({ paintFront: 'always' })).id);
+    expect(failed.stage).toBe('failed');
+    calls.length = 0;
+    script.measure = () => full;
+    vi.mocked(paint).mockResolvedValue(png);
+    await Promise.all([resumeRigJob(failed.id), resumeRigJob(failed.id)]);
+    expect((await settle(failed.id)).stage).toBe('done');
+    expect(calls.filter(c => c.tool === 'measure_body')).toHaveLength(2);
+    expect(paint).toHaveBeenCalledTimes(1);
+  });
+
+  it('recovers a published pack when the final job update was interrupted', async () => {
+    script.measure = () => { throw new AnthropicError('no_credit'); };
+    const job = await settle((await start()).id);
+    await publishRig(job.id, job.name, fixturePack());
+    const path = join(CHARACTERS_DIR, job.id, 'rig-v1.json');
+    const before = readFileSync(path);
+    script.measure = () => full;
+    calls.length = 0;
+    await resumeRigJob(job.id);
+    expect((await settle(job.id)).stage).toBe('done');
+    expect(readFileSync(path).equals(before)).toBe(true);
+    expect(calls).toHaveLength(0);
+    expect(paint).not.toHaveBeenCalled();
+  });
+
+  it('aborts an in-flight painting before measurement or drawing', async () => {
+    vi.mocked(paint).mockImplementation((_provider, _prompt, _refs, _shape, signal) =>
+      new Promise((_resolve, reject) => {
+        if (!signal) { reject(new Error('missing paint cancellation signal')); return; }
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      }));
+    const job = await start({ paintFront: 'always' });
+    await vi.waitFor(() => expect(paint).toHaveBeenCalledTimes(1));
+    expect((await cancelRigJob(job.id)).stage).toBe('cancelled');
+    expect(vi.mocked(paint).mock.calls[0][4]?.aborted).toBe(true);
+    expect(calls.map(c => c.tool)).toEqual(['describe_character', 'measure_body']);
+    expect(existsSync(join(CHARACTERS_DIR, job.id, 'work', 'painted.png'))).toBe(false);
   });
 
   it('keeps an always-requested painting when its own measurement fails', async () => {

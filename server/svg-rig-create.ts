@@ -22,7 +22,7 @@ import { setting } from './settings';
 import type { ChatBlock, ToolChat, ToolSpec } from './tool-chat';
 import { trackUsage } from './usage';
 import { jobMessage } from './vector-create';
-import { publishRig } from './svg-rig-storage';
+import { publishRig, rigPackFile } from './svg-rig-storage';
 
 // Creating a reference-made SVG character in the background (version 2 planning/reference-svg-character-plan.md §6):
 // design → measure → optional full-body painting and measurement → front (validated, rendered and reviewed against the reference) → other views → bind the shared motion →
@@ -39,7 +39,7 @@ const skill = (...files: string[]) => files.map((f) => readFileSync(join(SKILL, 
 
 const dirOf = (id: string) => join(CHARACTERS_DIR, id);
 const workOf = (id: string) => join(dirOf(id), 'work');
-const running = new Map<string, { ac: AbortController; done: Promise<void> }>();
+const running = new Map<string, { ac: AbortController; ready: Promise<RigJob>; done: Promise<void> }>();
 
 export class RigJobError extends Error { constructor(public code: 'not_found' | 'busy' | 'bad_model') { super(code); } }
 class StopError extends Error {}
@@ -194,9 +194,7 @@ export async function startRigJob(inp: StartRigInput): Promise<RigJob> {
     paintFront: inp.paintFront ?? 'auto', painter: inp.painter === undefined ? imageProviders()[0] ?? null : inp.painter,
     painted: false, hasOverlay: false, hasCheck: false, hasSheet: false, startedAt: now, updatedAt: now,
   };
-  await saveJob(job);
-  launch(id);
-  return job;
+  return launch(id, async () => { await saveJob(job); return job; });
 }
 
 async function checkpoint(path: string, value: string | Buffer) {
@@ -210,19 +208,21 @@ async function saveJob(job: RigJob): Promise<void> {
 }
 
 export async function resumeRigJob(id: string): Promise<RigJob> {
-  const job = await getRigJob(id);
-  if (running.has(id)) return job;
-  if (job.stage === 'done') throw new RigJobError('busy');
-  const { message: _m, ...rest } = job;
-  const has = (file: string) => existsSync(join(workOf(id), file));
-  let stage: RigJob['stage'] = 'design';
-  if (has('view-front.json')) stage = 'views';
-  else if (has('measure.json')) stage = 'front';
-  else if (has('painted.png')) stage = 'paint';
-  else if (has('design.json')) stage = 'measure';
-  await saveJob({ ...rest, stage, updatedAt: new Date().toISOString() });
-  launch(id);
-  return getRigJob(id);
+  return launch(id, async () => {
+    const job = await getRigJob(id);
+    if (job.stage === 'done') throw new RigJobError('busy');
+    const { message: _m, ...rest } = job;
+    const has = (file: string) => existsSync(join(workOf(id), file));
+    let stage: RigJob['stage'] = 'design';
+    if (await rigPackFile(id)) stage = 'done';
+    else if (has('view-front.json')) stage = 'views';
+    else if (has('measure.json')) stage = 'front';
+    else if (has('painted.png')) stage = 'paint';
+    else if (has('design.json')) stage = 'measure';
+    const resumed = { ...rest, stage, updatedAt: new Date().toISOString() };
+    await saveJob(resumed);
+    return resumed;
+  });
 }
 
 export async function cancelRigJob(id: string): Promise<RigJob> {
@@ -240,10 +240,21 @@ export async function discardRigJob(id: string): Promise<void> {
   await rm(dirOf(id), { recursive: true, force: true });
 }
 
-function launch(id: string) {
+function launch(id: string, prepare: () => Promise<RigJob>): Promise<RigJob> {
+  const active = running.get(id);
+  if (active) return active.ready.then(() => getRigJob(id));
+
+  // Reserve this id before the first read or write, including resume preflight.
   const ac = new AbortController();
-  const done = run(id, ac.signal).finally(() => running.delete(id));
-  running.set(id, { ac, done });
+  const ready = Promise.resolve().then(prepare);
+  const done = ready.then(
+    job => job.stage === 'done' ? undefined : run(id, ac.signal),
+    () => undefined, // The request receives the preparation error through ready.
+  ).finally(() => {
+    if (running.get(id)?.ac === ac) running.delete(id);
+  });
+  running.set(id, { ac, ready, done });
+  return ready;
 }
 
 async function run(id: string, signal: AbortSignal): Promise<void> {
@@ -319,7 +330,7 @@ async function run(id: string, signal: AbortSignal): Promise<void> {
         else if (!existsSync(measurePath) && shouldPaint && job.painter && imageProviders().includes(job.painter)) {
           await save({ stage: 'paint' });
           countCall();
-          const raw = await paint(job.painter, PAINT_PROMPT + '\n\n' + designText, [{ data: reference, mimeType: 'image/png' }], 'portrait');
+          const raw = await paint(job.painter, PAINT_PROMPT + '\n\n' + designText, [{ data: reference, mimeType: 'image/png' }], 'portrait', signal);
           picture = raw;
           if (!raw.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) {
             const img = await loadImage(raw);

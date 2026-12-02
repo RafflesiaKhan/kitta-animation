@@ -227,8 +227,9 @@ export type ImageShape = 'square' | 'portrait' | 'landscape';
 const ASPECT: Record<ImageShape, string> = { square: '1:1', portrait: '2:3', landscape: '3:2' };
 
 /** Paints one image (square by default) from a prompt, optionally editing/redrawing the given reference images. */
-export async function generateImage(prompt: string, refs: ImageInput[] = [], shape: ImageShape = 'square'): Promise<Buffer> {
+export async function generateImage(prompt: string, refs: ImageInput[] = [], shape: ImageShape = 'square', signal?: AbortSignal): Promise<Buffer> {
   const ai = client();
+  const timeout = AbortSignal.timeout(IMAGE_TIMEOUT_MS);
   let data: string | undefined;
   try {
     const res = await generate(ai, 'image', {
@@ -238,7 +239,7 @@ export async function generateImage(prompt: string, refs: ImageInput[] = [], sha
         { text: prompt },
       ] }],
       config: {
-        abortSignal: AbortSignal.timeout(IMAGE_TIMEOUT_MS),
+        abortSignal: signal ? AbortSignal.any([signal, timeout]) : timeout,
         httpOptions: QUICK_RETRY,
         responseModalities: ['IMAGE'],
         imageConfig: { aspectRatio: ASPECT[shape] },
@@ -246,6 +247,7 @@ export async function generateImage(prompt: string, refs: ImageInput[] = [], sha
     });
     data = res.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data && p.inlineData.mimeType?.startsWith('image/'))?.inlineData?.data;
   } catch (e) {
+    signal?.throwIfAborted();
     throw toGeminiError(e, 'image');
   }
   if (!data) throw new GeminiError('no_image'); // usually a safety refusal
