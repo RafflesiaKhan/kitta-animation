@@ -41,6 +41,8 @@ const dirOf = (id: string) => join(CHARACTERS_DIR, id);
 const workOf = (id: string) => join(dirOf(id), 'work');
 const running = new Map<string, { ac: AbortController; ready: Promise<RigJob>; done: Promise<void> }>();
 
+const discarding = new Set<string>();
+
 export class RigJobError extends Error { constructor(public code: 'not_found' | 'busy' | 'bad_model') { super(code); } }
 class StopError extends Error {}
 
@@ -234,13 +236,28 @@ export async function cancelRigJob(id: string): Promise<RigJob> {
 }
 
 export async function discardRigJob(id: string): Promise<void> {
-  const job = await getRigJob(id);
-  if (job.stage === 'done') throw new RigJobError('busy');
-  if (running.has(id)) await cancelRigJob(id);
-  await rm(dirOf(id), { recursive: true, force: true });
+  if (discarding.has(id)) throw new RigJobError('busy');
+  discarding.add(id);
+  const active = running.get(id);
+  try {
+    const assertUnpublished = async () => {
+      if ((await getRigJob(id)).stage === 'done' || await rigPackFile(id)) throw new RigJobError('busy');
+    };
+    await assertUnpublished();
+    if (active) {
+      active.ac.abort();
+      await active.done;
+      // Publication may have passed its last cancellation check before we reserved discard.
+      await assertUnpublished();
+    }
+    await rm(dirOf(id), { recursive: true, force: true });
+  } finally {
+    discarding.delete(id);
+  }
 }
 
 function launch(id: string, prepare: () => Promise<RigJob>): Promise<RigJob> {
+  if (discarding.has(id)) throw new RigJobError('busy');
   const active = running.get(id);
   if (active) return active.ready.then(() => getRigJob(id));
 

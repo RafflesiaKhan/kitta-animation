@@ -9,7 +9,7 @@ import { Resvg } from '@resvg/resvg-js';
 import { CHARACTERS_DIR } from '../../server/characters';
 import { setSettingsFileForTests, resetSettingsCache } from '../../server/settings';
 import { publishRig, readRig, readRigWith, listRigs, RigStorageError } from '../../server/svg-rig-storage';
-import { cancelRigJob, getRigJob, listRigJobs, resumeRigJob, rigModels, setRigChatForTests, startRigJob, viewProblems } from '../../server/svg-rig-create';
+import { cancelRigJob, discardRigJob, getRigJob, listRigJobs, resumeRigJob, rigModels, setRigChatForTests, startRigJob, viewProblems } from '../../server/svg-rig-create';
 import { hydrateScene, snapshotScene } from '../../server/scene';
 import { AnthropicError } from '../../server/anthropic';
 import { recordUsage } from '../../server/usage';
@@ -253,6 +253,31 @@ describe('svg rig generation job', () => {
     await resumeRigJob(job.id);
     expect((await settle(job.id)).stage).toBe('done');
     expect(readFileSync(path).equals(before)).toBe(true);
+    expect(calls).toHaveLength(0);
+    expect(paint).not.toHaveBeenCalled();
+  });
+
+  it('rejects discard of a published character whose job update was interrupted', async () => {
+    script.measure = () => { throw new AnthropicError('no_credit'); };
+    const job = await settle((await start()).id);
+    await publishRig(job.id, job.name, fixturePack());
+    const path = join(CHARACTERS_DIR, job.id, 'rig-v1.json');
+    const before = readFileSync(path);
+    calls.length = 0;
+    await expect(discardRigJob(job.id)).rejects.toMatchObject({ code: 'busy' });
+    expect(readFileSync(path)).toEqual(before);
+    expect(calls).toHaveLength(0);
+    expect(paint).not.toHaveBeenCalled();
+  });
+
+  it('blocks resume while discarding an unfinished job', async () => {
+    script.measure = () => { throw new AnthropicError('no_credit'); };
+    const job = await settle((await start()).id);
+    calls.length = 0;
+    const [discarded, resumed] = await Promise.allSettled([discardRigJob(job.id), resumeRigJob(job.id)]);
+    expect(discarded.status).toBe('fulfilled');
+    expect(resumed).toMatchObject({ status: 'rejected', reason: { code: 'busy' } });
+    expect(existsSync(join(CHARACTERS_DIR, job.id))).toBe(false);
     expect(calls).toHaveLength(0);
     expect(paint).not.toHaveBeenCalled();
   });
