@@ -34,3 +34,21 @@ SVG is not the limit: flat line art with any silhouette is drawable as paths. Th
 
 - Mocked tests: full-body reference skips painting; partial reference paints (Auto) and measures the painting; malformed measurement and joint drift are repaired; resume skips paid steps already done; rest offsets and IK reach are deterministic.
 - Live (approved): the shopkeeper from a full-body frame and Mali again. Overlay of front drawing on its picture: landmarks within 4% of figure height; shopkeeper belly wider than head; think/facepalm/hand-to-chest hands touch their targets in the sheet. Record cost, calls and remaining issues.
+
+## Later: guided editing of a saved character (not scheduled)
+
+Found in testing (2026-12-03): a full-body reference whose hands hold the scarf was drawn faithfully, so that pose
+became the rest pose and every gesture breaks the arms away from the scarf. Auto painting only repaints partial
+bodies, not posed ones. Generating from scratch again is costly, so the next step is editing what exists.
+
+- **Edit, don't regenerate.** On a saved character, the person describes a change in words ("arms relaxed at the
+  sides, scarf hanging free", "longer arms", "redo the wave", "happier smile"). A model receives the pack's relevant
+  part (one view, one part group, or one clip), the sheet picture and the request, and returns a targeted
+  replacement, never the whole pack. Kitta validates it, re-renders the sheet and shows before/after.
+- **Editable units:** a view's parts (artwork), mouth/eye/hand variants, the rest posture, proportions, and a
+  per-character override of any gesture or action clip (the shared recipe stays the default).
+- **New version, old one kept.** An accepted edit publishes the next pack version (`rig-v2.json`, …); scenes keep
+  the version they were saved with, and the person can switch back.
+- **Cheaper than creation:** one view or clip per request, with the same per-stage call cap, cost shown up front.
+- **Posed references:** also paint a relaxed front when the measured arms are not at rest (hands joined, raised,
+  holding something), not only when the body is partial, and say so on the job card.
