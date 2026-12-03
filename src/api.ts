@@ -303,7 +303,15 @@ export function startVectorJob({ description, name, provider, reference }: Creat
 }
 
 // ---------- reference-made SVG characters (server/svg-rig-storage.ts, server/svg-rig-create.ts) ----------
-export interface CreateRigInput { description: string; name: string; provider: RigProvider; model: string; reference: File }
+export interface CreateRigInput {
+  description: string;
+  name: string;
+  provider: RigProvider;
+  model: string;
+  reference: File;
+  paintFront: RigJob['paintFront'];
+  painter?: ImageProvider;
+}
 
 export const listRigCharacters = () => getJson<{ characters: SvgRigCharacter[] }>('/api/rig-characters').then((b) => b.characters);
 export const addRigSample = () => post<{ character: SvgRigCharacter }>('/api/rig-characters/sample', {}).then((b) => b.character);
@@ -311,7 +319,7 @@ export async function deleteRigCharacter(id: string): Promise<void> {
   const res = await fetch(`/api/characters/${id}`, { method: 'DELETE' });
   if (!res.ok) throw new Error('Delete failed.');
 }
-export const listRigModels = () => getJson<{ models: RigModel[] }>('/api/rig-models').then((b) => b.models);
+export const listRigModels = () => getJson<{ models: RigModel[]; painters: ImageProvider[] }>('/api/rig-models');
 export const listRigJobs = () => getJson<{ jobs: RigJob[] }>('/api/rig-jobs').then((b) => b.jobs);
 export const getRigJob = (id: string) => getJson<{ job: RigJob }>(`/api/rig-jobs/${id}`).then((b) => b.job);
 export const cancelRigJob = (id: string) => post<{ job: RigJob }>(`/api/rig-jobs/${id}/cancel`, {}).then((b) => b.job);
@@ -320,12 +328,14 @@ export async function discardRigJob(id: string): Promise<void> {
   const res = await fetch(`/api/rig-jobs/${id}`, { method: 'DELETE' });
   if (!res.ok) throw new Error('Could not discard it.');
 }
-export function startRigJob({ description, name, provider, model, reference }: CreateRigInput): Promise<RigJob> {
+export function startRigJob({ description, name, provider, model, reference, paintFront, painter }: CreateRigInput): Promise<RigJob> {
   const form = new FormData();
   form.append('provider', provider);
   form.append('model', model);
   form.append('description', description);
   form.append('name', name);
   form.append('reference', reference);
+  form.append('paintFront', paintFront);
+  if (painter) form.append('painter', painter);
   return post<{ job: RigJob }>('/api/rig-jobs', { body: form }).then((b) => b.job);
 }

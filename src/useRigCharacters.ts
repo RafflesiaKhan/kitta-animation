@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react';
 import type { SvgRigCharacter } from '../shared/svg-rig';
 import { RIG_RUNNING_STAGES, type RigJob, type RigModel } from '../shared/svg-rig-job';
+import type { ImageProvider } from '../shared/types';
 import * as api from './api';
 
-/** The reference-made SVG characters, their running jobs and the models that can draw them; shared by the app and projects. */
+/** The reference-made SVG characters, jobs, drawing models and painters, shared by the app and projects. */
 export interface RigCharacters {
   characters: SvgRigCharacter[];
   jobs: RigJob[];
   models: RigModel[];
+  painters: ImageProvider[];
   addSample: () => Promise<SvgRigCharacter>;
   create: (input: api.CreateRigInput) => Promise<void>;
   job: (id: string, action: 'cancel' | 'resume' | 'discard') => Promise<void>;
@@ -18,12 +20,22 @@ export interface RigCharacters {
 export function useRigCharacters(onMade?: (c: SvgRigCharacter) => void): RigCharacters {
   const [characters, setCharacters] = useState<SvgRigCharacter[]>([]);
   const [jobs, setJobs] = useState<RigJob[]>([]);
-  const [models, setModels] = useState<RigModel[]>([]);
+  const [options, setOptions] = useState<{ models: RigModel[]; painters: ImageProvider[] }>({ models: [], painters: [] });
   useEffect(() => {
     Promise.resolve(api.listRigCharacters()).then((l) => setCharacters(l ?? []), () => {});
     Promise.resolve(api.listRigJobs()).then((l) => setJobs(l ?? []), () => {});
-    Promise.resolve(api.listRigModels()).then((l) => setModels(l ?? []), () => {});
+    Promise.resolve(api.listRigModels()).then((l) => {
+      if (l) setOptions({ models: l.models ?? [], painters: l.painters ?? [] });
+    }, () => {});
   }, []);
+
+  async function complete(id: string) {
+    setJobs((js) => js.filter((job) => job.id !== id));
+    const list = await api.listRigCharacters();
+    setCharacters(list);
+    const made = list.find((c) => c.id === id);
+    if (made) onMade?.(made);
+  }
 
   // While a job runs, ask about it every few seconds; a finished one leaves the list and joins the library.
   const running = jobs.filter((j) => RIG_RUNNING_STAGES.includes(j.stage)).map((j) => j.id).join(',');
@@ -34,11 +46,7 @@ export function useRigCharacters(onMade?: (c: SvgRigCharacter) => void): RigChar
         const job = await api.getRigJob(id).catch(() => null);
         if (!job) continue;
         if (job.stage === 'done') {
-          setJobs((js) => js.filter((x) => x.id !== id));
-          const list = await api.listRigCharacters();
-          setCharacters(list);
-          const made = list.find((c) => c.id === id);
-          if (made) onMade?.(made);
+          await complete(id).catch(() => {});
         } else setJobs((js) => js.map((x) => (x.id === id ? job : x)));
       }
     }, 3000);
@@ -46,7 +54,7 @@ export function useRigCharacters(onMade?: (c: SvgRigCharacter) => void): RigChar
   }, [running]);
 
   return {
-    characters, jobs, models,
+    characters, jobs, ...options,
     async addSample() {
       const c = await api.addRigSample();
       setCharacters((l) => [...l.filter((x) => x.id !== c.id), c]);
@@ -63,7 +71,8 @@ export function useRigCharacters(onMade?: (c: SvgRigCharacter) => void): RigChar
         return;
       }
       const job = await (action === 'cancel' ? api.cancelRigJob(id) : api.resumeRigJob(id));
-      setJobs((js) => js.map((x) => (x.id === id ? job : x)));
+      if (job.stage === 'done') await complete(id);
+      else setJobs((js) => js.map((x) => (x.id === id ? job : x)));
     },
     async remove(id) {
       await api.deleteRigCharacter(id);

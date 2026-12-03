@@ -133,7 +133,7 @@ export function CharacterStep({ character, onChange, library, vectors = [], onIm
       {creating === 'picture' && onCreate
         ? <CreateForm busy={busy} providers={imageProviders} onCreate={onCreate} onCancel={() => setCreating(null)} />
         : creating === 'rig' && rigs
-        ? <RigCreateForm busy={busy} models={rigs.models} onCreate={(input) => onRigAction(() => rigs.create(input))} onCancel={() => setCreating(null)} />
+        ? <RigCreateForm busy={busy} models={rigs.models} painters={rigs.painters} onCreate={(input) => onRigAction(() => rigs.create(input))} onCancel={() => setCreating(null)} />
         : creating === 'vector' && onCreateVector
         ? <VectorCreateForm busy={busy} providers={imageProviders} vectorDraw={vectorDraw} vectorDrawBy={vectorDrawBy} onCreate={onCreateVector} onCancel={() => setCreating(null)} />
         : character && (isSvgRig(character)

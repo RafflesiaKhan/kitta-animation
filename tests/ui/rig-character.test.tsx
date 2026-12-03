@@ -1,0 +1,126 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { fixturePack } from '../../shared/svg-rig-fixture';
+import type { RigJob, RigModel } from '../../shared/svg-rig-job';
+import type { ImageProvider } from '../../shared/types';
+import { App } from '../../src/App';
+
+const model: RigModel = { provider: 'anthropic', model: 'draw-test', label: 'Claude Test' };
+const job: RigJob = {
+  id: '00000000-0000-4000-8000-000000000001', name: 'Haru', description: '',
+  provider: model.provider, model: model.model, stage: 'measure', visible: undefined,
+  paintFront: 'auto', painter: 'gemini', painted: false, hasOverlay: false,
+  viewsDone: [], viewsPlanned: ['front', 'three-quarter-left', 'profile-left', 'back'],
+  calls: 1, repairs: 0, input: 0, output: 0, cost: 0, hasCheck: false, hasSheet: false,
+  startedAt: '2026-12-02T10:00:00Z', updatedAt: '2026-12-02T10:00:00Z',
+};
+
+function setup({ painters = [], jobs = [] }: { painters?: ImageProvider[]; jobs?: RigJob[] } = {}) {
+  let published = false;
+  const fetchApi = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === '/api/rig-models') return Response.json({ models: [model], painters });
+    if (url === '/api/rig-characters') return Response.json({
+      characters: published ? [{ id: job.id, name: job.name, kind: 'svg-rig', packVersion: 1, pack: fixturePack() }] : [],
+    });
+    if (url === '/api/rig-jobs') return init?.method === 'POST'
+      ? Response.json({ job })
+      : Response.json({ jobs });
+    if (url === '/api/rig-jobs/' + job.id + '/resume' && init?.method === 'POST') {
+      published = true;
+      return Response.json({ job: { ...job, stage: 'done' } });
+    }
+    return Response.json({}, { status: 404 });
+  });
+  vi.stubGlobal('fetch', fetchApi);
+  render(<App />);
+  return fetchApi;
+}
+
+const openForm = () => fireEvent.click(screen.getByRole('button', { name: 'Create from reference (SVG)' }));
+const uploadReference = () => fireEvent.change(screen.getByLabelText('Reference picture'), {
+  target: { files: [new File(['fixture'], 'reference.png', { type: 'image/png' })] },
+});
+const createRig = () => fireEvent.click(screen.getByRole('button', { name: 'Create SVG character' }));
+const options = () => within(screen.getByRole('combobox', { name: 'Full-body picture' })).getAllByRole<HTMLOptionElement>('option');
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+it('offers the three painting policies and posts the chosen policy and painter', async () => {
+  const fetchApi = setup({ painters: ['gemini', 'openai'] });
+  openForm();
+  await screen.findByRole('option', { name: model.label });
+  const mode = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Full-body picture' });
+  expect(mode.value).toBe('auto');
+  expect(options().map((option) => option.textContent)).toEqual([
+    "Auto (paint when the picture isn't full-body)", 'Always paint', 'Never',
+  ]);
+  expect(options().every((option) => !option.disabled)).toBe(true);
+  fireEvent.change(mode, { target: { value: 'always' } });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Painted by' }), { target: { value: 'openai' } });
+  uploadReference();
+  createRig();
+
+  await screen.findByRole('heading', { name: 'Creating Haru (SVG)' });
+  const request = fetchApi.mock.calls.find(([url, init]) => url === '/api/rig-jobs' && init?.method === 'POST');
+  const body = request?.[1]?.body as FormData;
+  expect(body.get('paintFront')).toBe('always');
+  expect(body.get('painter')).toBe('openai');
+  expect((body.get('reference') as File).name).toBe('reference.png');
+});
+
+it('allows a drawing without painting when no painter is configured', async () => {
+  const fetchApi = setup();
+  openForm();
+  await screen.findByRole('option', { name: model.label });
+  expect(screen.getByText('Add OPENAI_API_KEY or GEMINI_API_KEY to paint a full-body front')).toBeTruthy();
+  expect(options().map((option) => option.disabled)).toEqual([true, true, false]);
+  expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Full-body picture' }).value).toBe('never');
+  expect(screen.queryByRole('combobox', { name: 'Painted by' })).toBeNull();
+  uploadReference();
+  createRig();
+
+  await screen.findByRole('heading', { name: 'Creating Haru (SVG)' });
+  const request = fetchApi.mock.calls.find(([url, init]) => url === '/api/rig-jobs' && init?.method === 'POST');
+  const body = request?.[1]?.body as FormData;
+  expect(body.get('paintFront')).toBe('never');
+  expect(body.has('painter')).toBe(false);
+});
+
+it('shows measuring as active and hides unavailable images', async () => {
+  setup({ jobs: [job] });
+  await screen.findByRole('heading', { name: 'Creating Haru (SVG)' });
+  expect(screen.getByText(/Measuring the body/).classList.contains('active')).toBe(true);
+  expect(screen.queryByText(/Full-body front painted/)).toBeNull();
+  expect(screen.queryByRole('img', { name: 'Painted full-body front' })).toBeNull();
+  expect(screen.queryByRole('img', { name: 'Front drawing overlaid on the measured reference' })).toBeNull();
+});
+
+it('shows the painted front and measured overlay when available', async () => {
+  setup({ jobs: [{ ...job, stage: 'front', visible: 'to-waist', painted: true, hasOverlay: true }] });
+  await screen.findByRole('heading', { name: 'Creating Haru (SVG)' });
+  expect(screen.getByText(/Measuring the body/).classList.contains('done')).toBe(true);
+  expect(screen.getByText(/Full-body front painted/).classList.contains('done')).toBe(true);
+  const pictures = [
+    ['Painted full-body front', 'painted.png'],
+    ['Front drawing overlaid on the measured reference', 'overlay.png'],
+  ];
+  for (const [name, file] of pictures) {
+    const image = screen.getByRole('img', { name });
+    const asset = '/api/rig-jobs/' + job.id + '/' + file + '?v=' + encodeURIComponent(job.updatedAt);
+    expect(image.getAttribute('src')).toBe(asset);
+    expect(image.closest('a')?.getAttribute('href')).toBe(asset);
+  }
+});
+
+it('removes a resumed job and selects the character if Resume returns done', async () => {
+  setup({ jobs: [{ ...job, stage: 'interrupted' }] });
+  await screen.findByRole('heading', { name: 'Stopped: Haru (SVG)' });
+  fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
+  await waitFor(() => {
+    expect(screen.queryByRole('heading', { name: 'Stopped: Haru (SVG)' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Haru' }).getAttribute('aria-pressed')).toBe('true');
+  });
+});
