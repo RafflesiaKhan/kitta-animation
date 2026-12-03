@@ -31,11 +31,13 @@ export function useRigCharacters(onMade?: (c: SvgRigCharacter) => void): RigChar
 
   async function complete({ id, name }: RigJob) {
     setJobs((js) => js.filter((job) => job.id !== id));
-    const list = await api.listRigCharacters().catch(() => undefined);
-    const made: SvgRigCharacter = list?.find((c) => c.id === id) ?? { kind: 'svg-rig', id, name, packVersion: 1 };
+    const refreshed = (await api.listRigCharacters().catch(() => undefined)) ?? [];
+    const made: SvgRigCharacter = refreshed.find((c) => c.id === id) ?? { kind: 'svg-rig', id, name, packVersion: 1 };
     setCharacters((current) => {
-      const library = list ?? current;
-      return library.some((c) => c.id === id) ? library : [...library, made];
+      const library = new Map(current.map((c) => [c.id, c]));
+      for (const character of refreshed) library.set(character.id, character);
+      if (!library.has(id)) library.set(id, made);
+      return [...library.values()];
     });
     onMade?.(made);
   }

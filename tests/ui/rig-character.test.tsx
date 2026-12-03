@@ -16,20 +16,22 @@ const job: RigJob = {
   startedAt: '2026-12-02T10:00:00Z', updatedAt: '2026-12-02T10:00:00Z',
 };
 
-function setup({ painters = [], jobs = [], characters = [], refresh = 'canonical' }: {
+function setup({ painters = [], jobs = [], characters = [], refresh = 'canonical', libraryAfterResume }: {
   painters?: ImageProvider[];
   jobs?: RigJob[];
   characters?: SvgRigCharacter[];
   refresh?: 'canonical' | 'rejects' | 'omits the new character';
+  libraryAfterResume?: (done: RigJob) => SvgRigCharacter[];
 } = {}) {
-  let published = false;
+  let published: RigJob | undefined;
   const fetchApi = vi.fn(async (url: string, init?: RequestInit) => {
     if (url === '/api/rig-models') return Response.json({ models: [model], painters });
     if (url === '/api/rig-characters') {
       if (published && refresh === 'rejects') throw new Error('Mocked library request failure');
       if (!published || refresh !== 'canonical') return Response.json({ characters });
+      if (libraryAfterResume) return Response.json({ characters: libraryAfterResume(published) });
       const made: SvgRigCharacter = {
-        id: job.id, name: 'Haru from library', kind: 'svg-rig', packVersion: 1, pack: fixturePack(),
+        id: published.id, name: published.name + ' from library', kind: 'svg-rig', packVersion: 1, pack: fixturePack(),
       };
       return Response.json({ characters: [...characters, made] });
     }
@@ -37,9 +39,12 @@ function setup({ painters = [], jobs = [], characters = [], refresh = 'canonical
     if (url === '/api/rig-jobs') return init?.method === 'POST'
       ? Response.json({ job })
       : Response.json({ jobs });
-    if (url === '/api/rig-jobs/' + job.id + '/resume' && init?.method === 'POST') {
-      published = true;
-      return Response.json({ job: { ...job, stage: 'done' } });
+    if (init?.method === 'POST') {
+      const resumed = jobs.find((j) => url === '/api/rig-jobs/' + j.id + '/resume');
+      if (resumed) {
+        published = { ...resumed, stage: 'done' };
+        return Response.json({ job: published });
+      }
     }
     return Response.json({}, { status: 404 });
   });
@@ -153,4 +158,39 @@ it.each(['rejects', 'omits the new character'] as const)('selects and draws the 
   });
   expect(screen.getByRole('button', { name: existing.name })).toBeTruthy();
   expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('retains existing characters and both completed rigs across partial library refreshes', async () => {
+  const first: RigJob = { ...job, stage: 'interrupted' };
+  const second: RigJob = { ...first, id: '00000000-0000-4000-8000-000000000003', name: 'Mali' };
+  const pack = fixturePack();
+  const existing: SvgRigCharacter = {
+    id: '00000000-0000-4000-8000-000000000002', name: 'Existing rig', kind: 'svg-rig', packVersion: 1, pack,
+  };
+  setup({
+    jobs: [first, second],
+    characters: [existing],
+    libraryAfterResume(done) {
+      const canonical: SvgRigCharacter = {
+        id: done.id, name: done.name + ' from library', kind: 'svg-rig', packVersion: 1, pack,
+      };
+      return done.id === first.id ? [{ ...existing, name: 'Renamed existing rig' }, canonical] : [canonical];
+    },
+  });
+
+  await screen.findByRole('button', { name: existing.name });
+  const firstCard = (await screen.findByRole('heading', { name: 'Stopped: Haru (SVG)' })).parentElement!;
+  fireEvent.click(within(firstCard).getByRole('button', { name: 'Resume' }));
+  expect((await screen.findByRole('button', { name: 'Haru from library' })).getAttribute('aria-pressed')).toBe('true');
+
+  const secondCard = (await screen.findByRole('heading', { name: 'Stopped: Mali (SVG)' })).parentElement!;
+  fireEvent.click(within(secondCard).getByRole('button', { name: 'Resume' }));
+  const secondTile = await screen.findByRole('button', { name: 'Mali from library' });
+  expect(secondTile.getAttribute('aria-pressed')).toBe('true');
+  expect(screen.getByRole('button', { name: 'Renamed existing rig' })).toBeTruthy();
+
+  const firstTile = screen.getByRole('button', { name: 'Haru from library' });
+  fireEvent.click(firstTile);
+  expect(firstTile.getAttribute('aria-pressed')).toBe('true');
+  expect(secondTile.getAttribute('aria-pressed')).toBe('false');
 });
