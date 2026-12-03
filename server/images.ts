@@ -16,8 +16,8 @@ export function imageProviders(): ImageProvider[] {
   return preferred && out.includes(preferred) ? [preferred, ...out.filter(p => p !== preferred)] : out;
 }
 
-export function paint(provider: ImageProvider, prompt: string, refs: ImageInput[] = [], shape: ImageShape = 'square'): Promise<Buffer> {
-  return provider === 'openai' ? openai.generateImage(prompt, refs, shape) : gemini.generateImage(prompt, refs, shape);
+export function paint(provider: ImageProvider, prompt: string, refs: ImageInput[] = [], shape: ImageShape = 'square', signal?: AbortSignal): Promise<Buffer> {
+  return provider === 'openai' ? openai.generateImage(prompt, refs, shape, signal) : gemini.generateImage(prompt, refs, shape, signal);
 }
 
 /**

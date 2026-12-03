@@ -1,3 +1,4 @@
+import type { SvgRigCharacter } from './svg-rig';
 export type Expression = 'neutral' | 'happy' | 'sad' | 'surprised' | 'angry' | 'excited' | 'thinking' | 'confused' | 'worried' | 'wink' | 'sleepy';
 export type Gesture = string;
 export type MouthShape = 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'H' | 'X';
@@ -18,12 +19,15 @@ export interface Timeline { durationMs: number; cues: MouthCue[]; lines: Line[];
 // sway = gentle side-to-side drift (px), browLift = brow raise on phrase openers (0..1), beat = hand beat gesture
 // (0..1), talk = 1 while speaking. The character scales them by its expression's energy.
 export interface FrameState {
+  timeMs?: number;
   expression: Expression; mouth: MouthShape; gesture: Gesture; gestureProgress: number; gestureDurationMs?: number; blink: boolean; bob: number;
   fromExpression?: Expression; blend?: number; glance?: number;
   nod?: number; tilt?: number; sway?: number; browLift?: number; beat?: number; talk?: number;
 }
 export type StarterId = 'kit' | 'milo' | 'pip' | 'kai' | 'ira' | 'rohan' | 'baba' | 'mochi';
-export interface CharacterConfig { starter: StarterId; skin: string; hairStyle: string; hairColor: string; eyeStyle: string; outfit: string; outfitColor: string }
+export const BODY_STYLES = ['classic', 'compact', 'broad', 'slender'] as const;
+export type BodyStyle = typeof BODY_STYLES[number];
+export interface CharacterConfig { bodyStyle?: BodyStyle; framing?: 'waist' | 'full'; walkIn?: boolean; starter: StarterId; skin: string; hairStyle: string; hairColor: string; eyeStyle: string; outfit: string; outfitColor: string }
 export interface ScriptLineInput {
   text: string; voice: string; expression: Expression; gesture: Gesture; note?: string;
   // Per-line voice controls (shared/voices.ts): language id, style, pitch and speed in % (0 = as is), steady or varied takes.
@@ -66,9 +70,12 @@ export interface ArtCharacter { kind: 'art'; id: string; name: string; prompt: s
  * Unlike an art character it is drawn live (Canvas 2D) from the frame state, so it has no per-pose pictures.
  */
 export interface VectorCharacter { kind: 'vector'; id: string; name: string; capabilities?: string[] }
-/** Whatever the user picked in the Character step: a customised SVG starter, an AI-created character or a vector one. */
-export type AnyCharacter = CharacterConfig | ArtCharacter | VectorCharacter;
+/** Whatever the user picked in the Character step: a customised SVG starter, an AI-created, vector or reference-made SVG one. */
+export type AnyCharacter = CharacterConfig | ArtCharacter | VectorCharacter | SvgRigCharacter;
 export const isArt = (c: AnyCharacter): c is ArtCharacter => (c as ArtCharacter).kind === 'art';
 export const isVector = (c: AnyCharacter): c is VectorCharacter => (c as VectorCharacter).kind === 'vector';
+export const isSvgRig = (c: AnyCharacter): c is SvgRigCharacter => (c as SvgRigCharacter).kind === 'svg-rig';
+/** A customised SVG starter: the only kind without a `kind` (use this, not "not art and not vector"). */
+export const isStarter = (c: AnyCharacter): c is CharacterConfig => !('kind' in c);
 /** A character in the on-disk library (data/characters). */
-export type LibraryCharacter = ArtCharacter | VectorCharacter;
+export type LibraryCharacter = ArtCharacter | VectorCharacter | SvgRigCharacter;

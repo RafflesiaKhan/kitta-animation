@@ -23,10 +23,10 @@ export function StudioFrame({ character, frame, width, height, placement, backgr
   const x = Math.round(width * placement.x - size / 2);
   const y = Math.round(height - placement.bottom * height - size);
   const bg: ReactNode = background.kind === 'color'
-    ? createElement('rect', { 'data-part': 'background', width, height, fill: background.color })
+    ? createElement('rect', { key: 'background', 'data-part': 'background', width, height, fill: background.color })
     : background.kind === 'picture' && picture
-      ? createElement('image', { 'data-part': 'background', width, height, href: picture, preserveAspectRatio: 'xMidYMid slice' })
-      : createElement('rect', { 'data-part': 'background', width, height, fill: background.kind === 'picture' ? '#fbe6e7' : 'transparent', 'data-background-missing': background.kind === 'picture' ? 'true' : undefined });
+      ? createElement('image', { key: 'background', 'data-part': 'background', width, height, href: picture, preserveAspectRatio: 'xMidYMid slice' })
+      : createElement('rect', { key: 'background', 'data-part': 'background', width, height, fill: background.kind === 'picture' ? '#fbe6e7' : 'transparent', 'data-background-missing': background.kind === 'picture' ? 'true' : undefined });
   const child = createElement(CharacterView, {
     config: character, frame, width: size, height: size, resolve, picture: characterPicture, clockMs, frameSource,
   });
