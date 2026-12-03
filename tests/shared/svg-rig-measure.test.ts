@@ -39,6 +39,8 @@ describe('body measurement validation', () => {
   it('accepts full and cropped measurements', () => {
     expect(measureProblems(full)).toEqual([]);
     expect(measureProblems(shoulders)).toEqual([]);
+    expect(measureProblems({ ...full, widths: {} }).join()).toMatch(/trunk/);
+    expect(measureProblems({ ...full, widths: { head: full.widths.head } }).join()).toMatch(/trunk/);
   });
 
   it('reports missing points, invalid fractions, and inconsistent landmarks', () => {

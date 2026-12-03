@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeAll, beforeEach, afterAll } from 'vitest';
 import request from 'supertest';
 import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -23,6 +23,11 @@ import { imageProviders, paint } from '../../server/images';
 import { skeletonFromMeasure, type BodyMeasure } from '../../shared/svg-rig-measure';
 vi.mock('../../server/images', () => ({ paint: vi.fn(), imageProviders: vi.fn(), locateMouth: vi.fn() }));
 
+vi.mock('node:fs/promises', async importOriginal => {
+  const fs = await importOriginal<typeof import('node:fs/promises')>();
+  return { ...fs, readFile: vi.fn(fs.readFile) };
+});
+
 const full: BodyMeasure = {
   visible: 'full', points: {
     'head-top': { x: .5, y: .04 }, chin: { x: .5, y: .32 },
@@ -32,9 +37,9 @@ const full: BodyMeasure = {
     'hip-left': { x: .43, y: .6 }, 'hip-right': { x: .57, y: .6 },
     'knee-left': { x: .43, y: .77 }, 'knee-right': { x: .57, y: .77 },
     'ankle-left': { x: .43, y: .92 }, 'ankle-right': { x: .57, y: .92 },
-  }, widths: {}, posture: { headTilt: 4, lean: 2, weightShift: .5 },
+  }, widths: { belly: { left: .28, right: .72, y: .52 } }, posture: { headTilt: 4, lean: 2, weightShift: .5 },
 };
-const partial: BodyMeasure = { ...full, visible: 'head-shoulders', points: {
+const partial: BodyMeasure = { ...full, visible: 'head-shoulders', widths: {}, points: {
   ...full.points, 'hip-left': null, 'hip-right': null, 'knee-left': null, 'knee-right': null, 'ankle-left': null, 'ankle-right': null,
 } };
 // Fit Haru's authored parts to the scripted measurement like the drawing model should.
@@ -381,6 +386,80 @@ describe('svg rig generation job', () => {
     expect((await settle((await start()).id)).stage).toBe('done');
     expect(calls.filter(c => c.tool === 'measure_body')).toHaveLength(2);
     expect(calls.some(c => c.blocks.some(b => b.type === 'text' && b.text.includes('arm-left joint')))).toBe(true);
+  });
+
+  it('returns completion to a poll that read the previous running checkpoint', async () => {
+    let finishDesign!: (design: unknown) => void;
+    script.design = () => new Promise(resolve => { finishDesign = resolve; });
+    const job = await start();
+    await vi.waitFor(() => expect(finishDesign).toBeTypeOf('function'));
+    const path = join(CHARACTERS_DIR, job.id, 'work', 'rig-job.json');
+    const old = await readFile(path, 'utf8');
+    expect(JSON.parse(old).stage).toBe('design');
+    let release!: () => void;
+    vi.mocked(readFile).mockImplementationOnce(() => new Promise<string>(resolve => { release = () => resolve(old); }));
+    const delayedPoll = getRigJob(job.id);
+    finishDesign({ design: 'Haru', bodyFamily: 'human', symmetric: true });
+    expect((await settle(job.id)).stage).toBe('done');
+    await cancelRigJob(job.id); // joins the runner if its terminal write has just finished
+    release();
+    expect((await delayedPoll).stage).toBe('done');
+  });
+
+  it('accepts a measured short-legged front with a waist beyond 900', async () => {
+    const m = structuredClone(full);
+    m.points['head-top']!.y = .10;
+    for (const side of ['left', 'right'] as const) {
+      m.points[`hip-${side}`]!.y = .89;
+      m.points[`knee-${side}`]!.y = .895;
+      m.points[`ankle-${side}`]!.y = .90;
+    }
+    script.measure = () => m;
+    art = fitted(m);
+    const job = await settle((await start()).id);
+    expect(job.stage).toBe('done');
+    expect((await readRig(job.id)).pack?.views.front.waistY).toBeCloseTo(909);
+  });
+
+  it('rejects unrepresentable waist framing before caching or drawing', async () => {
+    const m = structuredClone(full);
+    m.points['head-top']!.y = .2;
+    m.points['hip-left']!.y = m.points['hip-right']!.y = .05;
+    script.measure = () => m;
+    const job = await settle((await start()).id);
+    expect(job.stage).toBe('failed');
+    expect(job.message).toMatch(/measurement.*waist/i);
+    expect(calls.map(c => c.tool)).toEqual(['describe_character', 'measure_body', 'measure_body', 'measure_body']);
+    for (const file of ['measure.json', 'measure-reference.json'])
+      expect(existsSync(join(CHARACTERS_DIR, job.id, 'work', file))).toBe(false);
+  });
+
+  it('repairs missing full-body trunk widths and a mismatched front silhouette', async () => {
+    script.measure = () => calls.filter(c => c.tool === 'measure_body').length === 1
+      ? { ...full, widths: { head: full.widths.belly } } : full;
+    let first = true;
+    script.view = blocks => {
+      if (!first) return art[viewOf(blocks) ?? 'front'];
+      first = false;
+      return { ...art.front, parts: art.front.parts.map(p => p.id === 'torso' ? { ...p, shapes: [] } : p) };
+    };
+    expect((await settle((await start()).id)).stage).toBe('done');
+    expect(calls.some(c => c.tool === 'measure_body' && c.blocks.some(b => b.type === 'text' && /trunk/i.test(b.text)))).toBe(true);
+    expect(calls.some(c => c.tool === 'draw_view' && c.blocks.some(b => b.type === 'text' && /torso width is 0/.test(b.text)))).toBe(true);
+  });
+
+  it('repairs a detached hand that is at the measured wrist in world coordinates', async () => {
+    const wrist = skeletonFromMeasure(full, 1).joints['wrist-right'];
+    let first = true;
+    script.view = blocks => {
+      if (!first) return art[viewOf(blocks) ?? 'front'];
+      first = false;
+      return { ...art.front, parts: art.front.parts.map(p => p.id === 'hand-right' ? { ...p, parent: null, ...wrist } : p) };
+    };
+    const job = await settle((await start()).id);
+    expect(job.stage).toBe('done');
+    expect(calls.some(c => c.blocks.some(b => b.type === 'text' && b.text.startsWith("Kitta's check") && /hand-right.*parent.*forearm-right/.test(b.text)))).toBe(true);
+    expect((await readRig(job.id)).pack?.views.front.parts.find(p => p.id === 'hand-right')?.parent).toBe('forearm-right');
   });
 
   it('keeps fixed character layout out of prompts', () => {

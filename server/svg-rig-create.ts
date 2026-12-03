@@ -115,6 +115,20 @@ export function viewProblems(value: unknown, view: SvgRigViewId, sk?: Pick<RigSk
   const v = value as Partial<ViewArt> | null;
   if (!v || typeof v !== 'object' || !Array.isArray(v.parts)) return ['parts: expected an array of parts'];
   const art: ViewArt = { parts: v.parts, mouthPart: v.mouthPart ?? null, waistY: Number(v.waistY), groundY: Number(v.groundY) };
+  // Only new submissions must use the limb hierarchy that shared motions animate.
+  const parents = new Map(art.parts.map(p => [p?.id, p?.parent]));
+  const chainProblems: string[] = [];
+  for (const side of ['left', 'right']) {
+    for (const chain of [['arm', 'forearm', 'hand'], ['leg', 'shin', 'foot']]) {
+      let parent = 'body';
+      for (const segment of chain) {
+        const part = segment + '-' + side;
+        if (parents.has(part) && parents.get(part) !== parent) chainProblems.push(part + ': parent must be ' + parent);
+        parent = part;
+      }
+    }
+  }
+  if (chainProblems.length) return chainProblems;
   const out = validateSvgRigView(bindView(art));
   if (view !== 'back' && art.mouthPart === null) out.push('mouthPart: this view speaks, so it needs "mouth"');
   if (out.length === 0 && sk) {
@@ -163,8 +177,13 @@ function jobId(id: string): string {
 
 export async function getRigJob(rawId: string): Promise<RigJob> {
   const id = jobId(rawId);
-  let job: RigJob;
-  try { job = JSON.parse(await readFile(join(workOf(id), 'rig-job.json'), 'utf8')) as RigJob; } catch { throw new RigJobError('not_found'); }
+  const path = join(workOf(id), 'rig-job.json');
+  const readCheckpoint = async (): Promise<RigJob> => {
+    try { return JSON.parse(await readFile(path, 'utf8')) as RigJob; } catch { throw new RigJobError('not_found'); }
+  };
+  let job = await readCheckpoint();
+  // The first read may hold the old inode while the runner saves its terminal checkpoint and exits.
+  if (RIG_RUNNING_STAGES.includes(job.stage) && !running.has(id)) job = await readCheckpoint();
   job.paintFront ??= 'auto';
   job.painter ??= null;
   job.painted ??= false;

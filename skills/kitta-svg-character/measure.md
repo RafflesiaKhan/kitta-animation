@@ -13,7 +13,7 @@ arms and bent legs.
 For each visible widths level report {y,left,right} in picture fractions. Sample the widest head, the shoulder
 mass, chest, belly and hips, then the combined span across the thighs and calves. Keys are head, shoulders,
 chest, belly, hips, thighs and calves. Exclude arms, tail and carried objects from trunk widths.
-Omit a width if that height is hidden.
+Omit a width if that height is hidden. For a full body, include at least one measured shoulder, chest, belly or hip width.
 
 In posture give the head tilt (headTilt) and torso lean (lean) in degrees, clockwise positive.
 Use normalized weightShift from -1 at screen-left through 0 at centre to +1 at screen-right.

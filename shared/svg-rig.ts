@@ -78,6 +78,10 @@ function poseErrors(v:unknown,context:string,parts:Map<string,RigPart>):string[]
  if(!object(v))return[`${context}: expected pose`];
  return Object.entries(v).flatMap(([key,value])=>[...(!parts.has(key)?[`${context}: missing part ${key}`]:[]),...transformErrors(value,`${context}.${key}`,parts,key)]);
 }
+export function validRigFraming(waistY: unknown, groundY: unknown): boolean {
+  return finite(waistY, 0, 1000) && finite(groundY, 500, 1000) && Number(waistY) < Number(groundY);
+}
+
 /** Per-stage validation, also used before accepting a generated view. */
 export function validateSvgRigView(value:unknown):string[]{
  if(!object(value))return['view: expected object'];
@@ -100,7 +104,7 @@ export function validateSvgRigView(value:unknown):string[]{
   let cursor:RigPart|undefined=p;const visited=new Set<string>();
   while(cursor){if(visited.has(cursor.id)){e.push(`${p.id}: parent cycle`);break;}visited.add(cursor.id);if(cursor.parent===null)break;if(!parts.has(cursor.parent)){e.push(`${p.id}: missing parent ${cursor.parent}`);break;}cursor=parts.get(cursor.parent);}
  }
- if(!finite(value.waistY,100,900)||!finite(value.groundY,500,1000)||Number(value.waistY)>=Number(value.groundY))e.push('view: invalid waist/ground bounds');
+ if(!validRigFraming(value.waistY,value.groundY))e.push('view: invalid waist/ground bounds');
  if(!object(value.expressions))e.push('view: missing expressions');
  else for(const expression of SVG_RIG_EXPRESSIONS)e.push(...poseErrors(value.expressions[expression],`expression ${expression}`,parts));
  e.push(...poseErrors(value.blink,'blink',parts));

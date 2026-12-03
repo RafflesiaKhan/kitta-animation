@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { SvgRigCharacterView } from '../shared/character/SvgRigCharacter';
 import { SVG_RIG_VIEWS, type RigShape, type SvgRigViewId } from '../shared/svg-rig';
 import { placeParts } from '../shared/svg-rig-eval';
-import type { RigSkeleton } from '../shared/svg-rig-measure';
+import { TRUNK_WIDTH_LEVELS, type RigSkeleton } from '../shared/svg-rig-measure';
 import { assemblePack, bindView, type ViewArt } from '../shared/svg-rig-motion';
 
 const SIZE = 1000;
@@ -160,7 +160,7 @@ export function skeletonDrift(art: ViewArt, sk: RigSkeleton, tolerance = 15): st
       problems.push(`${level} is ${art[level]}; move it to ${sk[level]}`);
     }
   }
-  const measured = Math.max(0, ...(['shoulders', 'chest', 'belly', 'hips'] as const).map(level => {
+  const measured = Math.max(0, ...TRUNK_WIDTH_LEVELS.map(level => {
     const row = sk.widths[level];
     return row ? row.right - row.left : 0;
   }));

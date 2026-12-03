@@ -1,8 +1,9 @@
-import type { RigPose } from './svg-rig';
+import { validRigFraming, type RigPose } from './svg-rig';
 
 export const LANDMARKS = ['head-top','chin','shoulder-left','shoulder-right','elbow-left','elbow-right','wrist-left','wrist-right','hip-left','hip-right','knee-left','knee-right','ankle-left','ankle-right'] as const;
 export type Landmark = typeof LANDMARKS[number];
 export const WIDTH_LEVELS = ['head','shoulders','chest','belly','hips','thighs','calves'] as const;
+export const TRUNK_WIDTH_LEVELS = ['shoulders', 'chest', 'belly', 'hips'] as const;
 export type WidthLevel = typeof WIDTH_LEVELS[number];
 export type Pt = { x: number; y: number };
 
@@ -59,16 +60,29 @@ export function measureProblems(v: unknown): string[] {
     }
   }
   if (!object(v.widths)) errors.push('widths: expected object');
-  else for (const level of WIDTH_LEVELS) {
-    const width = v.widths[level];
-    if (width === undefined) continue;
-    if (!object(width) || !fraction(width.y) || !fraction(width.left) || !fraction(width.right)) {
-      errors.push(`widths.${level}: expected y, left and right in 0..1`);
-    } else if (width.left >= width.right) errors.push(`widths.${level}: left must be less than right`);
+  else {
+    const widths = v.widths;
+    if (v.visible === 'full' && !TRUNK_WIDTH_LEVELS.some(level => widths[level] !== undefined)) {
+      errors.push('widths: a full body needs a measured trunk width at the shoulders, chest, belly or hips');
+    }
+    for (const level of WIDTH_LEVELS) {
+      const width = widths[level];
+      if (width === undefined) continue;
+      if (!object(width) || !fraction(width.y) || !fraction(width.left) || !fraction(width.right)) {
+        errors.push(`widths.${level}: expected y, left and right in 0..1`);
+      } else if (width.left >= width.right) errors.push(`widths.${level}: left must be less than right`);
+    }
   }
   if (!object(v.posture)) errors.push('posture: expected object');
   else for (const field of ['headTilt', 'lean', 'weightShift']) {
     if (!finite(v.posture[field])) errors.push(`posture.${field}: finite number required`);
+  }
+  if (!errors.length) {
+    // Waist and ground depend only on the vertical measurements.
+    const { waistY, groundY } = skeletonFromMeasure(v as unknown as BodyMeasure, 1);
+    if (!validRigFraming(waistY, groundY)) {
+      errors.push('points: the measured hip line (waistY) must be on the canvas and above the ground; recheck the hips, crown and ankles');
+    }
   }
   return errors;
 }
