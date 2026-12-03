@@ -29,12 +29,15 @@ export function useRigCharacters(onMade?: (c: SvgRigCharacter) => void): RigChar
     }, () => {});
   }, []);
 
-  async function complete(id: string) {
+  async function complete({ id, name }: RigJob) {
     setJobs((js) => js.filter((job) => job.id !== id));
-    const list = await api.listRigCharacters();
-    setCharacters(list);
-    const made = list.find((c) => c.id === id);
-    if (made) onMade?.(made);
+    const list = await api.listRigCharacters().catch(() => undefined);
+    const made: SvgRigCharacter = list?.find((c) => c.id === id) ?? { kind: 'svg-rig', id, name, packVersion: 1 };
+    setCharacters((current) => {
+      const library = list ?? current;
+      return library.some((c) => c.id === id) ? library : [...library, made];
+    });
+    onMade?.(made);
   }
 
   // While a job runs, ask about it every few seconds; a finished one leaves the list and joins the library.
@@ -46,7 +49,7 @@ export function useRigCharacters(onMade?: (c: SvgRigCharacter) => void): RigChar
         const job = await api.getRigJob(id).catch(() => null);
         if (!job) continue;
         if (job.stage === 'done') {
-          await complete(id).catch(() => {});
+          await complete(job);
         } else setJobs((js) => js.map((x) => (x.id === id ? job : x)));
       }
     }, 3000);
@@ -71,7 +74,7 @@ export function useRigCharacters(onMade?: (c: SvgRigCharacter) => void): RigChar
         return;
       }
       const job = await (action === 'cancel' ? api.cancelRigJob(id) : api.resumeRigJob(id));
-      if (job.stage === 'done') await complete(id);
+      if (job.stage === 'done') await complete(job);
       else setJobs((js) => js.map((x) => (x.id === id ? job : x)));
     },
     async remove(id) {

@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import type { SvgRigCharacter } from '../../shared/svg-rig';
 import { fixturePack } from '../../shared/svg-rig-fixture';
 import type { RigJob, RigModel } from '../../shared/svg-rig-job';
 import type { ImageProvider } from '../../shared/types';
@@ -15,13 +16,24 @@ const job: RigJob = {
   startedAt: '2026-12-02T10:00:00Z', updatedAt: '2026-12-02T10:00:00Z',
 };
 
-function setup({ painters = [], jobs = [] }: { painters?: ImageProvider[]; jobs?: RigJob[] } = {}) {
+function setup({ painters = [], jobs = [], characters = [], refresh = 'canonical' }: {
+  painters?: ImageProvider[];
+  jobs?: RigJob[];
+  characters?: SvgRigCharacter[];
+  refresh?: 'canonical' | 'rejects' | 'omits the new character';
+} = {}) {
   let published = false;
   const fetchApi = vi.fn(async (url: string, init?: RequestInit) => {
     if (url === '/api/rig-models') return Response.json({ models: [model], painters });
-    if (url === '/api/rig-characters') return Response.json({
-      characters: published ? [{ id: job.id, name: job.name, kind: 'svg-rig', packVersion: 1, pack: fixturePack() }] : [],
-    });
+    if (url === '/api/rig-characters') {
+      if (published && refresh === 'rejects') throw new Error('Mocked library request failure');
+      if (!published || refresh !== 'canonical') return Response.json({ characters });
+      const made: SvgRigCharacter = {
+        id: job.id, name: 'Haru from library', kind: 'svg-rig', packVersion: 1, pack: fixturePack(),
+      };
+      return Response.json({ characters: [...characters, made] });
+    }
+    if (url === '/api/characters/' + job.id + '/rig.json') return Response.json(fixturePack());
     if (url === '/api/rig-jobs') return init?.method === 'POST'
       ? Response.json({ job })
       : Response.json({ jobs });
@@ -121,6 +133,24 @@ it('removes a resumed job and selects the character if Resume returns done', asy
   fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
   await waitFor(() => {
     expect(screen.queryByRole('heading', { name: 'Stopped: Haru (SVG)' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Haru' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Haru from library' }).getAttribute('aria-pressed')).toBe('true');
   });
+});
+
+it.each(['rejects', 'omits the new character'] as const)('selects and draws the completed rig when the library refresh %s', async (refresh) => {
+  const existing: SvgRigCharacter = {
+    id: '00000000-0000-4000-8000-000000000002', name: 'Existing rig',
+    kind: 'svg-rig', packVersion: 1, pack: fixturePack(),
+  };
+  setup({ jobs: [{ ...job, stage: 'interrupted' }], characters: [existing], refresh });
+  await screen.findByRole('button', { name: existing.name });
+  fireEvent.click(await screen.findByRole('button', { name: 'Resume' }));
+
+  await waitFor(() => {
+    expect(screen.queryByRole('heading', { name: 'Stopped: Haru (SVG)' })).toBeNull();
+    expect(screen.getByRole('button', { name: job.name }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTestId('stage').querySelector('[data-character="svg-rig"] [data-part]')).toBeTruthy();
+  });
+  expect(screen.getByRole('button', { name: existing.name })).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
 });
