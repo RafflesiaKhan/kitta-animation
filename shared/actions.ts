@@ -50,7 +50,7 @@ const builtins: Action[] = [
 
 export const LEGACY_ACTION_IDS = ['wave', 'nod', 'lookDown', 'celebrate', 'shrug', 'think', 'point', 'explain'] as const;
 export const NONE_ACTION = parseAction(noneMotion);
-const builtinEntries = [['none', NONE_ACTION], ...builtins.map((a) => [a.name, a] as const)] as const;
+const builtinEntries = new Map<string, Action>([['none', NONE_ACTION], ...builtins.map((a) => [a.name, a] as const)]);
 const registry = new Map<string, Action>(builtinEntries);
 export function registerActions(actions: Action[]): void { for (const action of actions) registry.set(action.name, action); }
 export function replaceActions(actions: Action[]): void {
@@ -58,6 +58,7 @@ export function replaceActions(actions: Action[]): void {
   for (const [id, action] of builtinEntries) registry.set(id, action);
   registerActions(actions);
 }
+export function builtinActionFor(id: string): Action | undefined { return builtinEntries.get(id); }
 export function actionFor(id: string): Action | undefined { return registry.get(id); }
 export function actionsForLibrary(): Action[] { return [...registry.values()]; }
 export function parseActions(values: unknown[]): Action[] { return values.map(parseAction); }

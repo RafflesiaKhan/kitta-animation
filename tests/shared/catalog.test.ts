@@ -57,6 +57,11 @@ describe('directed script catalog', () => {
       expect(poseAndFace({ ...frame, gesture: 'facepalm' }, 400)).not.toEqual(poseAndFace({ ...frame, gesture: 'think' }, 400));
       expect(canDraw(vector).gestures.has('facepalm')).toBe(false);
       expect(canDraw({ ...vector, capabilities: ['ears'] }).gestures.has('facepalm')).toBe(false);
+      registerActions([parseAction({ ...action.json, name: 'think', play: 'hold' })]);
+      expect(poseAndFace(exact, 400)).toEqual(fallback);
+      expect(poseAndFace({ ...exact, gesture: 'think' }, 400)).toEqual(fallback);
+      expect(poseAndFace({ ...frame, gesture: 'think' }, 400)).not.toEqual(fallback);
+      expect(canDraw(vector).gestures.has('think')).toBe(true);
     } finally { replaceActions([]); }
   });
 });

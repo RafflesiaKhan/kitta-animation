@@ -48,7 +48,7 @@ export function canDraw(c: AnyCharacter): { expressions: Set<string>; gestures: 
     drawable = actionsForLibrary().filter(a => {
       if (a.name === 'none' || a.name === 'starterWalk') return false;
       const fallback = legacyGesture(a.name);
-      if (fallback && fallback !== a.name) return false;
+      if (fallback) return fallback === a.name;
       return a.needs.every(need => capabilities.has(need));
     }).map(a => a.name);
   }
