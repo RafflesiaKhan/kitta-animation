@@ -1,3 +1,4 @@
+import { ALL_EXPRESSIONS, ALL_GESTURES, normalizeId, type AnyExpression } from './catalog';
 import { EXPRESSIONS, GESTURES } from './types';
 import type { ActionMark, Expression, Marks } from './types';
 import { addAction, addExpression } from './marks';
@@ -7,13 +8,20 @@ import { addAction, addExpression } from './marks';
 // to what the character can do (the AI director does that better, see server/director.ts).
 
 export type DirectionKind = 'expression' | 'action';
-export interface Direction { kind: DirectionKind; phrase: string }
+export interface Direction { kind: DirectionKind; phrase: string; short: boolean }
+type Movement = 'walk' | 'run' | 'tiptoe';
+export type BodyTag =
+  | { state: Movement; to: number }
+  | { state: Movement; by: number }
+  | { state: 'sit' }
+  | { state: 'stand' };
+export type Exact = { expression: AnyExpression } | { gesture: string } | { body: BodyTag } | { unknown: true };
 /** at: how far through the line's spoken words the direction sits, 0..1. */
-export interface Placed extends Direction { at: number }
+export interface Placed extends Direction { at: number; line: number; exact?: Exact; token?: string }
 /** What a direction's wording maps to; null when nothing the character has fits it. */
 export type Match = Expression | ActionMark['gesture'] | null;
 
-const TAG = /\[\s*(expression|action)\s*:\s*([^\]]*)\]/gi;
+const TAG = /\[\s*(expression|action|ex|ac)\s*:\s*([^\]]*)\]/gi;
 const MAX_PAUSE_MS = 10_000;
 const MAX_LINE = 500;
 const MAX_LINES = 50;
@@ -33,25 +41,86 @@ export function pauseMsOf(phrase: string): number | null {
   return Math.min(MAX_PAUSE_MS, Math.round(n * (/^m/i.test(m[2]) ? 1 : 1000)));
 }
 
+const STAGE_TARGETS: Record<string, number> = { left: 0.2, center: 0.5, right: 0.8 };
+
+function bodyOf(phrase: string): BodyTag | null {
+  const command = phrase.toLowerCase();
+  if (command === 'sit' || command === 'stand') return { state: command };
+  const movement = command.match(/^(walk|run|tiptoe)\s+(left|right|to\s+(left|center|right|[+-]?(?:\d+(?:\.\d+)?|\.\d+)))$/);
+  if (!movement) return null;
+  const state = movement[1] as Movement;
+  const [, , direction, target] = movement;
+  if (target === undefined) return { state, by: direction === 'left' ? -0.3 : 0.3 };
+  const x = STAGE_TARGETS[target] ?? Number(target);
+  return { state, to: Math.min(0.9, Math.max(0.1, x)) };
+}
+
+/** A known catalog id or body command. Unmatched long wording can go to the director. */
+export function exactOf(d: Direction): Exact | null {
+  const id = normalizeId(d.phrase);
+  if (d.kind === 'expression') {
+    const expression = ALL_EXPRESSIONS.find((candidate) => candidate === id);
+    if (expression) return { expression };
+  } else {
+    if (ALL_GESTURES.includes(id)) return { gesture: id };
+    const body = bodyOf(d.phrase.trim());
+    if (body) return { body };
+  }
+  return d.short ? { unknown: true } : null;
+}
+
 /** The line as it is spoken (directions out, pause actions in as [pause Ns]) and its directions, placed. */
-export function prepareLine(text: string): { spoken: string; tags: Placed[] } {
+export function prepareLine(text: string, line = 0): { spoken: string; tags: Placed[] } {
   let spoken = '';
   let at = 0;
-  const found: { d: Direction; before: number }[] = [];
+  const found: Placed[] = [];
   for (const m of text.matchAll(TAG)) {
     spoken += text.slice(at, m.index);
     at = m.index! + m[0].length;
-    const d = { kind: m[1].toLowerCase() as DirectionKind, phrase: m[2].trim() };
-    const pause = d.kind === 'action' ? pauseMsOf(d.phrase) : null;
+    const label = m[1].toLowerCase();
+    const d: Direction = {
+      kind: label === 'ex' || label === 'expression' ? 'expression' : 'action',
+      phrase: m[2].trim(),
+      short: label === 'ex' || label === 'ac',
+    };
+    const pause = d.kind === 'action' && (!d.short || /^pauses?(?:\s|$)/i.test(d.phrase))
+      ? pauseMsOf(d.phrase)
+      : null;
     if (pause !== null) spoken += ` [pause ${pause / 1000}s] `;
-    else if (d.phrase) found.push({ d, before: spokenLength(spoken) });
+    else if (d.phrase || d.short) {
+      const exact = exactOf(d);
+      found.push({ ...d, at: spokenLength(spoken), line, token: m[0], ...(exact ? { exact } : {}) });
+    }
   }
   spoken = (spoken + text.slice(at)).replace(/\s+/g, ' ').trim();
   const total = spokenLength(spoken);
-  return { spoken, tags: found.map(({ d, before }) => ({ ...d, at: total ? Math.min(1, before / total) : 0 })) };
+  return { spoken, tags: found.map((tag) => ({ ...tag, at: total ? Math.min(1, tag.at / total) : 0 })) };
+}
+
+export function tagWarnings(lines: Placed[][]): string[] {
+  return lines.flat().flatMap((tag) => {
+    if (!tag.exact || !('unknown' in tag.exact)) return [];
+    const token = tag.token ?? '[' + (tag.kind === 'expression' ? 'ex' : 'ac') + ': ' + tag.phrase + ']';
+    return ['Line ' + (tag.line + 1) + ': ' + token + ' is not a known ' + tag.kind];
+  });
 }
 
 const isOnlyTags = (s: string) => !s.replace(TAG, '').trim();
+
+// Match complete tags first so punctuation in their wording cannot split a sentence.
+const SENTENCE_TOKEN = new RegExp(TAG.source + String.raw`|(?<=[.!?…]["'”’)]*)\s+(?=\S)`, 'gi');
+
+function splitSentences(text: string): string[] {
+  const sentences: string[] = [];
+  let start = 0;
+  for (const token of text.matchAll(SENTENCE_TOKEN)) {
+    if (token[1]) continue;
+    sentences.push(text.slice(start, token.index));
+    start = token.index + token[0].length;
+  }
+  sentences.push(text.slice(start));
+  return sentences;
+}
 
 /** Cuts text over MAX_LINE at word breaks. */
 function wrap(s: string): string[] {
@@ -76,7 +145,7 @@ export function splitScript(text: string): string[] {
   for (const para of text.replace(/\*\*|__/g, '').split(/\n+/)) {
     const clean = para.replace(/^\s*#+\s*/, '').trim();
     if (!clean) continue;
-    for (const s of clean.split(/(?<=[.!?…]["'”’)]*)\s+(?=\S)/)) {
+    for (const s of splitSentences(clean)) {
       if (isOnlyTags(s) && sentences.length) sentences[sentences.length - 1] += ` ${s}`;
       else sentences.push(...wrap(s));
     }

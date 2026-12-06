@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { keywordMatch, marksFromDirections, pauseMsOf, prepareLine, splitScript, type Match } from '../../shared/direction';
+import { exactOf, keywordMatch, marksFromDirections, pauseMsOf, prepareLine, splitScript, tagWarnings, type Match } from '../../shared/direction';
 
 const EXAMPLE = `**Title: The Little Robot Who Wanted to Dream**
 
@@ -23,13 +23,66 @@ describe('prepareLine', () => {
     expect(p.spoken).not.toMatch(/expression|action/);
     expect(p.spoken).toContain('[pause 2s]');
     expect(p.spoken).toContain('[whisper]decided[/whisper]');
-    expect(p.tags).toEqual([{ kind: 'expression', phrase: 'curious', at: 0 }]);
+    expect(p.tags).toMatchObject([{ kind: 'expression', phrase: 'curious', at: 0, short: false, line: 0 }]);
   });
   it('places a tag by how far into the spoken words it sits', () => {
     const p = prepareLine('[expression: happy] Hello there [action: waves] my friend');
-    expect(p.tags[0]).toEqual({ kind: 'expression', phrase: 'happy', at: 0 });
+    expect(p.tags[0]).toMatchObject({ kind: 'expression', phrase: 'happy', at: 0, short: false, line: 0 });
     expect(p.tags[1].at).toBeCloseTo('Hello there'.length / 'Hello there my friend'.length, 1);
     expect(prepareLine('All done. [expression: happy]').tags[0].at).toBe(1);
+  });
+});
+
+describe('exact directions', () => {
+  it('removes short tags from speech and keeps each exact id and its position', () => {
+    const { spoken, tags } = prepareLine('[ex: Happy] Hi [ac: thumbs up] there');
+    expect(spoken).toBe('Hi there');
+    expect(tags).toMatchObject([
+      { kind: 'expression', short: true, exact: { expression: 'happy' }, at: 0, line: 0 },
+      { kind: 'action', short: true, exact: { gesture: 'thumbs-up' }, at: 2 / 8, line: 0 },
+    ]);
+  });
+
+  it.each([
+    ['walk right', { state: 'walk', by: 0.3 }],
+    ['tiptoe left', { state: 'tiptoe', by: -0.3 }],
+    ['walk to left', { state: 'walk', to: 0.2 }],
+    ['walk to center', { state: 'walk', to: 0.5 }],
+    ['walk to right', { state: 'walk', to: 0.8 }],
+    ['run to 0.7', { state: 'run', to: 0.7 }],
+    ['walk to 2', { state: 'walk', to: 0.9 }],
+    ['walk to -1', { state: 'walk', to: 0.1 }],
+    ['sit', { state: 'sit' }],
+    ['stand', { state: 'stand' }],
+  ])('reads the body command %s', (phrase, body) => {
+    expect(prepareLine(`[ac: ${phrase}]`).tags[0]?.exact).toEqual({ body });
+  });
+
+  it('finds exact ids in long tags and keeps free wording available for the director', () => {
+    const { tags } = prepareLine('[expression: delighted] [expression: smiles warmly]');
+    expect(tags[0]).toMatchObject({ short: false, exact: { expression: 'delighted' } });
+    expect(exactOf(tags[1])).toBeNull();
+  });
+
+  it('warns about unknown short tags using their original spelling and supplied line', () => {
+    const first = prepareLine('[ac: wavee]').tags;
+    const later = prepareLine('[ EX : FURIOUSS ] [ac: pausee]', 2).tags;
+    expect(first[0]?.exact).toEqual({ unknown: true });
+    expect(tagWarnings([first, later])).toEqual([
+      'Line 1: [ac: wavee] is not a known action',
+      'Line 3: [ EX : FURIOUSS ] is not a known expression',
+      'Line 3: [ac: pausee] is not a known action',
+    ]);
+  });
+
+  it('keeps short pause commands in speech as pause cues', () => {
+    expect(prepareLine('Hi [ac: pause 2s] there')).toEqual({ spoken: 'Hi [pause 2s] there', tags: [] });
+  });
+
+  it('keeps short tags with their sentence, with trailing tags on the last line', () => {
+    expect(splitScript('[ex: Happy] Hi there. [ac: run to 0.7] Goodbye. [ac: sit]')).toEqual([
+      '[ex: Happy] Hi there.', '[ac: run to 0.7] Goodbye. [ac: sit]',
+    ]);
   });
 });
 
@@ -59,7 +112,7 @@ describe('keywordMatch', () => {
     ['action', 'spreads arms joyfully', 'celebrate'], ['action', 'tilts head slightly', 'think'], ['action', 'leans forward slightly', null],
     ['action', 'places hand over heart', null],
   ] as const)('%s "%s" → %s', (kind, phrase, out) => {
-    expect(keywordMatch({ kind, phrase })).toBe(out);
+    expect(keywordMatch({ kind, phrase, short: false })).toBe(out);
   });
 });
 
@@ -67,14 +120,14 @@ describe('marksFromDirections', () => {
   const m = new Map<string, Match>([['expression:happy', 'happy'], ['action:waves', 'wave'], ['expression:sad', 'sad'], ['action:leans', null], ['action:points', 'point']]);
   it('places directions at line starts, by position inside a line, and at the next line for trailing ones', () => {
     const marks = marksFromDirections([
-      { startMs: 0, endMs: 1000, tags: [{ kind: 'expression', phrase: 'Happy', at: 0 }, { kind: 'action', phrase: 'waves', at: 0.5 }, { kind: 'expression', phrase: 'sad', at: 1 }] },
-      { startMs: 1250, endMs: 3000, tags: [{ kind: 'action', phrase: 'leans', at: 0 }, { kind: 'action', phrase: 'points', at: 1 }] },
+      { startMs: 0, endMs: 1000, tags: [{ short: false, line: 0, kind: 'expression', phrase: 'Happy', at: 0 }, { short: false, line: 0, kind: 'action', phrase: 'waves', at: 0.5 }, { short: false, line: 0, kind: 'expression', phrase: 'sad', at: 1 }] },
+      { startMs: 1250, endMs: 3000, tags: [{ short: false, line: 0, kind: 'action', phrase: 'leans', at: 0 }, { short: false, line: 0, kind: 'action', phrase: 'points', at: 1 }] },
     ], m, 3000);
     expect(marks.expressions).toEqual([{ startMs: 0, expression: 'happy' }, { startMs: 1250, expression: 'sad' }]);
     expect(marks.actions).toEqual([{ startMs: 500, endMs: 2500, gesture: 'wave' }]); // point at the very end: no room
   });
   it('starts neutral until the first expression', () => {
-    expect(marksFromDirections([{ startMs: 200, endMs: 900, tags: [{ kind: 'expression', phrase: 'sad', at: 0 }] }], m, 900).expressions)
+    expect(marksFromDirections([{ startMs: 200, endMs: 900, tags: [{ short: false, line: 0, kind: 'expression', phrase: 'sad', at: 0 }] }], m, 900).expressions)
       .toEqual([{ startMs: 0, expression: 'neutral' }, { startMs: 200, expression: 'sad' }]);
   });
 });
