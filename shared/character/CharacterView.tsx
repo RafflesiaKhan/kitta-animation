@@ -1,3 +1,4 @@
+import { legacyGesture } from '../catalog';
 import type { AnyCharacter, FrameState } from '../types';
 import { isArt, isSvgRig, isVector } from '../types';
 import { Character } from './Character';
@@ -20,5 +21,6 @@ export interface CharacterViewProps {
 export function CharacterView({ config, resolve, clockMs, picture, frameSource, framing, ...rest }: CharacterViewProps) {
   if (isSvgRig(config)) return <SvgRigCharacterView character={config} {...rest} />;
   if (isVector(config)) return <VectorCharacterView character={config} clockMs={clockMs} frameSource={frameSource} picture={picture} framing={framing} {...rest} />;
-  return isArt(config) ? <ArtCharacterView character={config} resolve={resolve} {...rest} /> : <Character config={config} {...rest} />;
+  const frame = { ...rest.frame, gesture: legacyGesture(rest.frame.gesture) ?? 'none' };
+  return isArt(config) ? <ArtCharacterView character={config} resolve={resolve} {...rest} frame={frame} /> : <Character config={config} {...rest} frame={frame} />;
 }

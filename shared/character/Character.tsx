@@ -1,3 +1,4 @@
+import { legacyExpression } from '../catalog';
 import type { ReactElement } from 'react';
 import type { CharacterConfig, FrameState, StarterId } from '../types';
 import { FACES, mixFaces, type BrowParams, type FaceParams, type MouthMood } from './expressions';
@@ -323,7 +324,8 @@ export interface CharacterProps { config: CharacterConfig; frame: FrameState; wi
 
 const ARM_GESTURES = new Set(['wave', 'celebrate', 'shrug', 'think', 'point', 'explain']);
 
-export function Character({ config, frame, width = 1000, height = 1000 }: CharacterProps) {
+export function Character({ config, frame: input, width = 1000, height = 1000 }: CharacterProps) {
+  const frame = { ...input, expression: legacyExpression(input.expression), fromExpression: input.fromExpression && legacyExpression(input.fromExpression) };
   const biped = config.starter === 'ira' || config.framing === 'full' || !!config.walkIn || frame.gesture === 'starterWalk';
   const style = config.bodyStyle ?? 'classic';
   const widthScale = { classic: 1, compact: 1.06, slender: .83, broad: 1.24 }[style] ?? 1;

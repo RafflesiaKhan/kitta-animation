@@ -4,6 +4,7 @@ import type { EyeState, FaceState, Expression as VExpression, MouthShape as VMou
 import { DEFAULT_FACE } from './core/face';
 import { composePose } from './core/compose';
 import { parseMotion, samplePose, type Motion, type MotionJson } from './core/motion';
+import { legacyExpression, legacyGesture } from '../catalog';
 import { actionFor } from '../actions';
 import { blendPose, type Pose } from './core/pose';
 import { smoothstep } from './core/math';
@@ -44,7 +45,7 @@ const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 
 export function faceFor(frame: FrameState): FaceState {
   const blend = frame.blend ?? 1;
-  const shown = frame.fromExpression !== undefined && blend < 0.5 ? frame.fromExpression : frame.expression;
+  const shown = legacyExpression(frame.fromExpression !== undefined && blend < 0.5 ? frame.fromExpression : frame.expression);
   const eyes: { eye: EyeState; eyeL?: EyeState; eyeR?: EyeState } = { eye: shown === 'sleepy' ? 'half' : 'open' };
   if (shown === 'wink') eyes.eyeR = 'closed';
   if (frame.blink) { eyes.eye = 'closed'; delete eyes.eyeL; delete eyes.eyeR; }
@@ -64,8 +65,9 @@ export function faceFor(frame: FrameState): FaceState {
 export function poseFor(frame: FrameState, clockMs: number): Pose {
   const seconds = clockMs / 1000;
   const idle = samplePose(MOTIONS.idle, seconds);
-  const action = actionFor(frame.gesture);
-  const name = GESTURE_MOTION[frame.gesture];
+  const id = actionFor(frame.gesture) ? frame.gesture : legacyGesture(frame.gesture) ?? 'none';
+  const action = actionFor(id);
+  const name = GESTURE_MOTION[id];
   const motion = action?.motion ?? (name ? MOTIONS[name] : undefined);
   if (!motion || frame.gesture === 'lookDown' || frame.gesture === 'none') return idle;
   const p = clamp01(frame.gestureProgress);

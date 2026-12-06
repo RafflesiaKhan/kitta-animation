@@ -1,3 +1,4 @@
+import { legacyExpression } from '../catalog';
 import type { ArtCharacter, ArtImage, FrameState } from '../types';
 import { ART_ACTIONS } from '../types';
 import { FACES, mixFaces } from './expressions';
@@ -21,7 +22,8 @@ export interface ArtCharacterProps {
   resolve?: (file: string) => string;
 }
 
-export function ArtCharacterView({ character, frame, width = 1000, height = 1000, resolve }: ArtCharacterProps) {
+export function ArtCharacterView({ character, frame: input, width = 1000, height = 1000, resolve }: ArtCharacterProps) {
+  const frame = { ...input, expression: legacyExpression(input.expression), fromExpression: input.fromExpression && legacyExpression(input.fromExpression) };
   const href = resolve ?? ((file: string) => `/api/characters/${character.id}/${file}`);
   const img = (pose: keyof ArtCharacter['images']) => character.images[pose];
   const neutral = img('neutral');

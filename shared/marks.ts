@@ -1,4 +1,5 @@
-import type { ActionMark, Expression, Line, Marks, Timeline } from './types';
+import type { AnyExpression } from './catalog';
+import type { ActionMark, Line, Marks, Timeline } from './types';
 
 // The Animate step's hand-placed animation. Every edit is pure and keeps the invariants frameAt relies on:
 // expressions sorted with the first at 0 (the character always has one), an expression's end (if any) no later than the
@@ -29,7 +30,7 @@ export function marksOf(t: Timeline): Marks {
 }
 
 /** The expression showing at ms: the latest one started that hasn't ended, else the one before it, and so on. */
-export function expressionAt(m: Marks, ms: number): Expression {
+export function expressionAt(m: Marks, ms: number): AnyExpression {
   for (let j = m.expressions.length - 1; j >= 0; j--) {
     const e = m.expressions[j];
     if (e.startMs <= ms && (e.endMs === undefined || ms < e.endMs)) return e.expression;
@@ -48,7 +49,7 @@ export function lastExpressionChange(m: Marks, ms: number): number {
 }
 
 /** Starts an expression at ms, holding until the next one; one it lands inside is cut there (same start: swapped). */
-export function addExpression(m: Marks, ms: number, expression: Expression): Marks {
+export function addExpression(m: Marks, ms: number, expression: AnyExpression): Marks {
   const at = Math.max(0, Math.round(ms));
   const same = m.expressions.find((e) => e.startMs === at);
   const rest = m.expressions.filter((e) => e !== same).map((e) => {

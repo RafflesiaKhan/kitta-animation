@@ -1,3 +1,4 @@
+import type { AnyExpression } from './catalog';
 import type { SvgRigCharacter } from './svg-rig';
 export type Expression = 'neutral' | 'happy' | 'sad' | 'surprised' | 'angry' | 'excited' | 'thinking' | 'confused' | 'worried' | 'wink' | 'sleepy';
 export type Gesture = string;
@@ -8,7 +9,7 @@ export interface MouthCue { startMs: number; endMs: number; shape: MouthShape }
 export interface Line { text: string; startMs: number; endMs: number; expression: Expression; gesture: Gesture }
 // Hand-placed animation (the Animate step): an expression holds until the next one, or until its endMs, after which the
 // expression before it shows again; an action plays once over its clip.
-export interface ExpressionMark { startMs: number; endMs?: number; expression: Expression }
+export interface ExpressionMark { startMs: number; endMs?: number; expression: AnyExpression }
 export interface ActionMark { startMs: number; endMs: number; gesture: Exclude<Gesture, 'none'> }
 export interface Marks { expressions: ExpressionMark[]; actions: ActionMark[] }
 /** marks: absent = the lines' own expression and gesture drive the animation. */
@@ -20,8 +21,8 @@ export interface Timeline { durationMs: number; cues: MouthCue[]; lines: Line[];
 // (0..1), talk = 1 while speaking. The character scales them by its expression's energy.
 export interface FrameState {
   timeMs?: number;
-  expression: Expression; mouth: MouthShape; gesture: Gesture; gestureProgress: number; gestureDurationMs?: number; blink: boolean; bob: number;
-  fromExpression?: Expression; blend?: number; glance?: number;
+  expression: AnyExpression; mouth: MouthShape; gesture: Gesture; gestureProgress: number; gestureDurationMs?: number; blink: boolean; bob: number;
+  fromExpression?: AnyExpression; blend?: number; glance?: number;
   nod?: number; tilt?: number; sway?: number; browLift?: number; beat?: number; talk?: number;
 }
 export type StarterId = 'kit' | 'milo' | 'pip' | 'kai' | 'ira' | 'rohan' | 'baba' | 'mochi';
