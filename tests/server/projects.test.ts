@@ -83,7 +83,8 @@ it('contains traversal requests and preserves legacy project records', async () 
     expect(await readFile(record, 'utf8')).toBe(draft);
     await client.post('/projects').send({ name: 'Invalid', style: 'mixed' }).expect(400);
     await client.get('/projects/%2e%2e%2foutside').expect(404);
-    await client.post('/projects/%2e%2e%2foutside/assets').attach('media', 'tests/fixtures/magenta-robot.png').expect(404);
+    // A tiny body is fully sent before the 404, so the early reply can't race the upload into EPIPE.
+    await client.post('/projects/%2e%2e%2foutside/assets').attach('media', Buffer.from('png'), { filename: 'robot.png', contentType: 'image/png' }).expect(404);
     await client.get(path + '/assets/%2e%2e%2f%2e%2e%2foutside%2fproject.json').expect(404);
     const form = '--fixture\r\nContent-Disposition: form-data; name="media"; filename="../../outside/escaped.svg"\r\nContent-Type: image/svg+xml\r\n\r\n<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>\r\n--fixture--\r\n';
     const { body } = await client.post(path + '/assets').set('Content-Type', 'multipart/form-data; boundary=fixture').send(form).expect(201);
