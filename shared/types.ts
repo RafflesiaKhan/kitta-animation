@@ -20,6 +20,8 @@ export interface Timeline { durationMs: number; cues: MouthCue[]; lines: Line[];
 // sway = gentle side-to-side drift (px), browLift = brow raise on phrase openers (0..1), beat = hand beat gesture
 // (0..1), talk = 1 while speaking. The character scales them by its expression's energy.
 export interface FrameState {
+  /** Exact script tags use the catalog fallback even if a vector library action shares the tag's name. */
+  exactGesture?: true;
   timeMs?: number;
   expression: AnyExpression; mouth: MouthShape; gesture: Gesture; gestureProgress: number; gestureDurationMs?: number; blink: boolean; bob: number;
   fromExpression?: AnyExpression; blend?: number; glance?: number;

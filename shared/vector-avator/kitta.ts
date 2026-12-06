@@ -65,7 +65,8 @@ export function faceFor(frame: FrameState): FaceState {
 export function poseFor(frame: FrameState, clockMs: number): Pose {
   const seconds = clockMs / 1000;
   const idle = samplePose(MOTIONS.idle, seconds);
-  const id = actionFor(frame.gesture) ? frame.gesture : legacyGesture(frame.gesture) ?? 'none';
+  const savedAction = !frame.exactGesture && actionFor(frame.gesture);
+  const id = savedAction ? frame.gesture : legacyGesture(frame.gesture) ?? 'none';
   const action = actionFor(id);
   const name = GESTURE_MOTION[id];
   const motion = action?.motion ?? (name ? MOTIONS[name] : undefined);

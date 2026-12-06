@@ -45,7 +45,12 @@ export function canDraw(c: AnyCharacter): { expressions: Set<string>; gestures: 
     drawable = ['nod', ...ART_ACTIONS.filter(id => id === 'celebrate' || c.images[id])];
   } else if (isVector(c)) {
     const capabilities = new Set(c.capabilities);
-    drawable = actionsForLibrary().filter(a => a.name !== 'none' && a.name !== 'starterWalk' && a.needs.every(need => capabilities.has(need))).map(a => a.name);
+    drawable = actionsForLibrary().filter(a => {
+      if (a.name === 'none' || a.name === 'starterWalk') return false;
+      const fallback = legacyGesture(a.name);
+      if (fallback && fallback !== a.name) return false;
+      return a.needs.every(need => capabilities.has(need));
+    }).map(a => a.name);
   }
   return { expressions: new Set(EXPRESSIONS), gestures: new Set(drawable), body: new Set(['walk', 'run', 'tiptoe']) };
 }
