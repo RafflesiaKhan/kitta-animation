@@ -1,0 +1,3 @@
+[ex: happy] Hi everyone! [ac: wave] Today I'll show you the shop.
+[ac: walk right] Over here we keep the sweets, [ac: explain] fresh every morning.
+[ac: sit] [ex: thinking] Now, let me tell you a secret… [ac: stand]
