@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type PointerEvent, type RefObject } from 'react';
-import { EXPRESSIONS, isArt, isVector } from '../../shared/types';
-import { DEFAULT_COMPOSITION, type ActionMark, type AnyCharacter, type BackgroundRecord, type Expression, type FrameState, type Marks, type StudioComposition, type Timeline } from '../../shared/types';
+import { EXPRESSIONS, clampStageX, isArt, isSvgRig, isVector } from '../../shared/types';
+import { DEFAULT_COMPOSITION, type ActionMark, type AnyCharacter, type BackgroundRecord, type BodyMark, type FrameState, type Marks, type StudioComposition, type Timeline } from '../../shared/types';
+import { ALL_EXPRESSIONS, ALL_GESTURES, type AnyExpression } from '../../shared/catalog';
 import { actionsForLibrary, LEGACY_ACTION_IDS, parseActions, replaceActions, type Action as LibraryAction } from '../../shared/actions';
 import { CharacterView } from '../../shared/character/CharacterView';
 import { frameAt } from '../../shared/timeline';
@@ -26,14 +27,24 @@ type Drag = { kind: Kind | `${Kind}End`; i: number; x: number; ms: number; base:
 const COLUMNS = 600; // waveform resolution
 const STILL: FrameState = { ...frameAt({ durationMs: 0, cues: [], lines: [] }, 0), blink: false, bob: 0, tilt: 0, sway: 0 };
 
-const name = (x: Expression | ActionId, actions: LibraryAction[] = actionsForLibrary()) => actions.find((a) => a.name === x)?.label ?? x;
+const name = (x: AnyExpression | ActionId, actions: LibraryAction[] = actionsForLibrary()) => actions.find((a) => a.name === x)?.label ?? x;
 const clock = (ms: number) => `${Math.floor(ms / 60000)}:${((ms / 1000) % 60).toFixed(1).padStart(4, '0')}`;
 const pct = (ms: number, total: number) => `${(100 * ms) / total}%`;
 const said = (text: string) => text.replace(/\[[^\]]*\]|<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim(); // words only, no pause or cue tags
 
+/** Recompute travel from the current stage placement after removing a mark. */
+function placeBody(marks: BodyMark[], startX: number): BodyMark[] {
+  let x = startX;
+  return marks.map((mark) => {
+    const fromX = x;
+    if (mark.state !== 'sit') x = mark.by === undefined ? mark.toX : clampStageX(fromX + mark.by);
+    return { ...mark, fromX, toX: x };
+  });
+}
+
 /** A palette tile: the user's own character showing that expression, or caught early in that action. */
-export function Tile({ character, kind, value, label, disabled, reason, onAdd }: { character: AnyCharacter; kind: Kind; value: Expression | ActionId; label?: string; disabled?: boolean; reason?: string; onAdd?: () => void }) {
-  const frame = kind === 'expression' ? { ...STILL, expression: value as Expression } : { ...STILL, gesture: value as ActionId, gestureProgress: 0.25 };
+export function Tile({ character, kind, value, label, disabled, reason, onAdd }: { character: AnyCharacter; kind: Kind; value: AnyExpression | ActionId; label?: string; disabled?: boolean; reason?: string; onAdd?: () => void }) {
+  const frame = kind === 'expression' ? { ...STILL, expression: value as AnyExpression } : { ...STILL, gesture: value as ActionId, gestureProgress: 0.25 };
   if (!onAdd) return <figure className="expression">
     <CharacterView config={character} frame={frame} width={56} height={56} />
     <figcaption>{label ?? name(value)}</figcaption>
@@ -69,7 +80,13 @@ export function AnimateStep({ character, timeline, audioUrl, audioRef, onMarks, 
       if (body.errors?.length) setNote(body.errors.join(' '));
     }).catch(() => {});
   }, []);
+  const rig = isSvgRig(character);
+  const paletteExpressions = rig ? ALL_EXPRESSIONS : EXPRESSIONS;
   const paletteActions = isVector(character) ? library.filter((a) => a.name !== 'none' && a.name !== 'starterWalk') : library.filter((a) => (a.name === 'starterWalk' && !isArt(character)) || LEGACY_ACTION_IDS.includes(a.name as typeof LEGACY_ACTION_IDS[number]));
+
+  const rigActions = rig ? ALL_GESTURES : [];
+  const startX = composition.placement.x;
+  const body = useMemo(() => placeBody(marks?.body ?? [], startX), [marks?.body, startX]);
 
   const backgroundPanel = <section className="panel background-panel">
     <p className="eyebrow">Studio</p><h2>Background</h2>
@@ -146,7 +163,7 @@ export function AnimateStep({ character, timeline, audioUrl, audioRef, onMarks, 
 
   const add = (kind: Kind, value: string, ms: number) => {
     setNote('');
-    if (kind === 'expression') return onMarks((m) => addExpression(m, ms, value as Expression));
+    if (kind === 'expression') return onMarks((m) => addExpression(m, ms, value as AnyExpression));
     if (addAction(marks, ms, value as ActionId, timeline.durationMs)) onMarks((m) => addAction(m, ms, value as ActionId, timeline.durationMs) ?? m);
     else setNote('No room for an action there: it needs half a second free.');
   };
@@ -166,7 +183,7 @@ export function AnimateStep({ character, timeline, audioUrl, audioRef, onMarks, 
   const drop = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     const [kind, value] = e.dataTransfer.getData('text/plain').split(':');
-    if ((kind === 'expression' && EXPRESSIONS.includes(value as Expression)) || (kind === 'action' && paletteActions.some((a) => a.name === value))) add(kind, value, msAt(e.currentTarget, e.clientX));
+    if ((kind === 'expression' && paletteExpressions.includes(value as AnyExpression)) || (kind === 'action' && (rig ? rigActions.includes(value) : paletteActions.some((a) => a.name === value)))) add(kind, value, msAt(e.currentTarget, e.clientX));
   };
   const lane = { onDragOver: (e: DragEvent) => e.preventDefault(), onDrop: drop, onClick: seek };
   const grab = (kind: Drag['kind'], i: number, ms: number) => (e: PointerEvent<HTMLElement>) => {
@@ -194,11 +211,11 @@ export function AnimateStep({ character, timeline, audioUrl, audioRef, onMarks, 
         <h2>Animate</h2>
         <h3>Expressions</h3>
         <div className="triggers">
-          {EXPRESSIONS.map((x) => <Tile key={x} character={character} kind="expression" value={x} label={x} onAdd={() => add('expression', x, at())} />)}
+          {paletteExpressions.map((x) => <Tile key={x} character={character} kind="expression" value={x} label={x} onAdd={() => add('expression', x, at())} />)}
         </div>
         <h3>Actions</h3>
         <div className="triggers">
-          {paletteActions.map((a) => {
+          {rig ? rigActions.map((id) => <Tile key={id} character={character} kind="action" value={id} label={id} onAdd={() => add('action', id, at())} />) : paletteActions.map((a) => {
             const capabilities = isVector(character) ? new Set(character.capabilities ?? []) : new Set<string>();
             const missing = a.needs.filter((need) => !capabilities.has(need));
             const reason = missing.length ? `Needs ${missing.join(', ')}, which this character does not have` : undefined;
@@ -235,6 +252,20 @@ export function AnimateStep({ character, timeline, audioUrl, audioRef, onMarks, 
           <div className="track"><span className="track-label">Actions</span>
             <div className="lane" data-testid="row-actions" {...lane}>
               {marks.actions.map((a, i) => block('action', i, a.startMs, a.endMs, name(a.gesture)))}
+            </div>
+          </div>
+          <div className="track"><span className="track-label">Body</span>
+            <div className="lane" data-testid="row-body" onClick={seek}>
+              {body.map((mark) => {
+                const label = mark.state === 'sit' ? 'sit' : `${mark.state} → ${Number(mark.toX.toFixed(3))}`;
+                const remove = () => onMarks((m) => ({ ...m, body: placeBody(m.body?.filter((item) => item.startMs !== mark.startMs) ?? [], startX) }));
+                return <div key={mark.startMs} data-mark className="mark action" style={{ left: pct(mark.startMs, total), width: pct(mark.endMs - mark.startMs, total) }}>
+                  <button className="mark-body" title={label} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => {
+                    if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); remove(); }
+                  }}>{label}</button>
+                  <button className="mark-x" aria-label={`Remove ${label}`} onClick={(e) => { e.stopPropagation(); remove(); }}><Icon name="close" size={12} /></button>
+                </div>;
+              })}
             </div>
           </div>
           <div className="playhead-area" aria-hidden><div className="playhead" style={{ left: pct(Math.min(now, total), total) }} /></div>

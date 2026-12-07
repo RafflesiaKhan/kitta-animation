@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { EXPRESSIONS, GESTURES } from '../../shared/types';
-import type { Expression, Gesture, Line, ScriptLineInput } from '../../shared/types';
+import type { AnyCharacter, Expression, Gesture, Line, ScriptLineInput } from '../../shared/types';
 import { CUES, DEFAULT_SPEAKER, LANGUAGES, OPENAI_VOICES, PAUSES, PITCH_RANGE, SOUND_TAGS, SPEAKERS, SPEED_RANGE, TTS_PROVIDER_NAMES, VOICES, type TtsProvider, type VoiceStudioInfo } from '../../shared/voices';
 import * as api from '../api';
-import { splitScript } from '../../shared/direction';
+import { prepareLine, splitScript, tagWarnings } from '../../shared/direction';
+import { canDraw, legacyExpression, legacyGesture } from '../../shared/catalog';
+import { STARTERS } from '../../shared/character/starters';
 import { Icon } from '../Icon';
 
 interface Props {
+  character: AnyCharacter;
   geminiOk: boolean; // auto-tag and transcription
   ttsProviders: TtsProvider[]; // voice providers set up on the server
   ttsProvider: TtsProvider;
@@ -24,6 +27,7 @@ interface Props {
   uploadLines: Line[] | null; // lines of the uploaded timeline; null unless the current audio was uploaded
   onEditUploadLine: (i: number, patch: Pick<Line, 'expression'> | Pick<Line, 'gesture'>) => void;
   handAnimated?: boolean; // the Animate step now drives the animation, not these lines' tags
+  warnings?: string[];
   notice?: string | null; // after generating a directed script: how its directions were matched
 }
 
@@ -131,7 +135,44 @@ function useElevenVoices(active: boolean): VoiceOption[] | null {
   return voices;
 }
 
-function ScriptTab({ busy, error, scriptLines: lines, onScriptLines: setLines, onGenerate, onAutoTag, geminiOk, ttsProviders, ttsProvider, onTtsProvider, ttsEngine, onTtsEngine, notice }: TabProps) {
+function ScriptTags({ character, texts, warnings }: { character: AnyCharacter; texts: string[]; warnings: string[] }) {
+  const { expressions, gestures, body } = canDraw(character);
+  const name = 'name' in character ? character.name : STARTERS[character.starter].name;
+  const tags = texts.map((text, i) => prepareLine(text, i).tags);
+  const drawableWarnings = tags.flat().flatMap(({ exact }) => {
+    if (!exact || 'unknown' in exact) return [];
+    if ('expression' in exact && !expressions.has(exact.expression)) {
+      return [`${name} can't draw ${exact.expression}; it will use ${legacyExpression(exact.expression)}`];
+    }
+    if ('gesture' in exact && !gestures.has(exact.gesture)) {
+      const fallback = legacyGesture(exact.gesture);
+      return [`${name} can't draw ${exact.gesture}; it will ${fallback && gestures.has(fallback) ? `use ${fallback}` : 'skip the gesture'}`];
+    }
+    if ('body' in exact && exact.body.state === 'sit' && !body.has('sit')) {
+      return [`${name} can't sit; it will stay standing`];
+    }
+    return [];
+  });
+  const messages = [...new Set([...drawableWarnings, ...tagWarnings(tags), ...warnings])];
+  const travel = [...body].filter((id) => id !== 'sit').join('|');
+  return (
+    <>
+      <details className="hint">
+        <summary>Script tags</summary>
+        <p><code>[ex: id]</code> {Array.from(expressions).join(', ')}</p>
+        <p><code>[ac: id]</code> {Array.from(gestures).join(', ')}</p>
+        {travel && <p>Move with <code>{`[ac: ${travel} left|right]`}</code> or <code>{`[ac: ${travel} to left|center|right|0..1]`}</code>.</p>}
+        {body.has('sit') && <p>Sit and stand with <code>[ac: sit]</code> and <code>[ac: stand]</code>.</p>}
+        <p>Pause with <code>[ac: pause 2s]</code>.</p>
+      </details>
+      <div role="status">
+        {messages.length > 0 && <ul className="hint">{messages.map((message) => <li key={message}>{message}</li>)}</ul>}
+      </div>
+    </>
+  );
+}
+
+function ScriptTab({ character, busy, error, scriptLines: lines, onScriptLines: setLines, onGenerate, onAutoTag, geminiOk, ttsProviders, ttsProvider, onTtsProvider, ttsEngine, onTtsEngine, notice, warnings = [] }: TabProps) {
   const [pasted, setPasted] = useState<string | null>(null); // the Paste-script box, open while not null
   const voiceOk = ttsProviders.length > 0;
   const studioOn = ttsProvider === 'voicestudio';
@@ -247,6 +288,7 @@ function ScriptTab({ busy, error, scriptLines: lines, onScriptLines: setLines, o
           </div>
         </div>
       )}
+      <ScriptTags character={character} texts={pasted === null ? lines.map((l) => l.text) : splitScript(pasted)} warnings={warnings} />
       {lines.map((l, i) => (
         <div key={i} className="line-card" data-testid="script-line">
           <div className="line-chips">
