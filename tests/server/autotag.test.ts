@@ -84,6 +84,24 @@ describe('autoTag', () => {
   });
 });
 
+it('removes short directions before Auto-tag sends text to Gemini and keeps result positions', async () => {
+  const happy = { expression: 'happy', gesture: 'wave' }, sad = { expression: 'sad', gesture: 'none' };
+  const neutral = { expression: 'neutral', gesture: 'none' };
+  generateContent.mockResolvedValue(json([happy, sad]));
+  const texts = ['[EX: happy]', '[Ac : thumbs up] Welcome!', ' [ ac: unknown ] [ ex : ] ', '[expression: warm smile] Farewell [ex: furious]'];
+  const r = await request(app).post('/api/autotag').send({ texts });
+  expect(r.status).toBe(200);
+  expect(r.body.tags).toEqual([neutral, happy, neutral, sad]);
+  const prompt = generateContent.mock.calls[0][0].contents;
+  expect(prompt).toContain('1. Welcome!');
+  expect(prompt).toContain('2. [expression: warm smile] Farewell');
+  expect(prompt).not.toMatch(/\[\s*(?:ac|ex)\s*:/i);
+  generateContent.mockClear();
+  const only = await request(app).post('/api/autotag').send({ texts: ['[ac: stand]', '[Ex: unknown]'] });
+  expect(only.body.tags).toEqual([neutral, neutral]);
+  expect(generateContent).not.toHaveBeenCalled();
+});
+
 describe('transcribe', () => {
   it('sends the WAV inline and maps numbers and mm:ss.mmm strings to sorted, clipped ms', async () => {
     generateContent.mockResolvedValue(json([

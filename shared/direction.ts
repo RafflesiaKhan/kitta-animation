@@ -22,6 +22,13 @@ export interface Placed extends Direction { at: number; line: number; exact?: Ex
 export type Match = Expression | ActionMark['gesture'] | null;
 
 const TAG = /\[\s*(expression|action|ex|ac)\s*:\s*([^\]]*)\]/gi;
+const isShortLabel = (label: string) => label.toLowerCase() === 'ex' || label.toLowerCase() === 'ac';
+
+/** Auto-tag can use the dialogue and free wording; short directions are interpreted locally. */
+export function withoutShortDirections(text: string): string {
+  return text.replace(TAG, (token, label: string) => isShortLabel(label) ? ' ' : token).trim();
+}
+
 const MAX_PAUSE_MS = 10_000;
 const MAX_LINE = 500;
 const MAX_LINES = 50;
@@ -87,7 +94,7 @@ export function prepareLine(text: string, line = 0): { spoken: string; tags: Pla
     const d: Direction = {
       kind: label === 'ex' || label === 'expression' ? 'expression' : 'action',
       phrase: m[2].trim(),
-      short: label === 'ex' || label === 'ac',
+      short: isShortLabel(label),
     };
     const pause = d.kind === 'action' && (!d.short || SHORT_PAUSE.test(d.phrase))
       ? pauseMsOf(d.phrase)
@@ -255,13 +262,17 @@ export function marksFromDirections(lines: { startMs: number; endMs: number; tag
       const nextLine = tag.at >= 1 ? lines[i + 1] : undefined;
       const startMs = Math.round(nextLine?.startMs ?? (line.startMs + tag.at * (line.endMs - line.startMs)));
       if (exact) {
-        directed = true;
+        // Long-form legacy IDs still use the original opening blend, gesture registry and overlap rules.
         if ('body' in exact) {
+          directed = true;
           commands.push({ startMs, lineEndMs: (nextLine ?? line).endMs, body: exact.body });
         } else if ('expression' in exact) {
+          directed ||= tag.short || !EXPRESSIONS.some(id => id === exact.expression);
           marks = addExpression(marks, startMs, exact.expression);
         } else {
-          gestures.push({ startMs, endMs: startMs + ACTION_MS, gesture: exact.gesture, exact: true });
+          const exactGesture = tag.short || !GESTURES.some(id => id === exact.gesture);
+          directed ||= exactGesture;
+          gestures.push({ startMs, endMs: startMs + ACTION_MS, gesture: exact.gesture, ...(exactGesture ? { exact: true } : {}) });
         }
       } else {
         const match = matches.get(directionKey(tag));

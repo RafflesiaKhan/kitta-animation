@@ -6,7 +6,7 @@ import { withSpeechWav } from './audio';
 import { EXPRESSIONS, GESTURES } from '../shared/types';
 import type { Expression, Gesture, MouthBox, ScriptLineInput } from '../shared/types';
 import { TONES } from '../shared/character/expressions';
-import { DIRECTION_CHOICES, directionPrompt, toMatch, type Direction, type Match } from '../shared/direction';
+import { DIRECTION_CHOICES, directionPrompt, toMatch, withoutShortDirections, type Direction, type Match } from '../shared/direction';
 import { setting } from './settings';
 
 export { VOICES } from '../shared/voices';
@@ -108,7 +108,9 @@ function parseJson(text: string | undefined): unknown {
 
 /** Picks an expression and gesture per text. Always returns exactly texts.length items. */
 export async function autoTag(texts: string[]): Promise<Tag[]> {
-  if (texts.length === 0) return [];
+  const tags = texts.map(() => ({ ...NEUTRAL }));
+  const rows = texts.map((text, index) => ({ text: withoutShortDirections(text), index })).filter(row => row.text);
+  if (!rows.length) return tags;
   const ai = client();
   let parsed: unknown;
   try {
@@ -116,7 +118,7 @@ export async function autoTag(texts: string[]): Promise<Tag[]> {
       model: textModel(),
       contents: 'Tag each numbered line with the single best expression and an optional gesture for a cartoon character saying it. ' +
         "Use gesture 'none' unless a gesture clearly fits. Reply with a JSON array with one item per line, in order.\n\n" +
-        texts.map((t, i) => `${i + 1}. ${t}`).join('\n'),
+        rows.map((row, i) => `${i + 1}. ${row.text}`).join('\n'),
       config: {
         abortSignal: AbortSignal.timeout(AUTOTAG_TIMEOUT_MS),
         httpOptions: QUICK_RETRY,
@@ -139,13 +141,14 @@ export async function autoTag(texts: string[]): Promise<Tag[]> {
     throw toGeminiError(e, 'autotag');
   }
   const items = Array.isArray(parsed) ? parsed : [];
-  return texts.map((_, i) => {
+  rows.forEach((row, i) => {
     const it = items[i] as { expression?: unknown; gesture?: unknown } | null | undefined;
-    return {
+    tags[row.index] = {
       expression: EXPRESSIONS.includes(it?.expression as Expression) ? (it!.expression as Expression) : NEUTRAL.expression,
       gesture: GESTURES.includes(it?.gesture as Gesture) ? (it!.gesture as Gesture) : NEUTRAL.gesture,
     };
   });
+  return tags;
 }
 
 /** The director: one name per stage direction (see shared/direction.ts); undefined where the answer was unusable. */

@@ -104,6 +104,25 @@ it('sends only free wording to the director and retains the original warning tok
   expect(body.durationMs).toBe(body.lines[1].endMs);
 });
 
+it('keeps the original opening blend and suppresses overlapping gestures for legacy long-form tags', async () => {
+  const { body } = await generate(['[expression: happy] [action: wave] Hi [action: waves goodbye] there']);
+  expect(vi.mocked(directAll).mock.calls[0][0].map(d => d.phrase)).toEqual(['waves goodbye']);
+  expect(body.marks).toEqual({ expressions: [{ startMs: 0, expression: 'happy' }], actions: [{ startMs: 0, endMs: 2000, gesture: 'wave' }] });
+  expect(frameAt(body, 0)).toMatchObject({ fromExpression: 'neutral', expression: 'happy', blend: 0 });
+  expect(frameAt(body, 0).exactGesture).toBeUndefined();
+  expect(frameAt(body, 0).stageX).toBeUndefined();
+});
+
+it('opts expanded long-form IDs into directed rendering and keeps legacy gesture provenance in mixed scripts', async () => {
+  const { body } = await generate(['[expression: furious] [action: wave] Hi [action: thumbs up] there']);
+  expect(directAll).not.toHaveBeenCalled();
+  expect(body.directedBy).toBe('exact');
+  expect(body.marks.body).toEqual([]);
+  expect(body.marks.actions).toHaveLength(2);
+  expect(body.marks.actions[0].exact).toBeUndefined();
+  expect(body.marks.actions[1]).toMatchObject({ gesture: 'thumbs-up', exact: true });
+});
+
 it('preserves line choices for unknown-only and undirected scripts', async () => {
   for (const [text, warnings] of [['Hello [ex: ]', ['Line 1: [ex: ] is not a known expression']], ['Hello', undefined]] as const) {
     const { body } = await generate([text]);

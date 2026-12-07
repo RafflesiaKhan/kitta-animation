@@ -203,7 +203,7 @@ describe('directed body and gesture lanes', () => {
     const marks = marksFromDirections([line('[ac: wave] first', 0, 500), line('[action: nod] next', 600, 1300), line('[ac: wavee] end', 1300, 1500)], matches, 1500);
     expect(marks.actions).toEqual([
       { startMs: 0, endMs: 600, gesture: 'wave', exact: true },
-      { startMs: 600, endMs: 1500, gesture: 'nod', exact: true },
+      { startMs: 600, endMs: 1500, gesture: 'nod' },
     ]);
     expect(marks.body).toEqual([]);
   });
