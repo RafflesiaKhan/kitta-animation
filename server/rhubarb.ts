@@ -6,12 +6,13 @@ const run = promisify(execFile);
 
 interface RawCue { start: number; end: number; value: string }
 
+/** In start order: Rhubarb can step a cue back a few ms on long audio, and export requires sorted cues. */
 function mapCues(raw: RawCue[]): MouthCue[] {
   return raw.map((c) => ({
     startMs: Math.round(c.start * 1000),
     endMs: Math.round(c.end * 1000),
     shape: c.value as MouthShape,
-  }));
+  })).sort((a, b) => a.startMs - b.startMs);
 }
 
 export function parseRhubarbJson(json: string): MouthCue[] {

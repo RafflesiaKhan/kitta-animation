@@ -8,6 +8,11 @@ describe('parseRhubarbJson', () => {
       { startMs: 0, endMs: 120, shape: 'X' },
     ]);
   });
+
+  it('puts cues in start order (Rhubarb can step back a few ms, which export rejects)', () => {
+    const mouthCues = [{ start: 18.65, end: 18.68, value: 'B' }, { start: 18.64, end: 18.71, value: 'B' }, { start: 18.71, end: 18.8, value: 'F' }];
+    expect(parseRhubarbJson(JSON.stringify({ mouthCues })).map((c) => c.startMs)).toEqual([18640, 18650, 18710]);
+  });
 });
 
 describe('runRhubarb concurrency', () => {
