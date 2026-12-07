@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { isArt, isVector } from '../shared/types';
+import { isArt, isSvgRig, isVector } from '../shared/types';
 import type { AnyCharacter, ArtCharacter, VectorCharacter, ArtPose, ImageProvider, Line, Marks, ScriptLineInput, Timeline, StudioComposition, ExportFormat } from '../shared/types';
 import { DEFAULT_COMPOSITION } from '../shared/types';
 import { VOICES, type TtsProvider } from '../shared/voices';
 import { STARTERS } from '../shared/character/starters';
-import { marksOf } from '../shared/marks';
+import { marksFromLines, marksOf } from '../shared/marks';
 import * as api from './api';
 import { Preview } from './Preview';
 import { CharacterStep } from './steps/CharacterStep';
@@ -39,6 +39,7 @@ export function App() {
   const [status, setStatus] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null); // how a directed script's directions were matched
+  const [warnings, setWarnings] = useState<string[]>([]);
   const [scriptLines, setScriptLines] = useState<ScriptLineInput[]>([NEW_LINE]); // draft survives step switches
   const busy = status !== '';
   const [library, setLibrary] = useState<ArtCharacter[]>([]); // saved AI characters
@@ -218,8 +219,18 @@ export function App() {
     try {
       setStatus('Generating voice…');
       setNotice(null);
-      const { audioId, durationMs, cues, lines, marks, directedBy } = await api.tts(scriptLines.map((l) => (l.note?.trim() ? l : { ...l, note: undefined })), ttsProvider, ttsProvider === 'voicestudio' ? ttsEngine : undefined);
-      setState((s) => ({ ...s, audioId, timeline: { durationMs, cues, lines, ...(marks && { marks }) }, source: 'script' }));
+      setWarnings([]);
+      const startX = (state.composition ?? DEFAULT_COMPOSITION).placement.x;
+      const { audioId, durationMs, cues, lines, marks, warnings = [], directedBy } = await api.tts(
+        scriptLines.map((l) => (l.note?.trim() ? l : { ...l, note: undefined })),
+        ttsProvider,
+        ttsProvider === 'voicestudio' ? ttsEngine : undefined,
+        // The server already defaults to this position.
+        ...(startX === DEFAULT_COMPOSITION.placement.x ? [] : [startX]),
+      );
+      const animation = marks ?? (isSvgRig(state.character) ? { ...marksFromLines(lines), body: [] } : undefined);
+      setState((s) => ({ ...s, audioId, timeline: { durationMs, cues, lines, ...(animation && { marks: animation }) }, source: 'script' }));
+      setWarnings(warnings);
       if (directedBy) setNotice(directedBy === 'keywords'
         ? 'Animated from the directions, matched with the built-in word list (no AI available). Fine-tune them in the Animate step.'
         : 'Animated from the directions. Fine-tune them in the Animate step.');
@@ -261,7 +272,7 @@ export function App() {
               library={library} vectors={vectors} onImportVector={addVector} onDeleteVector={deleteVector} imageProviders={imageProviders} busy={busy} error={error} onCreate={createArt} onDraw={drawPoses} onFindMouths={findMouths} onSetMouth={setMouth} onDelete={deleteArt}
               vectorJobs={vectorJobs} vectorDraw={vectorDraw.ok} vectorDrawBy={vectorDraw.by} onCreateVector={createVector} onJob={vectorJob}
               rigs={rigs} onRigAction={(work) => run('Working…', async () => { await work(); })} />}
-            {step === 1 && <VoiceoverStep geminiOk={geminiOk} ttsProviders={ttsProviders} ttsProvider={ttsProvider} onTtsProvider={setTtsProvider} ttsEngine={ttsEngine} onTtsEngine={setTtsEngine} busy={busy} error={error} onUpload={upload} scriptLines={scriptLines} onScriptLines={setScriptLines} onGenerate={generate} onAutoTag={autoTagScript} onAddExpressions={addExpressions} uploadLines={state.source === 'upload' ? state.timeline?.lines ?? null : null} onEditUploadLine={editUploadLine} handAnimated={!!state.timeline?.marks} notice={notice} />}
+            {step === 1 && <VoiceoverStep character={state.character} warnings={warnings} geminiOk={geminiOk} ttsProviders={ttsProviders} ttsProvider={ttsProvider} onTtsProvider={setTtsProvider} ttsEngine={ttsEngine} onTtsEngine={setTtsEngine} busy={busy} error={error} onUpload={upload} scriptLines={scriptLines} onScriptLines={setScriptLines} onGenerate={generate} onAutoTag={autoTagScript} onAddExpressions={addExpressions} uploadLines={state.source === 'upload' ? state.timeline?.lines ?? null : null} onEditUploadLine={editUploadLine} handAnimated={!!state.timeline?.marks} notice={notice} />}
             {step === 3 && <ExportStep character={state.character} timeline={state.timeline} audioId={state.audioId} composition={composition} aspect={aspect} onAspect={setAspect} />}
           </section>
           <Preview character={state.character} timeline={state.timeline} audioUrl={audioUrl} status={status} audioRef={audioRef} composition={composition} aspect={aspect} onComposition={(next) => setState((s) => ({ ...s, composition: next }))} />

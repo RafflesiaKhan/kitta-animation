@@ -190,7 +190,7 @@ it('moves Haru across the first and last encoded frames of a three-second walk',
     await renderVideo({ character: { ...character, framing: 'full' }, format, audioPath: join(__dirname, '../fixtures/hello.wav'), outPath,
       timeline: { durationMs: 3000, cues: [], lines: [], marks: { expressions: [{ startMs: 0, expression: 'happy' }], actions: [],
         body: [{ state: 'walk', startMs: 0, endMs: 2900, fromX: 0.5, toX: 0.8 }] } } });
-    const pixels = execFileSync('ffmpeg', ['-v', 'error', '-i', outPath, '-vf', "select='eq(n,0)+eq(n,89)',scale=192:108", '-vsync', '0', '-f', 'rawvideo', '-pix_fmt', 'gray', '-']);
+    const pixels = execFileSync('ffmpeg', ['-v', 'error', '-i', outPath, '-vf', "select='eq(n,0)+eq(n,89)',scale=192:108", '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', 'gray', '-']);
     const size = 192 * 108;
     expect(pixels.length).toBe(size * 2);
     const center = (frame: Buffer) => {
