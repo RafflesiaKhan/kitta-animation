@@ -54,7 +54,7 @@ it('marks portrait previews so export layouts can constrain their height', () =>
 it('matches export placement and pose at a paused scrub and the last encoded seated frame', () => {
   const character: SvgRigCharacter = { kind: 'svg-rig', id: 'haru', name: 'Haru', packVersion: 1, pack: fixturePack(), framing: 'full' };
   const directed: Timeline = { durationMs: 3000, cues: [], lines: [], marks: { expressions: [], actions: [], body: [
-    { startMs: 0, endMs: 1000, state: 'walk', fromX: 0.5, toX: 0.8, by: 0.3 },
+    { startMs: 515, endMs: 1000, state: 'walk', fromX: 0.5, toX: 0.8, by: 0.3 },
     { startMs: 1000, endMs: 3000, state: 'sit', fromX: 0.8, toX: 0.8 },
   ] } };
   const composition = { placement: { x: 0.25, bottom: 0.1, scale: 0.9, flip: true }, background: { kind: 'transparent' as const } };
@@ -67,7 +67,10 @@ it('matches export placement and pose at a paused scrub and the last encoded sea
   };
   const exported = (ms: number) => renderToStaticMarkup(<StudioFrame character={character} frame={frameAt(directed, ms, 0, 0.25)}
     width={1920} height={1080} {...composition} />);
-  expect(seek(500) === exported(500)).toBe(true);
+  expect(seek(514) === exported(500)).toBe(true);
+  expect(seek(516) === exported(500)).toBe(true);
+  expect(seek(534) === exported(16 * 1000 / FPS)).toBe(true);
+  expect(seek(516) === exported(500)).toBe(true);
   act(() => { vi.advanceTimersByTime(700); });
   expect(container.querySelector('[data-part=studio-frame]')!.outerHTML === exported(500)).toBe(true);
   expect(seek(3000) === exported((frameCount(3000) - 1) * 1000 / FPS)).toBe(true);

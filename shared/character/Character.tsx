@@ -358,7 +358,7 @@ export function Character({ config, frame: input, width = 1000, height = 1000 }:
   // celebrate: both arms up and three little hops; shrug: forearms turn out, palms up
   const cheer = g === 'celebrate' ? ease : 0;
   const shrug = g === 'shrug' ? ease : 0;
-  const hop = -Math.abs(Math.sin(p * 3 * Math.PI)) * 30 * cheer;
+  const hop = stride ? 0 : -Math.abs(Math.sin(p * 3 * Math.PI)) * 30 * cheer;
 
   // Resting arms: drawn together in front when worried, plus "talking hands" beats on stressed syllables.
   const clasp = Math.max(0, Math.min(1, f.clasp));

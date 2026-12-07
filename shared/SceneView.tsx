@@ -1,5 +1,5 @@
 import { STAGE_W, STAGE_H, cameraAt, type Scene } from './scene';
-import { frameAt } from './timeline';
+import { encodedFrameMs, frameAt } from './timeline';
 import { CharacterView } from './character/CharacterView';
 import { isArt } from './types';
 
@@ -8,7 +8,9 @@ export interface SceneViewProps { scene: Scene; ms: number; width?: number; heig
   vectorPictures?: Record<string, string> }
 
 /** Draws a whole scene at one millisecond: the set, then every actor, inside the current shot's camera. Shared by preview and export. */
-export function SceneView({ scene, ms, width = STAGE_W, height = STAGE_H, resolve, vectorPictures }: SceneViewProps) {
+export function SceneView({ scene, ms: playheadMs, width = STAGE_W, height = STAGE_H, resolve, vectorPictures }: SceneViewProps) {
+  const directed = scene.actors.some(actor => actor.timeline.marks?.body !== undefined);
+  const ms = directed ? encodedFrameMs(playheadMs, scene.durationMs) : playheadMs;
   const cam = cameraAt(scene, ms);
   return (
     <svg xmlns="http://www.w3.org/2000/svg" viewBox={`0 0 ${STAGE_W} ${STAGE_H}`} width={width} height={height}>

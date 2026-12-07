@@ -64,10 +64,12 @@ it('samples scene actors from their own start position', () => {
   const timeline: Timeline = { durationMs: 2000, cues: [], lines: [], marks: { expressions: [], actions: [], body: [
     { startMs: 0, endMs: 1000, state: 'walk', fromX: 0.5, toX: 0.8, by: 0.3 },
   ] } };
-  const stage = renderToStaticMarkup(<SceneView scene={{ title: 'scene', audioId: '', background: 'set.png', durationMs: 2000,
+  const stage = (ms: number) => renderToStaticMarkup(<SceneView scene={{ title: 'scene', audioId: '', background: 'set.png', durationMs: 2000,
     shots: [{ startMs: 0, name: 'wide', zoom: 1, focusX: 0.5, focusY: 0.5 }],
-    actors: [{ id: 'actor', character: haru, x: 0.25, scale: 1, idleOffsetMs: 120, timeline }] }} ms={500} />);
-  expect(stage).toContain('data-actor="actor" transform="translate(336 216)"');
+    actors: [{ id: 'actor', character: haru, x: 0.25, scale: 1, idleOffsetMs: 120, timeline }] }} ms={ms} />);
+  expect(stage(516) === stage(500)).toBe(true);
+  expect(stage(534) === stage(500)).toBe(false);
+  expect(stage(500)).toContain('data-actor="actor" transform="translate(336 216)"');
 });
 
 it('uses the existing starter stride independently from gesturing arms', () => {
@@ -86,4 +88,17 @@ it('moves painted art without changing the picture and uses standing face fallba
   expect(studio(art, walk)).toContain('translate(600 100)');
   for (const config of [art, STARTERS.kit]) expect(draw(config, seated) === draw(config, { ...rest, expression: 'angry' })).toBe(true);
   expect(draw(art, seated)).toContain('angry.png');
+});
+
+it('keeps starter hips and feet on their stride while celebrating and keeps the legacy victory hop', () => {
+  const kit = { ...STARTERS.kit, framing: 'full' as const };
+  const cheer = { gesture: 'celebrate', gestureProgress: 0.5 };
+  const walking = draw(kit, walk);
+  const celebrating = draw(kit, { ...walk, ...cheer });
+  expect(transform(celebrating, 'character')).toBe(transform(walking, 'character'));
+  const legs = (svg: string) => svg.match(/data-part="legs".*?data-part="character"/)?.[0];
+  expect(legs(celebrating)).toBe(legs(walking));
+  const legacy = draw(kit, { ...rest, ...cheer });
+  expect(transform(legacy, 'character')).toBe('translate(0 -30)');
+  expect(transform(celebrating, 'arm-right')).toBe(transform(legacy, 'arm-right'));
 });

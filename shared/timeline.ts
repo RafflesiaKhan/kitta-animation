@@ -8,6 +8,13 @@ export function frameCount(durationMs: number): number {
   return Math.ceil((durationMs * FPS) / 1000);
 }
 
+/** Timestamp of the encoded frame visible at a playhead, including a hold on the last frame at audio end. */
+export function encodedFrameMs(playheadMs: number, durationMs: number): number {
+  // A tick converted to milliseconds and back may land just below its integer due to floating-point rounding.
+  const tick = Math.floor(playheadMs * FPS / 1000 + 1e-9);
+  return Math.max(0, Math.min(tick, frameCount(durationMs) - 1)) * 1000 / FPS;
+}
+
 const BOB_PERIOD_MS = 3000;
 export const TRANSITION_MS = 250; // how long one expression takes to morph into the next
 const GLANCE_PERIOD_MS = 9000; // idle loop: look to one side once per period, alternating sides

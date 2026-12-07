@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent, type RefObject } from '
 import { isArt, isSvgRig, isVector } from '../shared/types';
 import type { AnyCharacter, FrameState, StudioComposition, Timeline } from '../shared/types';
 import { StudioFrame, studioDimensions } from '../shared/StudioFrame';
-import { FPS, frameAt, frameCount } from '../shared/timeline';
+import { encodedFrameMs, frameAt } from '../shared/timeline';
 import type { FrameSource } from '../shared/vector-avator/stage';
 
 const IDLE: Timeline = { durationMs: 0, cues: [], lines: [] };
@@ -49,9 +49,7 @@ export function Preview({ character, timeline, audioUrl, status, audioRef: share
       const audio = audioRef.current;
       if (directed && timeline) {
         const playhead = (audio?.currentTime ?? 0) * 1000;
-        // The end boundary is outside the encoded video. Hold its final visible pose after playback.
-        const ms = playhead >= timeline.durationMs || audio?.ended
-          ? Math.max(0, frameCount(timeline.durationMs) - 1) * 1000 / FPS : playhead;
+        const ms = encodedFrameMs(audio?.ended ? timeline.durationMs : playhead, timeline.durationMs);
         setFrame(source(ms));
         if (isVector(character)) setClock({ ms, source });
       } else if (!timeline || !audio) {
