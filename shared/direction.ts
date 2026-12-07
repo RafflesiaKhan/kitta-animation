@@ -141,9 +141,8 @@ function wrap(s: string): string[] {
     for (const token of rest.matchAll(WRAP_TOKEN)) {
       if (token.index - end > 1) hardCut = Math.min(MAX_LINE, token.index - 1);
       if (token.index > MAX_LINE) break;
-      // A direction stays with the following word. The suffix must also contain speech so trailing tags
-      // don't create a line of their own.
-      if (/^\s/.test(token[0]) && rest.slice(end, token.index).trim() && spokenLength(rest.slice(token.index))) {
+      // A line may end after a complete tag when both resulting lines contain speech.
+      if (/^\s/.test(token[0]) && spokenLength(rest.slice(0, token.index)) && spokenLength(rest.slice(token.index))) {
         cut = token.index;
       }
       end = token.index + token[0].length;

@@ -110,6 +110,14 @@ describe('splitScript', () => {
     expect(prepareLine(lines[1]).spoken).toBe('hello.');
   });
 
+  it('wraps after a run of tags when that preserves a whole spoken word', () => {
+    const script = 'I ' + '[ac: wave] '.repeat(45) + 'understand.';
+    const lines = splitScript(script);
+    expect(lines.map((line) => prepareLine(line).spoken)).toEqual(['I', 'understand.']);
+    expect(lines.join(' ')).toBe(script);
+    expect(lines.every((line) => line.length <= 500)).toBe(true);
+  });
+
   it('attaches standalone tags to following speech, or previous speech at the end', () => {
     expect(splitScript('[ex: Happy]\nHello.\n[ac: wave]\nAgain.\n[ac: sit]')).toEqual([
       '[ex: Happy] Hello.', '[ac: wave] Again. [ac: sit]',
