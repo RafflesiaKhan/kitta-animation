@@ -1,7 +1,7 @@
 import { ALL_EXPRESSIONS, ALL_GESTURES, normalizeId, type AnyExpression } from './catalog';
-import { EXPRESSIONS, GESTURES } from './types';
-import type { ActionMark, Expression, Marks } from './types';
-import { addAction, addExpression } from './marks';
+import { EXPRESSIONS, GESTURES, SIT_TRANSITION_MS } from './types';
+import type { ActionMark, BodyMark, Expression, Marks } from './types';
+import { ACTION_MS, addAction, addExpression } from './marks';
 
 // Stage directions in a script: [expression: …] and [action: …], in any wording. They are never spoken. Here: finding
 // them, turning pause actions into real silence, placing each in time, and a keyword fallback for matching the wording
@@ -243,15 +243,80 @@ export function keywordMatch(d: Direction): Match {
  * The animation a directed script describes: neutral until the first expression, each direction at its place in its
  * line's span (one at the very end of a line goes to the next line's start). Actions get the Animate step's clips.
  */
-export function marksFromDirections(lines: { startMs: number; endMs: number; tags: Placed[] }[], matches: Map<string, Match>, durationMs: number): Marks {
-  let m: Marks = { expressions: [{ startMs: 0, expression: 'neutral' }], actions: [] };
-  lines.forEach((l, i) => {
-    for (const t of l.tags) {
-      const match = matches.get(directionKey(t));
-      if (!match) continue;
-      const ms = Math.round(t.at >= 1 && lines[i + 1] ? lines[i + 1].startMs : l.startMs + t.at * (l.endMs - l.startMs));
-      m = t.kind === 'expression' ? addExpression(m, ms, match as Expression) : addAction(m, ms, match as ActionMark['gesture'], durationMs) ?? m;
+export function marksFromDirections(lines: { startMs: number; endMs: number; tags: Placed[] }[], matches: Map<string, Match>, durationMs: number, startX = 0.5): Marks {
+  let marks: Marks = { expressions: [{ startMs: 0, expression: 'neutral' }], actions: [] };
+  const gestures: ActionMark[] = [];
+  const commands: BodyCommand[] = [];
+  let directed = false;
+  lines.forEach((line, i) => {
+    for (const tag of line.tags) {
+      const exact = tag.exact ?? exactOf(tag);
+      if (exact && 'unknown' in exact) continue;
+      const nextLine = tag.at >= 1 ? lines[i + 1] : undefined;
+      const startMs = Math.round(nextLine?.startMs ?? (line.startMs + tag.at * (line.endMs - line.startMs)));
+      if (exact) {
+        directed = true;
+        if ('body' in exact) {
+          commands.push({ startMs, lineEndMs: (nextLine ?? line).endMs, body: exact.body });
+        } else if ('expression' in exact) {
+          marks = addExpression(marks, startMs, exact.expression);
+        } else {
+          gestures.push({ startMs, endMs: startMs + ACTION_MS, gesture: exact.gesture, exact: true });
+        }
+      } else {
+        const match = matches.get(directionKey(tag));
+        if (!match) continue;
+        if (tag.kind === 'expression') marks = addExpression(marks, startMs, match as Expression);
+        else gestures.push({ startMs, endMs: startMs + ACTION_MS, gesture: match });
+      }
     }
   });
-  return m;
+  if (!directed) {
+    for (const g of gestures) marks = addAction(marks, g.startMs, g.gesture, durationMs) ?? marks;
+    return marks;
+  }
+  marks.actions = gestures.flatMap((g, i) => {
+    const endMs = Math.min(g.endMs, gestures[i + 1]?.startMs ?? durationMs, durationMs);
+    return endMs > g.startMs ? [{ ...g, endMs }] : [];
+  });
+  marks.body = scheduleBody(commands, durationMs, startX);
+  return marks;
+}
+
+interface BodyCommand { startMs: number; lineEndMs: number; body: BodyTag }
+
+function scheduleBody(commands: BodyCommand[], durationMs: number, startX: number): BodyMark[] {
+  const marks: BodyMark[] = [];
+  let x = startX;
+  let availableMs = 0;
+  let seated: BodyMark | undefined;
+  for (const [i, command] of commands.entries()) {
+    const { body, lineEndMs } = command;
+    let startMs = Math.max(command.startMs, availableMs);
+    if (startMs >= durationMs) break;
+    if (body.state === 'sit') {
+      if (!seated) {
+        seated = { startMs, endMs: durationMs, state: 'sit', fromX: x, toX: x };
+        marks.push(seated);
+        availableMs = startMs + SIT_TRANSITION_MS;
+      }
+      continue;
+    }
+    if (seated) {
+      seated.endMs = Math.min(startMs + SIT_TRANSITION_MS, durationMs);
+      if (seated.endMs === durationMs) seated.standStartMs = startMs;
+      availableMs = seated.endMs;
+      startMs = availableMs;
+      seated = undefined;
+    }
+    if (body.state === 'stand') continue;
+    const naturalEnd = Math.min(lineEndMs, commands[i + 1]?.startMs ?? durationMs);
+    const endMs = Math.min(durationMs, Math.max(startMs + 600, naturalEnd));
+    if (endMs - startMs < 300) continue;
+    const toX = Math.max(0.1, Math.min(0.9, 'by' in body ? x + body.by : body.to));
+    marks.push({ startMs, endMs, state: body.state, fromX: x, toX });
+    x = toX;
+    availableMs = endMs;
+  }
+  return marks;
 }

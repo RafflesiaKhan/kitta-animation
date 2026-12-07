@@ -1,4 +1,4 @@
-import type { FrameState, Timeline } from './types';
+import { SIT_TRANSITION_MS, type BodyMark, type FrameState, type Timeline } from './types';
 import { analyzeSpeech, beatLevel, blinkAt, drift, talkLevel } from './motion';
 import { expressionAt, lastExpressionChange, marksOf } from './marks';
 
@@ -41,8 +41,35 @@ function glanceAt(ms: number): number {
   return side * smooth(Math.min(1, into / 300, (GLANCE_MS - into) / 300));
 }
 
+function bodyAt(marks: BodyMark[], ms: number, durationMs: number, startX: number): Pick<FrameState, 'stageX' | 'body' | 'facing'> {
+  const i = lastStartedIndex(marks, ms);
+  const mark = marks[i];
+  if (!mark) return { stageX: startX };
+  // Composition placement remains editable. The first journey departs from it, even after an opening sit.
+  const firstMove = marks.findIndex(m => m.state !== 'sit');
+  const beforeTravel = firstMove === -1 || i < firstMove;
+  const stageX = beforeTravel ? startX : mark.toX;
+  if (ms >= mark.endMs) return { stageX };
+  if (mark.state !== 'sit') {
+    const fromX = i === firstMove ? startX : mark.fromX;
+    const length = mark.endMs - mark.startMs;
+    const progress = (ms - mark.startMs) / length;
+    return {
+      stageX: fromX + (mark.toX - fromX) * progress,
+      facing: mark.toX === fromX ? undefined : mark.toX < fromX ? 'left' : 'right',
+      body: { action: mark.state, progress, durationMs: length },
+    };
+  }
+  const standStart = mark.standStartMs ?? (mark.endMs < durationMs ? mark.endMs - SIT_TRANSITION_MS : Infinity);
+  if (ms >= standStart) return { stageX, body: { action: 'stand-up', progress: (ms - standStart) / SIT_TRANSITION_MS, durationMs: SIT_TRANSITION_MS } };
+  const elapsed = ms - mark.startMs;
+  if (elapsed < SIT_TRANSITION_MS) return { stageX, body: { action: 'sit-down', progress: elapsed / SIT_TRANSITION_MS, durationMs: SIT_TRANSITION_MS } };
+  const seatedMs = Math.min(standStart, mark.endMs) - mark.startMs - SIT_TRANSITION_MS;
+  return { stageX, body: { action: 'seated', progress: (elapsed - SIT_TRANSITION_MS) / seatedMs, durationMs: seatedMs } };
+}
+
 /** `idleOffsetMs` shifts only the idle motion (bob, sway, tilt drift, glance, regular blinks) so characters differ. */
-export function frameAt(t: Timeline, ms: number, idleOffsetMs = 0): FrameState {
+export function frameAt(t: Timeline, ms: number, idleOffsetMs = 0, startX = 0.5): FrameState {
   const idle = ms + idleOffsetMs;
   const ci = lastStartedIndex(t.cues, ms);
   const cue = ci >= 0 && ms < t.cues[ci].endMs ? t.cues[ci] : undefined;
@@ -57,7 +84,7 @@ export function frameAt(t: Timeline, ms: number, idleOffsetMs = 0): FrameState {
   // An expression that ends morphs back the same way into the one before it.
   const expression = expressionAt(marks, ms);
   const changed = lastExpressionChange(marks, ms);
-  const fromExpression = changed > 0 ? expressionAt(marks, changed - 1) : 'neutral';
+  const fromExpression = changed > 0 ? expressionAt(marks, changed - 1) : marks.body ? expression : 'neutral';
   const blend = fromExpression !== expression ? smooth(Math.min(1, (ms - changed) / TRANSITION_MS)) : 1;
   const ai = lastStartedIndex(marks.actions, ms);
   const action = ai >= 0 && ms < marks.actions[ai].endMs ? marks.actions[ai] : undefined;
@@ -67,6 +94,8 @@ export function frameAt(t: Timeline, ms: number, idleOffsetMs = 0): FrameState {
   const talk = talkLevel(speech, ms);
 
   return {
+    ...(marks.body ? bodyAt(marks.body, ms, t.durationMs, startX) : {}),
+    ...(action?.exact ? { exactGesture: true as const } : {}),
     timeMs: ms,
     expression,
     fromExpression,

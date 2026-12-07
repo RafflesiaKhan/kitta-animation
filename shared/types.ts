@@ -1,5 +1,5 @@
-import type { AnyExpression } from './catalog';
-import type { SvgRigCharacter } from './svg-rig';
+import type { AnyExpression, BodyState } from './catalog';
+import type { SvgRigAction, SvgRigCharacter } from './svg-rig';
 export type Expression = 'neutral' | 'happy' | 'sad' | 'surprised' | 'angry' | 'excited' | 'thinking' | 'confused' | 'worried' | 'wink' | 'sleepy';
 export type Gesture = string;
 export type MouthShape = 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'H' | 'X';
@@ -10,8 +10,14 @@ export interface Line { text: string; startMs: number; endMs: number; expression
 // Hand-placed animation (the Animate step): an expression holds until the next one, or until its endMs, after which the
 // expression before it shows again; an action plays once over its clip.
 export interface ExpressionMark { startMs: number; endMs?: number; expression: AnyExpression }
-export interface ActionMark { startMs: number; endMs: number; gesture: Exclude<Gesture, 'none'> }
-export interface Marks { expressions: ExpressionMark[]; actions: ActionMark[] }
+export interface ActionMark { startMs: number; endMs: number; gesture: Exclude<Gesture, 'none'>; exact?: true }
+export interface BodyMark {
+  startMs: number; endMs: number; state: BodyState; fromX: number; toX: number;
+  /** Only needed for a sit whose stand-up reaches or is cut off by the end of the audio. */
+  standStartMs?: number;
+}
+export const SIT_TRANSITION_MS = 1200;
+export interface Marks { expressions: ExpressionMark[]; actions: ActionMark[]; body?: BodyMark[] }
 /** marks: absent = the lines' own expression and gesture drive the animation. */
 export interface Timeline { durationMs: number; cues: MouthCue[]; lines: Line[]; marks?: Marks }
 // fromExpression/blend animate the change into `expression` (blend 0 = still fromExpression, 1 = fully expression);
@@ -20,6 +26,9 @@ export interface Timeline { durationMs: number; cues: MouthCue[]; lines: Line[];
 // sway = gentle side-to-side drift (px), browLift = brow raise on phrase openers (0..1), beat = hand beat gesture
 // (0..1), talk = 1 while speaking. The character scales them by its expression's energy.
 export interface FrameState {
+  stageX?: number;
+  facing?: 'left' | 'right';
+  body?: { action: SvgRigAction; progress: number; durationMs: number };
   /** Exact script tags use the catalog fallback even if a vector library action shares the tag's name. */
   exactGesture?: true;
   timeMs?: number;
