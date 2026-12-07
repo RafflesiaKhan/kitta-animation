@@ -31,11 +31,17 @@ export const directionKey = (d: Direction) => `${d.kind}:${d.phrase.trim().toLow
 /** Characters actually spoken (same rule as the lip-sync text): brackets and <tags> out, whitespace collapsed. */
 const spokenLength = (text: string) => text.replace(/\[[^\]]*\]|<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().length;
 
+const PAUSE_DURATION = /(\d+(?:\.\d+)?|\b(?:an?|one|two|three|four|five|six|seven|eight|nine|ten)\b)\s*-?\s*(ms|milliseconds?|s|secs?|seconds?)\b/i;
+const SHORT_PAUSE = new RegExp(
+  String.raw`^pauses?(?:\s+(?:briefly|(?:for\s+)?(?:half (?:a|one) second|${PAUSE_DURATION.source})))?$`,
+  'i',
+);
+
 /** Length of a pause action ("pauses for two seconds", "pause 1.5s", "pauses briefly"); null when it isn't one. */
 export function pauseMsOf(phrase: string): number | null {
   if (!/\bpaus/i.test(phrase)) return null;
   if (/\bhalf (a|one) second\b/i.test(phrase)) return 500;
-  const m = phrase.match(/(\d+(?:\.\d+)?|\b(?:an?|one|two|three|four|five|six|seven|eight|nine|ten)\b)\s*-?\s*(ms|milliseconds?|s|secs?|seconds?)\b/i);
+  const m = phrase.match(PAUSE_DURATION);
   if (!m) return 500;
   const n = WORDS[m[1].toLowerCase()] ?? parseFloat(m[1]);
   return Math.min(MAX_PAUSE_MS, Math.round(n * (/^m/i.test(m[2]) ? 1 : 1000)));
@@ -83,7 +89,7 @@ export function prepareLine(text: string, line = 0): { spoken: string; tags: Pla
       phrase: m[2].trim(),
       short: label === 'ex' || label === 'ac',
     };
-    const pause = d.kind === 'action' && (!d.short || /^pauses?(?:\s|$)/i.test(d.phrase))
+    const pause = d.kind === 'action' && (!d.short || SHORT_PAUSE.test(d.phrase))
       ? pauseMsOf(d.phrase)
       : null;
     if (pause !== null) spoken += ` [pause ${pause / 1000}s] `;
@@ -122,15 +128,31 @@ function splitSentences(text: string): string[] {
   return sentences;
 }
 
-/** Cuts text over MAX_LINE at word breaks. */
+// Treat directions and voice cues as whole tokens while looking for word breaks.
+const WRAP_TOKEN = /\[[^\]]*\]|<[^>]*>|\s+/g;
+
 function wrap(s: string): string[] {
   const out: string[] = [];
   let rest = s;
   while (rest.length > MAX_LINE) {
-    const cut = rest.lastIndexOf(' ', MAX_LINE);
-    const at = cut > 0 ? cut : MAX_LINE;
-    out.push(rest.slice(0, at).trim());
-    rest = rest.slice(at).trim();
+    let cut = 0;
+    let hardCut = 0;
+    let end = 0;
+    for (const token of rest.matchAll(WRAP_TOKEN)) {
+      if (token.index - end > 1) hardCut = Math.min(MAX_LINE, token.index - 1);
+      if (token.index > MAX_LINE) break;
+      // A direction stays with the following word. The suffix must also contain speech so trailing tags
+      // don't create a line of their own.
+      if (/^\s/.test(token[0]) && rest.slice(end, token.index).trim() && spokenLength(rest.slice(token.index))) {
+        cut = token.index;
+      }
+      end = token.index + token[0].length;
+    }
+    // Hard-break a word only when a word break can't keep speech on both sides.
+    if (!cut) cut = end < MAX_LINE && rest.length - end > 1 ? MAX_LINE : hardCut;
+    if (!cut) break;
+    out.push(rest.slice(0, cut).trim());
+    rest = rest.slice(cut).trim();
   }
   return rest ? [...out, rest] : out;
 }
@@ -141,15 +163,21 @@ function wrap(s: string): string[] {
  * so there are at most 50 lines, none over 500 characters.
  */
 export function splitScript(text: string): string[] {
-  const sentences: string[] = [];
+  const unwrapped: string[] = [];
+  const pendingTags: string[] = [];
   for (const para of text.replace(/\*\*|__/g, '').split(/\n+/)) {
     const clean = para.replace(/^\s*#+\s*/, '').trim();
     if (!clean) continue;
     for (const s of splitSentences(clean)) {
-      if (isOnlyTags(s) && sentences.length) sentences[sentences.length - 1] += ` ${s}`;
-      else sentences.push(...wrap(s));
+      if (isOnlyTags(s)) pendingTags.push(s);
+      else {
+        unwrapped.push([...pendingTags, s].join(' '));
+        pendingTags.length = 0;
+      }
     }
   }
+  if (pendingTags.length) unwrapped.push([unwrapped.pop(), ...pendingTags].filter(Boolean).join(' '));
+  const sentences = unwrapped.flatMap(wrap);
   while (sentences.length > MAX_LINES) {
     let best = -1;
     for (let i = 0; i + 1 < sentences.length; i++) {

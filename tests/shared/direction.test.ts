@@ -79,6 +79,15 @@ describe('exact directions', () => {
     expect(prepareLine('Hi [ac: pause 2s] there')).toEqual({ spoken: 'Hi [pause 2s] there', tags: [] });
   });
 
+  it('rejects invalid short pause wording and preserves free-form long pauses', () => {
+    const { spoken, tags } = prepareLine('Hi [ac: pause banana] [ac: pause 2s now] there');
+    expect(spoken).toBe('Hi there');
+    expect(tags.map((tag) => tag.exact)).toEqual([{ unknown: true }, { unknown: true }]);
+    expect(prepareLine('[action: pause banana] Hi').spoken).toBe('[pause 0.5s] Hi');
+    expect(prepareLine('[ac: pause] [ac: pause for two seconds] [ac: pause half a second] Hi').spoken)
+      .toBe('[pause 0.5s] [pause 2s] [pause 0.5s] Hi');
+  });
+
   it('keeps short tags with their sentence, with trailing tags on the last line', () => {
     expect(splitScript('[ex: Happy] Hi there. [ac: run to 0.7] Goodbye. [ac: sit]')).toEqual([
       '[ex: Happy] Hi there.', '[ac: run to 0.7] Goodbye. [ac: sit]',
@@ -95,6 +104,26 @@ describe('splitScript', () => {
     expect(lines[6]).toMatch(/^\[action: pauses for two seconds\] \[expression: curious\] One night/);
     expect(lines[11]).toMatch(/curiosity\. \[expression: warm, hopeful smile\] \[action: looks directly at the audience\]$/);
   });
+  it('wraps before a whole tag and keeps it with the following speech', () => {
+    const lines = splitScript('Word '.repeat(98) + '[ac: thumbs up] hello.');
+    expect(lines).toEqual(['Word '.repeat(98).trimEnd(), '[ac: thumbs up] hello.']);
+    expect(prepareLine(lines[1]).spoken).toBe('hello.');
+  });
+
+  it('attaches standalone tags to following speech, or previous speech at the end', () => {
+    expect(splitScript('[ex: Happy]\nHello.\n[ac: wave]\nAgain.\n[ac: sit]')).toEqual([
+      '[ex: Happy] Hello.', '[ac: wave] Again. [ac: sit]',
+    ]);
+  });
+
+  it('rewraps a long final sentence to keep its trailing tag with speech', () => {
+    const sentence = 'Word '.repeat(98) + 'Done.';
+    const script = sentence + ' [ac: sit]';
+    const lines = splitScript(script);
+    expect(lines).toEqual(['Word '.repeat(98).trimEnd(), 'Done. [ac: sit]']);
+    expect(lines.every((line) => line.length <= 500 && prepareLine(line).spoken)).toBe(true);
+  });
+
   it('merges short sentences to stay within 50 lines of at most 500 characters', () => {
     const many = splitScript(Array.from({ length: 60 }, (_, i) => `Line ${i}.`).join(' '));
     expect(many.length).toBeLessThanOrEqual(50);
