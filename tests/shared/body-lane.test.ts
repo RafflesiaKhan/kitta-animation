@@ -86,7 +86,7 @@ describe('directed body and gesture lanes', () => {
       line('[ac: sit] [ex: thinking] Now, let me tell you a secret… [ac: stand]', 7400, 11000),
     ], noMatches, 13000);
     expect(marks.body).toEqual([
-      { startMs: 3200, endMs: 7200, state: 'walk', fromX: 0.5, toX: 0.8 },
+      { startMs: 3200, endMs: 7200, state: 'walk', fromX: 0.5, toX: 0.8, by: 0.3 },
       { startMs: 7400, endMs: 12200, state: 'sit', fromX: 0.8, toX: 0.8 },
     ]);
     const t = timeline(marks, 13000);
@@ -103,7 +103,7 @@ describe('directed body and gesture lanes', () => {
 
   it.each([[400, 400], [299, 0], [600, 600], [900, 600]])('uses the available tail of %i ms for a trailing walk', (tail, length) => {
     const marks = marksFromDirections([line('Done. [ac: walk right]', 0, 1000)], noMatches, 1000 + tail);
-    expect(marks.body).toEqual(length ? [{ startMs: 1000, endMs: 1000 + length, state: 'walk', fromX: 0.5, toX: 0.8 }] : []);
+    expect(marks.body).toEqual(length ? [{ startMs: 1000, endMs: 1000 + length, state: 'walk', fromX: 0.5, toX: 0.8, by: 0.3 }] : []);
   });
 
   it('moves from the last clamped position using absolute targets and the supplied placement', () => {
@@ -128,7 +128,7 @@ describe('directed body and gesture lanes', () => {
     ], noMatches, 5500);
     expect(marks.body).toEqual([
       { startMs: 0, endMs: 4200, state: 'sit', fromX: 0.5, toX: 0.5 },
-      { startMs: 4200, endMs: 5200, state: 'walk', fromX: 0.5, toX: 0.2 },
+      { startMs: 4200, endMs: 5200, state: 'walk', fromX: 0.5, toX: 0.2, by: -0.3 },
     ]);
     const t = timeline(marks, 5500);
     expect(frameAt(t, 3000).body?.action).toBe('stand-up');
@@ -138,18 +138,47 @@ describe('directed body and gesture lanes', () => {
   it('extends short walks to 600 ms and delays a conflicting body tag', () => {
     const marks = marksFromDirections([line('[ac: walk left] a [ac: sit] b', 0, 300)], noMatches, 3000);
     expect(marks.body).toEqual([
-      { startMs: 0, endMs: 600, state: 'walk', fromX: 0.5, toX: 0.2 },
+      { startMs: 0, endMs: 600, state: 'walk', fromX: 0.5, toX: 0.2, by: -0.3 },
       { startMs: 600, endMs: 3000, state: 'sit', fromX: 0.2, toX: 0.2 },
     ]);
     expect(frameAt(timeline(marks, 3000), 2980).body?.action).toBe('seated');
   });
 
-  it('sits and departs at the current placement until reaching the authored destination', () => {
+  it('sits at the edited placement and walks right by 0.3 from there', () => {
     const marks = marksFromDirections([line('[ac: sit] Wait.', 0, 2500), line('[ac: walk right] Go.', 3000, 5400)], noMatches, 5600);
     const t = timeline(marks, 5600);
     for (const ms of [2000, 3600, 4200]) expect(frameAt(t, ms, 0, 0.3).stageX).toBe(0.3);
-    expect(frameAt(t, 4800, 0, 0.3).stageX).toBeCloseTo(0.55);
-    expect(frameAt(t, 5400, 0, 0.3).stageX).toBe(0.8);
+    expect(frameAt(t, 4800, 0, 0.3).stageX).toBeCloseTo(0.45);
+    expect(frameAt(t, 5400, 0, 0.3).stageX).toBe(0.6);
+  });
+
+  it('recomputes relative travel and held sit positions from the edited start, keeping absolute targets fixed', () => {
+    const marks = marksFromDirections([
+      line('[ac: walk right] First.', 0, 1000), line('[ac: run right] Again.', 1000, 2000),
+      line('[ac: tiptoe left] Back.', 2000, 3000), line('[ac: sit] Sit here.', 3000, 6000),
+      line('[ac: run to left] Meet me.', 6000, 8400),
+    ], noMatches, 9000);
+    expect(marks.body!.map(m => m.by)).toEqual([0.3, 0.3, -0.3, undefined, undefined]);
+    const t = timeline(marks, 9000);
+    const frame = (ms: number) => frameAt(t, ms, 0, 0.85);
+    expect(frame(500).facing).toBe('right');
+    expect(frame(500).stageX).toBeCloseTo(0.875);
+    expect(frame(1000).stageX).toBe(0.9);
+    expect(frame(1500).stageX).toBe(0.9);
+    expect(frame(2500).stageX).toBeCloseTo(0.75);
+    expect(frame(4800).body?.action).toBe('seated');
+    expect(frame(4800).stageX).toBeCloseTo(0.6);
+    expect(frame(7000).stageX).toBeCloseTo(0.6);
+    expect(frame(7800).stageX).toBeCloseTo(0.4);
+    expect(frame(8500).stageX).toBe(0.2);
+  });
+
+  it('retains absolute destinations for saved travel marks without relative intent', () => {
+    const t = timeline({ expressions: [], actions: [], body: [
+      { startMs: 0, endMs: 1000, state: 'walk', fromX: 0.5, toX: 0.8 },
+    ] }, 1500);
+    expect(frameAt(t, 500, 0, 0.3).stageX).toBeCloseTo(0.55);
+    expect(frameAt(t, 1000, 0, 0.3).stageX).toBe(0.8);
   });
 
   it('stands during a final 1200 ms silent tail', () => {
@@ -166,7 +195,7 @@ describe('directed body and gesture lanes', () => {
 
   it('uses the next line span when a trailing tag moves to its start', () => {
     const marks = marksFromDirections([line('Move. [ac: run right]', 0, 1000), line('Go ahead.', 1500, 3200)], noMatches, 4000);
-    expect(marks.body).toEqual([{ startMs: 1500, endMs: 3200, state: 'run', fromX: 0.5, toX: 0.8 }]);
+    expect(marks.body).toEqual([{ startMs: 1500, endMs: 3200, state: 'run', fromX: 0.5, toX: 0.8, by: 0.3 }]);
   });
 
   it('clips exact gestures at the next gesture or audio end, skipping unknown short tags', () => {

@@ -13,9 +13,12 @@ export interface ExpressionMark { startMs: number; endMs?: number; expression: A
 export interface ActionMark { startMs: number; endMs: number; gesture: Exclude<Gesture, 'none'>; exact?: true }
 export interface BodyMark {
   startMs: number; endMs: number; state: BodyState; fromX: number; toX: number;
+  /** Authored relative travel, ±0.3. Reapply it when the composition's starting x changes. */
+  by?: number;
   /** Only needed for a sit whose stand-up reaches or is cut off by the end of the audio. */
   standStartMs?: number;
 }
+export const clampStageX = (x: number) => Math.max(0.1, Math.min(0.9, x));
 export const SIT_TRANSITION_MS = 1200;
 export interface Marks { expressions: ExpressionMark[]; actions: ActionMark[]; body?: BodyMark[] }
 /** marks: absent = the lines' own expression and gesture drive the animation. */

@@ -1,5 +1,5 @@
 import { ALL_EXPRESSIONS, ALL_GESTURES, normalizeId, type AnyExpression } from './catalog';
-import { EXPRESSIONS, GESTURES, SIT_TRANSITION_MS } from './types';
+import { clampStageX, EXPRESSIONS, GESTURES, SIT_TRANSITION_MS } from './types';
 import type { ActionMark, BodyMark, Expression, Marks } from './types';
 import { ACTION_MS, addAction, addExpression } from './marks';
 
@@ -58,7 +58,7 @@ function bodyOf(phrase: string): BodyTag | null {
   const [, , direction, target] = movement;
   if (target === undefined) return { state, by: direction === 'left' ? -0.3 : 0.3 };
   const x = STAGE_TARGETS[target] ?? Number(target);
-  return { state, to: Math.min(0.9, Math.max(0.1, x)) };
+  return { state, to: clampStageX(x) };
 }
 
 /** A known catalog id or body command. Unmatched long wording can go to the director. */
@@ -313,8 +313,9 @@ function scheduleBody(commands: BodyCommand[], durationMs: number, startX: numbe
     const naturalEnd = Math.min(lineEndMs, commands[i + 1]?.startMs ?? durationMs);
     const endMs = Math.min(durationMs, Math.max(startMs + 600, naturalEnd));
     if (endMs - startMs < 300) continue;
-    const toX = Math.max(0.1, Math.min(0.9, 'by' in body ? x + body.by : body.to));
-    marks.push({ startMs, endMs, state: body.state, fromX: x, toX });
+    const relative = 'by' in body;
+    const toX = clampStageX(relative ? x + body.by : body.to);
+    marks.push({ startMs, endMs, state: body.state, fromX: x, toX, ...(relative ? { by: body.by } : {}) });
     x = toX;
     availableMs = endMs;
   }

@@ -1,4 +1,4 @@
-import { SIT_TRANSITION_MS, type BodyMark, type FrameState, type Timeline } from './types';
+import { clampStageX, SIT_TRANSITION_MS, type BodyMark, type FrameState, type Timeline } from './types';
 import { analyzeSpeech, beatLevel, blinkAt, drift, talkLevel } from './motion';
 import { expressionAt, lastExpressionChange, marksOf } from './marks';
 
@@ -45,18 +45,21 @@ function bodyAt(marks: BodyMark[], ms: number, durationMs: number, startX: numbe
   const i = lastStartedIndex(marks, ms);
   const mark = marks[i];
   if (!mark) return { stageX: startX };
-  // Composition placement remains editable. The first journey departs from it, even after an opening sit.
-  const firstMove = marks.findIndex(m => m.state !== 'sit');
-  const beforeTravel = firstMove === -1 || i < firstMove;
-  const stageX = beforeTravel ? startX : mark.toX;
+  // Replay authored distances from the current placement. Absolute destinations anchor subsequent travel.
+  let fromX = startX;
+  let stageX = startX;
+  for (let j = 0; j <= i; j++) {
+    const move = marks[j];
+    fromX = stageX;
+    if (move.state !== 'sit') stageX = move.by === undefined ? move.toX : clampStageX(fromX + move.by);
+  }
   if (ms >= mark.endMs) return { stageX };
   if (mark.state !== 'sit') {
-    const fromX = i === firstMove ? startX : mark.fromX;
     const length = mark.endMs - mark.startMs;
     const progress = (ms - mark.startMs) / length;
     return {
-      stageX: fromX + (mark.toX - fromX) * progress,
-      facing: mark.toX === fromX ? undefined : mark.toX < fromX ? 'left' : 'right',
+      stageX: fromX + (stageX - fromX) * progress,
+      facing: stageX === fromX ? undefined : stageX < fromX ? 'left' : 'right',
       body: { action: mark.state, progress, durationMs: length },
     };
   }
