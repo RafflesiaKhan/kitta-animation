@@ -1,6 +1,6 @@
 import { legacyExpression } from '../catalog';
 import type { ReactElement } from 'react';
-import type { CharacterConfig, FrameState, StarterId } from '../types';
+import { isStride, type CharacterConfig, type FrameState, type StarterId } from '../types';
 import { FACES, mixFaces, type BrowParams, type FaceParams, type MouthMood } from './expressions';
 import { entrancePose, walkingPose, Legs } from './Biped';
 import { CastCostume, CastHair, CastHead, isCast } from './CastArt';
@@ -326,11 +326,13 @@ const ARM_GESTURES = new Set(['wave', 'celebrate', 'shrug', 'think', 'point', 'e
 
 export function Character({ config, frame: input, width = 1000, height = 1000 }: CharacterProps) {
   const frame = { ...input, expression: legacyExpression(input.expression), fromExpression: input.fromExpression && legacyExpression(input.fromExpression) };
-  const biped = config.starter === 'ira' || config.framing === 'full' || !!config.walkIn || frame.gesture === 'starterWalk';
+  const stride = isStride(frame.body?.action) ? frame.body : undefined;
+  const biped = !!stride || config.starter === 'ira' || config.framing === 'full' || !!config.walkIn || frame.gesture === 'starterWalk';
   const style = config.bodyStyle ?? 'classic';
   const widthScale = { classic: 1, compact: 1.06, slender: .83, broad: 1.24 }[style] ?? 1;
   const lengthScale = style === 'compact' ? .81 : style === 'slender' ? 1.07 : 1;
-  const gait = frame.gesture === 'starterWalk' ? walkingPose(frame.gestureProgress, frame.gestureDurationMs ?? 2000) : entrancePose(frame.timeMs ?? 0, biped && !!config.walkIn);
+  const gait = stride ? walkingPose(stride.progress, stride.durationMs)
+    : frame.gesture === 'starterWalk' ? walkingPose(frame.gestureProgress, frame.gestureDurationMs ?? 2000) : entrancePose(frame.timeMs ?? 0, biped && !!config.walkIn);
   const L = LAYOUTS[config.starter] ?? LAYOUTS.kit;
   const h = L.head;
   const f: FaceParams = frame.fromExpression !== undefined && frame.blend !== undefined
@@ -383,7 +385,7 @@ export function Character({ config, frame: input, width = 1000, height = 1000 }:
   }
   const raiseR = gait.swing * (1 - busy) + right.raise + waveRaise - cheer * 140 - shrug * 30;
   const bendR = right.bend + waveBend - cheer * 10 - shrug * 75;
-  const raiseL = -gait.swing + left.raise + cheer * 140 + shrug * 30;
+  const raiseL = -gait.swing * (stride ? 1 - busy : 1) + left.raise + cheer * 140 + shrug * 30;
   const bendL = left.bend + cheer * 10 + shrug * 75;
 
   const blushK = Math.max(0, Math.min(1, f.blush));

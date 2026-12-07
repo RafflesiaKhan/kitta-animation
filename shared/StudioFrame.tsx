@@ -1,6 +1,10 @@
 import { createElement, type ReactNode } from 'react';
 import { CharacterView } from './character/CharacterView';
-import type { AnyCharacter, CharacterPlacement, FrameState, StudioBackground } from './types';
+import type { AnyCharacter, CharacterPlacement, ExportFormat, FrameState, StudioBackground } from './types';
+
+export function studioDimensions(aspect: ExportFormat['aspect']): [number, number] {
+  return aspect === '16:9' ? [1920, 1080] : aspect === '9:16' ? [1080, 1920] : [1080, 1080];
+}
 
 export interface StudioFrameProps {
   character: AnyCharacter;
@@ -20,7 +24,7 @@ export interface StudioFrameProps {
 /** The single studio composition path used by browser preview and server export. */
 export function StudioFrame({ character, frame, width, height, placement, background, picture, characterPicture, resolve, clockMs, frameSource, shape = 'rect' }: StudioFrameProps) {
   const size = Math.round(height * 0.8 * placement.scale);
-  const x = Math.round(width * placement.x - size / 2);
+  const x = Math.round(width * (frame.stageX ?? placement.x) - size / 2);
   const y = Math.round(height - placement.bottom * height - size);
   const bg: ReactNode = background.kind === 'color'
     ? createElement('rect', { key: 'background', 'data-part': 'background', width, height, fill: background.color })
@@ -28,7 +32,7 @@ export function StudioFrame({ character, frame, width, height, placement, backgr
       ? createElement('image', { key: 'background', 'data-part': 'background', width, height, href: picture, preserveAspectRatio: 'xMidYMid slice' })
       : createElement('rect', { key: 'background', 'data-part': 'background', width, height, fill: background.kind === 'picture' ? '#fbe6e7' : 'transparent', 'data-background-missing': background.kind === 'picture' ? 'true' : undefined });
   const child = createElement(CharacterView, {
-    config: character, frame, width: size, height: size, resolve, picture: characterPicture, clockMs, frameSource,
+    config: character, frame, flipped: placement.flip, width: size, height: size, resolve, picture: characterPicture, clockMs, frameSource,
   });
   const content = [bg, createElement('g', { key: 'character', transform: placement.flip ? `translate(${x + size} ${y}) scale(-1 1)` : `translate(${x} ${y})`, 'data-part': 'placed-character' }, child)];
   if (shape === 'circle') {

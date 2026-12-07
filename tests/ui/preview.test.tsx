@@ -1,5 +1,10 @@
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { StudioFrame } from '../../shared/StudioFrame';
+import { FPS, frameAt, frameCount } from '../../shared/timeline';
+import { fixturePack } from '../../shared/svg-rig-fixture';
+import type { SvgRigCharacter } from '../../shared/svg-rig';
 import { Preview } from '../../src/Preview';
 import { STARTERS } from '../../shared/character/starters';
 import type { Timeline } from '../../shared/types';
@@ -44,4 +49,27 @@ it('keeps blinking/breathing on the wall clock while the audio is paused', () =>
 it('marks portrait previews so export layouts can constrain their height', () => {
   const { container } = render(<Preview character={kit} timeline={timeline} audioUrl={null} aspect="9:16" />);
   expect(container.querySelector('[data-testid=stage]')?.className).toContain('portrait');
+});
+
+it('matches export placement and pose at a paused scrub and the last encoded seated frame', () => {
+  const character: SvgRigCharacter = { kind: 'svg-rig', id: 'haru', name: 'Haru', packVersion: 1, pack: fixturePack(), framing: 'full' };
+  const directed: Timeline = { durationMs: 3000, cues: [], lines: [], marks: { expressions: [], actions: [], body: [
+    { startMs: 0, endMs: 1000, state: 'walk', fromX: 0.5, toX: 0.8, by: 0.3 },
+    { startMs: 1000, endMs: 3000, state: 'sit', fromX: 0.8, toX: 0.8 },
+  ] } };
+  const composition = { placement: { x: 0.25, bottom: 0.1, scale: 0.9, flip: true }, background: { kind: 'transparent' as const } };
+  const { container } = render(<Preview character={character} timeline={directed} composition={composition} audioUrl="/a.wav" />);
+  const audio = container.querySelector('audio')!;
+  const seek = (ms: number) => {
+    audio.currentTime = ms / 1000;
+    act(() => { vi.advanceTimersByTime(50); });
+    return container.querySelector('[data-part=studio-frame]')!.outerHTML;
+  };
+  const exported = (ms: number) => renderToStaticMarkup(<StudioFrame character={character} frame={frameAt(directed, ms, 0, 0.25)}
+    width={1920} height={1080} {...composition} />);
+  expect(seek(500) === exported(500)).toBe(true);
+  act(() => { vi.advanceTimersByTime(700); });
+  expect(container.querySelector('[data-part=studio-frame]')!.outerHTML === exported(500)).toBe(true);
+  expect(seek(3000) === exported((frameCount(3000) - 1) * 1000 / FPS)).toBe(true);
+  expect(seek(500) === exported(500)).toBe(true);
 });

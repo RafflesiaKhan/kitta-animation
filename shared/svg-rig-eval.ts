@@ -1,4 +1,4 @@
-import type { FrameState } from './types';
+import { isStride, type FrameState } from './types';
 import type { RigClip, RigKey, RigPart, RigPose, RigProportions, RigShape, RigTransform, SvgRigAction, SvgRigCharacter, SvgRigExpression, SvgRigGesture, SvgRigPack, SvgRigView } from './svg-rig';
 import { SVG_RIG_ACTIONS, SVG_RIG_GESTURES } from './svg-rig';
 
@@ -80,9 +80,14 @@ function clipProgress(c: RigClip, progress: number, durationMs?: number): number
 const ARM = /^(arm|forearm|hand)-/;
 const clampScale = (v: number | undefined) => Math.min(1.25, Math.max(0.8, v ?? 1));
 
+export function viewForFrame(pack: SvgRigPack, character: Pick<SvgRigCharacter, 'view'>, frame: FrameState): SvgRigView {
+  if (frame.facing && isStride(frame.body?.action)) return pack.views[`profile-${frame.facing}`] ?? pack.views.front;
+  return pack.views[character.view ?? 'front'] ?? pack.views.front;
+}
+
 /** Every part placed for this frame, in draw order. */
 export function poseRig(pack: SvgRigPack, character: Pick<SvgRigCharacter, 'view' | 'proportions'>, frame: FrameState, intensity = 1): PlacedPart[] {
-  const view = pack.views[character.view ?? 'front'] ?? pack.views.front;
+  const view = viewForFrame(pack, character, frame);
   const pose = performancePose(pack, view, frame, intensity);
   return placeParts(view, pose, character.proportions);
 }
@@ -107,7 +112,11 @@ export function performancePose(pack: SvgRigPack, view: SvgRigView, frame: Frame
   const motion = rigMotionFor(frame.gesture);
   const time = frame.timeMs ?? 0;
   const action = motion.action ? pack.actions[motion.action] : undefined;
-  if (action) add(sampleClip(action, clipProgress(action, frame.gestureProgress, frame.gestureDurationMs)));
+  if (frame.body) {
+    const { action: name, progress, durationMs } = frame.body;
+    const clip = pack.actions[name];
+    add(sampleClip(clip, clipProgress(clip, progress, durationMs)));
+  } else if (action) add(sampleClip(action, clipProgress(action, frame.gestureProgress, frame.gestureDurationMs)));
   else add(sampleClip(pack.actions.idle, (time % pack.actions.idle.durationMs) / pack.actions.idle.durationMs));
   // expression: the change animates from the previous face
   const face: RigPose = {};
@@ -118,7 +127,20 @@ export function performancePose(pack: SvgRigPack, view: SvgRigView, frame: Frame
   add(face);
   if (frame.blink) add(view.blink);
   const gesture = motion.gesture ? pack.gestures[motion.gesture] : undefined;
-  if (gesture) add(sampleClip(gesture, clipProgress(gesture, frame.gestureProgress, frame.gestureDurationMs)), true);
+  const overlay = gesture ?? (frame.body ? action : undefined);
+  if (overlay) {
+    const channels = sampleClip(overlay, clipProgress(overlay, frame.gestureProgress, frame.gestureDurationMs));
+    // Legacy gestures such as celebrate include a hop. During a body action the hips and legs keep their own clip.
+    if (frame.body) for (const id of Object.keys(channels)) {
+      if (id === 'body' || /^(leg|shin|foot)-/.test(id)) delete channels[id];
+    }
+    add(channels, true);
+  }
+  const talk = frame.talk ?? 0;
+  if (frame.stageX !== undefined && frame.gesture === 'none' && talk > 0) {
+    const angle = 8 * Math.min(1, talk) * Math.max(0, Math.min(1, frame.beat ?? 0));
+    add({ 'forearm-left': { rotate: -angle }, 'forearm-right': { rotate: angle } });
+  }
   // speech owns the mouth's aperture while talking; silent, the expression's mouth shows
   if (view.mouthPart && ids.has(view.mouthPart)) {
     const speaking = frame.mouth !== 'X';

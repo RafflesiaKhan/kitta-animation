@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { createElement } from 'react';
 import { Resvg } from '@resvg/resvg-js';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { StudioFrame } from '../shared/StudioFrame';
+import { StudioFrame, studioDimensions } from '../shared/StudioFrame';
 import { CharacterView } from '../shared/character/CharacterView';
 import { SceneView } from '../shared/SceneView';
 import { STAGE_W, STAGE_H, cameraAt, type Scene } from '../shared/scene';
@@ -92,13 +92,14 @@ async function encodeFrames(
 }
 
 export async function renderVideo({ character, images = {}, timeline, audioPath, format, composition = { background: { kind: 'transparent' }, placement: { x: .5, bottom: 0, scale: 1, flip: false } }, background, outPath, onProgress }: RenderOptions): Promise<void> {
-  const size: [number, number] = format.aspect === '16:9' ? [1920, 1080] : format.aspect === '9:16' ? [1080, 1920] : [1080, 1080];
-  const frameAtI = (i: number) => frameAt(timeline, (i * 1000) / FPS);
+  const size = studioDimensions(format.aspect);
+  const source = (ms: number) => frameAt(timeline, ms, 0, composition.placement.x);
+  const frameAtI = (i: number) => source((i * 1000) / FPS);
   // A vector character is drawn by a stateful stage (springs), stepped once per frame in order; no frame can be skipped.
   const stage = isVector(character) ? await openStage(character.id) : undefined;
   const picture = (i: number) => {
     if (!stage) return undefined;
-    stage.draw((ms) => frameAt(timeline, ms), (i * 1000) / FPS);
+    stage.draw(source, (i * 1000) / FPS);
     return stageDataUri(stage);
   };
   return encodeFrames(size, format, audioPath, outPath, frameCount(timeline.durationMs),
@@ -126,13 +127,13 @@ export async function renderScene({ scene, images = {}, audioPath, outPath, onPr
     for (const a of scene.actors) {
       const stage = stages[a.id];
       if (!stage) continue;
-      stage.draw((clock) => frameAt(a.timeline, clock - a.idleOffsetMs, a.idleOffsetMs), msAt(i) + a.idleOffsetMs);
+      stage.draw((clock) => frameAt(a.timeline, clock - a.idleOffsetMs, a.idleOffsetMs, a.x), msAt(i) + a.idleOffsetMs);
       out[a.id] = stageDataUri(stage);
     }
     return out;
   };
   return encodeFrames([STAGE_W, STAGE_H], { aspect: '16:9', transparent: false }, audioPath, outPath, frameCount(scene.durationMs),
-    (i) => (vector ? String(i) : JSON.stringify([scene.actors.map((a) => frameAt(a.timeline, msAt(i), a.idleOffsetMs)), cameraAt(scene, msAt(i))])),
+    (i) => (vector ? String(i) : JSON.stringify([scene.actors.map((a) => frameAt(a.timeline, msAt(i), a.idleOffsetMs, a.x)), cameraAt(scene, msAt(i))])),
     (i) => renderToStaticMarkup(createElement(SceneView, { scene, ms: msAt(i), resolve: (id: string, file: string) => images[id]?.[file] ?? '', vectorPictures: vector ? pictures(i) : undefined })),
     onProgress);
 }

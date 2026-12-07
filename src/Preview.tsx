@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type PointerEvent, type RefObject } from 'react';
 import { isArt, isSvgRig, isVector } from '../shared/types';
 import type { AnyCharacter, FrameState, StudioComposition, Timeline } from '../shared/types';
-import { StudioFrame } from '../shared/StudioFrame';
-import { frameAt } from '../shared/timeline';
+import { StudioFrame, studioDimensions } from '../shared/StudioFrame';
+import { FPS, frameAt, frameCount } from '../shared/timeline';
 import type { FrameSource } from '../shared/vector-avator/stage';
 
 const IDLE: Timeline = { durationMs: 0, cues: [], lines: [] };
@@ -42,25 +42,35 @@ export function Preview({ character, timeline, audioUrl, status, audioRef: share
 
   useEffect(() => {
     let raf = 0;
+    const startX = composition.placement.x;
+    const directed = timeline?.marks?.body !== undefined;
+    const source = (ms: number) => frameAt(timeline ?? IDLE, ms, 0, startX);
     const tick = () => {
       const audio = audioRef.current;
-      const idle = frameAt(IDLE, performance.now());
-      if (!timeline || !audio) {
-        setFrame(idle);
+      if (directed && timeline) {
+        const playhead = (audio?.currentTime ?? 0) * 1000;
+        // The end boundary is outside the encoded video. Hold its final visible pose after playback.
+        const ms = playhead >= timeline.durationMs || audio?.ended
+          ? Math.max(0, frameCount(timeline.durationMs) - 1) * 1000 / FPS : playhead;
+        setFrame(source(ms));
+        if (isVector(character)) setClock({ ms, source });
+      } else if (!timeline || !audio) {
+        setFrame(frameAt(IDLE, performance.now()));
         if (isVector(character)) setClock({ ms: performance.now(), source: (ms) => frameAt(IDLE, ms) });
       } else {
         const ms = audio.currentTime * 1000;
-        const f = frameAt(timeline, ms);
+        const f = source(ms);
+        const idle = frameAt(IDLE, performance.now());
         // While playing everything follows the audio (matches export); when paused keep blinking/breathing on the wall clock.
         const idling = audio.paused || audio.ended;
         setFrame(idling ? { ...f, blink: idle.blink, bob: idle.bob } : f);
-        if (isVector(character)) setClock(idling ? { ms: performance.now(), source: (t) => ({ ...f, blink: frameAt(IDLE, t).blink, bob: frameAt(IDLE, t).bob }) } : { ms, source: (t) => frameAt(timeline, t) });
+        if (isVector(character)) setClock(idling ? { ms: performance.now(), source: (t) => ({ ...f, blink: frameAt(IDLE, t).blink, bob: frameAt(IDLE, t).bob }) } : { ms, source });
       }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [timeline, character]);
+  }, [timeline, character, composition.placement.x, audioRef]);
 
   // Warm the browser cache with every pose of an AI character, so the first blink or gesture doesn't flash empty.
   useEffect(() => {
@@ -68,11 +78,13 @@ export function Preview({ character, timeline, audioUrl, status, audioRef: share
     for (const im of Object.values(character.images)) if (im) new Image().src = `/api/characters/${character.id}/${im.file}`;
   }, [character]);
 
+  const [width, height] = timeline?.marks?.body !== undefined ? studioDimensions(aspect)
+    : aspect === '16:9' ? [16, 9] : aspect === '9:16' ? [9, 16] : [1, 1];
   return (
     <div className="preview">
       <div className="preview-head"><span>Preview</span>{timeline && <span className="ready">Lip sync ready</span>}</div>
       <div ref={stageRef} className={`stage${aspect === '9:16' ? ' portrait' : ''}${aspect === 'circle' ? ' circle' : ''}`} style={{ aspectRatio: aspect === '16:9' ? '16 / 9' : aspect === '9:16' ? '9 / 16' : '1 / 1' }} data-testid="stage" data-starter={isArt(character) ? `art:${character.id}` : isVector(character) ? `vector:${character.id}` : isSvgRig(character) ? `svg-rig:${character.id}` : character.starter} onPointerDown={(e: PointerEvent<HTMLDivElement>) => { const r = e.currentTarget.getBoundingClientRect(); dragging.current = { x: (e.clientX - r.left) / r.width - composition.placement.x, bottom: (r.bottom - e.clientY) / r.height - composition.placement.bottom }; place(e.nativeEvent); }}>
-        <StudioFrame character={character} frame={frame} width={aspect === '16:9' ? 16 : aspect === '9:16' ? 9 : 1} height={aspect === '16:9' ? 9 : aspect === '9:16' ? 16 : 1} placement={composition.placement} background={composition.background} shape={aspect === 'circle' ? 'circle' : 'rect'}
+        <StudioFrame character={character} frame={frame} width={width} height={height} placement={composition.placement} background={composition.background} shape={aspect === 'circle' ? 'circle' : 'rect'}
           picture={composition.background.kind === 'picture' ? `/api/backgrounds/${composition.background.id}` : undefined} clockMs={clock.ms} frameSource={clock.source} />
         {status && <div className="status">{status}</div>}
       </div>

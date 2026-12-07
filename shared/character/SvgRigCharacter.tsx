@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { FrameState } from '../types';
 import type { RigShape, SvgRigCharacter, SvgRigPack } from '../svg-rig';
-import { poseRig, rigViewBox } from '../svg-rig-eval';
+import { poseRig, rigViewBox, viewForFrame } from '../svg-rig-eval';
 
 // A reference-made SVG character (shared/svg-rig.ts): its parts are drawn as plain SVG from the evaluated pose, so the
 // export rasterises the vectors at the final size (no low-resolution intermediate picture).
@@ -46,7 +46,7 @@ const fmt = (n: number) => Number(n.toFixed(3));
 /** Draws the character for one frame; a character carrying its `pack` (server, tests, sheets) draws without fetching. */
 export function SvgRigCharacterView({ character, frame, width = 1000, height = 1000 }: SvgRigCharacterProps) {
   const pack = usePack(character);
-  const view = pack && (pack.views[character.view ?? 'front'] ?? pack.views.front);
+  const view = pack && viewForFrame(pack, character, frame);
   const box = view ? rigViewBox(view, character.framing) : [0, 0, 1000, 1000];
   return (
     <svg xmlns="http://www.w3.org/2000/svg" viewBox={box.map(fmt).join(' ')} width={width} height={height} data-character="svg-rig">

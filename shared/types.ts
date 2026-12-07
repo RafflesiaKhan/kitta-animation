@@ -39,6 +39,10 @@ export interface FrameState {
   fromExpression?: AnyExpression; blend?: number; glance?: number;
   nod?: number; tilt?: number; sway?: number; browLift?: number; beat?: number; talk?: number;
 }
+/** Locomotion clips have a stride; seated and standing transitions use the selected view. */
+export function isStride(action?: SvgRigAction) {
+  return action === 'walk' || action === 'run' || action === 'tiptoe';
+}
 export type StarterId = 'kit' | 'milo' | 'pip' | 'kai' | 'ira' | 'rohan' | 'baba' | 'mochi';
 export const BODY_STYLES = ['classic', 'compact', 'broad', 'slender'] as const;
 export type BodyStyle = typeof BODY_STYLES[number];

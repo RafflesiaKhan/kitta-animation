@@ -17,13 +17,15 @@ export function SceneView({ scene, ms, width = STAGE_W, height = STAGE_H, resolv
         <image data-part="set" href={scene.background} width={STAGE_W} height={STAGE_H} />
         {scene.actors.map((a) => {
           const box = Math.round(STAGE_H * 0.8 * a.scale);
-          const place = `translate(${a.x * STAGE_W - box / 2} ${(a.groundY ?? 1) * STAGE_H - (a.anchorY ?? 1) * box})${a.flip ? ` translate(${box} 0) scale(-1 1)` : ''}`;
+          const source = (ms: number) => frameAt(a.timeline, ms, a.idleOffsetMs, a.x);
+          const frame = source(ms);
+          const place = `translate(${(frame.stageX ?? a.x) * STAGE_W - box / 2} ${(a.groundY ?? 1) * STAGE_H - (a.anchorY ?? 1) * box})${a.flip ? ` translate(${box} 0) scale(-1 1)` : ''}`;
           const c = a.character;
           const pick = resolve && isArt(c) ? (file: string) => resolve(c.id, file) : undefined;
           return (
             <g key={a.id} data-actor={a.id} transform={place}>
-              <CharacterView config={a.character} frame={frameAt(a.timeline, ms, a.idleOffsetMs)} width={box} height={box} resolve={pick}
-                clockMs={ms + a.idleOffsetMs} frameSource={(clock) => frameAt(a.timeline, clock - a.idleOffsetMs, a.idleOffsetMs)} picture={vectorPictures?.[a.id]} />
+              <CharacterView config={a.character} frame={frame} flipped={a.flip} width={box} height={box} resolve={pick}
+                clockMs={ms + a.idleOffsetMs} frameSource={(clock) => source(clock - a.idleOffsetMs)} picture={vectorPictures?.[a.id]} />
             </g>
           );
         })}
