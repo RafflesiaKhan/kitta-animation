@@ -3,7 +3,7 @@ import * as gemini from './gemini';
 import * as openai from './openai';
 import { setting } from './settings';
 
-export type DirectedBy = 'gemini' | 'openai' | 'keywords';
+export type DirectedBy = 'exact' | 'gemini' | 'openai' | 'keywords';
 
 /**
  * Matches each distinct stage direction to what the character can do: Gemini when its key is set, then OpenAI (also

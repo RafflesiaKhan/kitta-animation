@@ -52,12 +52,13 @@ export async function withSpeechWav<T>(wavPath: string, fn: (path: string) => Pr
 }
 
 /**
- * Joins WAV clips with silence between them (not after the last), saved like an upload.
+ * Joins WAV clips with silence between them. An optional minimum duration adds trailing silence after the speech.
  * spans[i] is where clip i sits in the joined audio.
  */
 export async function concatWithGaps(
   wavs: Buffer[],
   gapMs = 250,
+  minimumDuration?: (spans: { startMs: number; endMs: number }[]) => number,
 ): Promise<{ path: string; durationMs: number; spans: { startMs: number; endMs: number }[] }> {
   const dir = await mkdtemp(join(tmpdir(), 'kitta-concat-'));
   const clips: { path: string; durationMs: number }[] = [];
@@ -86,7 +87,9 @@ export async function concatWithGaps(
       if (i > 0) { parts.push(`anullsrc=r=44100:cl=mono,atrim=duration=${gapMs / 1000}[g${i}]`); labels.push(`[g${i}]`); }
       labels.push(`[${i}:a]`);
     });
-    parts.push(`${labels.join('')}concat=n=${labels.length}:v=0:a=1[out]`);
+    const minimumMs = minimumDuration?.(spans) ?? 0;
+    const pad = minimumMs > 0 ? `,apad=whole_dur=${minimumMs / 1000}` : '';
+    parts.push(`${labels.join('')}concat=n=${labels.length}:v=0:a=1${pad}[out]`);
     const joined = join(dir, 'joined.wav');
     args.push('-filter_complex', parts.join(';'), '-map', '[out]', '-ac', '1', '-ar', '44100', '-c:a', 'pcm_s16le', joined);
     try {

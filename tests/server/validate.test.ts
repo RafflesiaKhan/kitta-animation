@@ -18,7 +18,7 @@ describe('validateExport marks', () => {
     expect(validateExport({ character, format, timeline: { durationMs: 1000, cues: [], lines: [] } })).not.toBeNull();
   });
   it.each([
-    ['unknown expression', { ...marks, expressions: [{ startMs: 0, expression: 'smug' }] }],
+    ['unknown expression', { ...marks, expressions: [{ startMs: 0, expression: 'not-a-face' }] }],
     ['first expression not at 0', { ...marks, expressions: [{ startMs: 100, expression: 'happy' }] }],
     ['unsorted expressions', { ...marks, expressions: [{ startMs: 0, expression: 'happy' }, { startMs: 500, expression: 'sad' }, { startMs: 400, expression: 'sad' }] }],
     ['gesture none', { ...marks, actions: [{ startMs: 0, endMs: 500, gesture: 'none' }] }],

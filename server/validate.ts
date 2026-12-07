@@ -1,5 +1,6 @@
 import { rigOptions, type SvgRigCharacter } from '../shared/svg-rig';
-import { EXPRESSIONS } from '../shared/types';
+import { ALL_EXPRESSIONS, ALL_GESTURES, BODY_STATES } from '../shared/catalog';
+import { EXPRESSIONS, SIT_TRANSITION_MS } from '../shared/types';
 import { DEFAULT_COMPOSITION, type AnyCharacter, type ArtCharacter, type ExportFormat, type ScriptLineInput, type StudioComposition, type Timeline, type VectorCharacter } from '../shared/types';
 import { LANGUAGES, PITCH_RANGE, SPEAKERS, SPEED_RANGE } from '../shared/voices';
 import { MAX_AUDIO_MS } from './audio';
@@ -18,12 +19,24 @@ function validMarks(marks: unknown, durationMs: number): boolean {
   const ex = marks.expressions as Record<string, unknown>[];
   const ac = marks.actions as Record<string, unknown>[];
   // An expression may end (then the one before it shows again), after its start and no later than the next one.
-  const exOk = ex.length > 0 && ex[0]?.startMs === 0 && ex.every((e, i) => isObj(e) && num(e.startMs) && EXPRESSIONS.includes(e.expression as never) &&
+  const exOk = ex.length > 0 && ex[0]?.startMs === 0 && ex.every((e, i) => isObj(e) && num(e.startMs) && ALL_EXPRESSIONS.includes(e.expression as never) &&
     (i === 0 || ((ex[i - 1].endMs as number | undefined) ?? (ex[i - 1].startMs as number)) <= e.startMs && (ex[i - 1].startMs as number) < e.startMs) &&
     (e.endMs === undefined || (i > 0 && num(e.endMs) && e.endMs > e.startMs && e.endMs <= durationMs)));
-  const acOk = ac.every((a, i) => isObj(a) && num(a.startMs) && num(a.endMs) && a.gesture !== 'none' && !!actionFor(String(a.gesture)) &&
+  const acOk = ac.every((a, i) => isObj(a) && num(a.startMs) && num(a.endMs) && typeof a.gesture === 'string' && a.gesture !== 'none' &&
+    (ALL_GESTURES.includes(a.gesture) || !!actionFor(a.gesture)) && (a.exact === undefined || a.exact === true) &&
     a.startMs >= (i === 0 ? 0 : (ac[i - 1].endMs as number)) && a.endMs > a.startMs && a.endMs <= durationMs);
-  return exOk && acOk;
+  if (!exOk || !acOk) return false;
+  const body = marks.body;
+  if (body === undefined) return true;
+  return Array.isArray(body) && body.every((m, i) => {
+    if (!isObj(m) || !BODY_STATES.includes(m.state as never) || !num(m.startMs) || !num(m.endMs) ||
+      m.startMs < (i ? body[i - 1].endMs : 0) || m.endMs <= m.startMs || m.endMs > durationMs ||
+      !num(m.fromX) || m.fromX < 0 || m.fromX > 1 || !num(m.toX) || m.toX < 0 || m.toX > 1) return false;
+    if (m.state !== 'sit') return m.standStartMs === undefined && (m.by === undefined || m.by === -0.3 || m.by === 0.3);
+    return m.fromX === m.toX && m.by === undefined && (m.standStartMs === undefined ||
+      (num(m.standStartMs) && m.standStartMs >= m.startMs && m.standStartMs < m.endMs &&
+        m.endMs === durationMs && m.endMs - m.standStartMs <= SIT_TRANSITION_MS));
+  });
 }
 
 /** Returns the typed export request, or null when the body is malformed. */

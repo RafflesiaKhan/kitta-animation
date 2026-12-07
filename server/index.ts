@@ -10,9 +10,10 @@ import { autoTag, transcribe, GeminiError } from './gemini';
 import { OpenAIError, voiceStudioInfo, voiceStudioTranscribe, voiceStudioUrl } from './openai';
 import { isTransient, parseSegments, plainText, speakLine, ttsProviders } from './speech';
 import { ElevenLabsError, listElevenVoices } from './elevenlabs';
-import { directAll } from './director';
+import { directAll, type DirectedBy } from './director';
 import { canLaunchVoiceStudio, ensureVoiceStudio } from './launch';
-import { marksFromDirections, prepareLine } from '../shared/direction';
+import { exactOf, marksFromDirections, prepareLine, tagWarnings, type Placed } from '../shared/direction';
+import { FPS } from '../shared/timeline';
 import { resetUsage, usageHistory, usageReport } from './usage';
 import { TTS_PROVIDERS, TTS_PROVIDER_NAMES, type TtsProvider } from '../shared/voices';
 import { imageProviders } from './images';
@@ -35,6 +36,16 @@ import { setting } from './settings';
 import { clearSession, createAdminPasswordIfAbsent, createSession, hasAdminPassword, initializeAdminResetState, readSession, requireAdmin, requireSameOrigin, setSessionCookie, verifyWithDelay } from './auth';
 import { publicSettings, setSettings, SettingsFileError } from './settings';
 import { BACKGROUNDS_DIR, BackgroundError, deleteBackground, listBackgrounds, readBackground, saveBackground, validBackgroundName, MAX_BACKGROUND_BYTES } from './backgrounds';
+
+/** The final stand can finish after the speech. Measure its release using the same body scheduler as export. */
+function finalStandDuration(spans: { startMs: number; endMs: number }[], tags: Placed[][]): number {
+  const commands = spans.map((span, i) => ({ ...span, tags: tags[i] }));
+  // Let both transitions finish, even if a sit-down just began. Only body timing is needed here.
+  const finalBody = marksFromDirections(commands, new Map(), Infinity).body?.at(-1);
+  if (!finalBody || finalBody.state !== 'sit' || !Number.isFinite(finalBody.endMs)) return 0;
+  const standingTick = Math.ceil(finalBody.endMs * FPS / 1000);
+  return Math.floor(standingTick * 1000 / FPS) + 1;
+}
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const UPLOAD_DIR = join('data', 'uploads');
@@ -335,11 +346,13 @@ export function createApp(options: { backgroundsDir?: string } = {}) {
 
   app.post('/api/tts', async (req, res) => {
     const raw = req.body?.lines;
+    const { startX = 0.5 } = req.body ?? {};
+    if (typeof startX !== 'number' || !Number.isFinite(startX) || startX < 0 || startX > 1) return res.status(400).json({ error: 'Invalid request' });
     const choice = ttsChoice(req.body);
     if (!choice || !Array.isArray(raw) || raw.length < 1 || raw.length > 50 || !raw.every(validScriptLine)) return res.status(400).json({ error: 'Invalid request' });
     const { provider, engine } = choice;
     // Stage directions ([expression: …], [action: …]) come out of what is spoken; pause actions become real silence.
-    const prepared = (raw as ScriptLineInput[]).map((l) => prepareLine(l.text));
+    const prepared = (raw as ScriptLineInput[]).map((l, i) => prepareLine(l.text, i));
     const lines = (raw as ScriptLineInput[]).map((l, i) => ({ ...l, text: prepared[i].spoken }));
     const emptyAt = lines.findIndex((l) => !hasSpeech(l.text));
     if (emptyAt >= 0) return res.status(400).json({ error: `Line ${emptyAt + 1} is empty` });
@@ -347,16 +360,22 @@ export function createApp(options: { backgroundsDir?: string } = {}) {
       if (provider === 'voicestudio') await ensureVoiceStudio(); // opens the app if it's installed but not running
       const wavs: Buffer[] = [];
       for (const l of lines) wavs.push(await speakLine(provider, l, engine)); // sequential: kinder to free-tier limits
-      const { path, durationMs, spans } = await concatWithGaps(wavs);
+      const tags = prepared.map(p => p.tags);
+      const lastBody = tags.flat().flatMap(tag => tag.exact && 'body' in tag.exact ? [tag.exact.body] : []).at(-1);
+      const finalStand = lastBody?.state === 'stand';
+      const { path, durationMs, spans } = await concatWithGaps(wavs, undefined, finalStand ? spans => finalStandDuration(spans, tags) : undefined);
       const dialog = lines.map((l) => plainText(l.text)).join(' ');
       const cues = await runRhubarb(path, dialog || undefined);
       const out: Line[] = lines.map((l, i) => ({ text: l.text, expression: l.expression, gesture: l.gesture, ...spans[i] }));
       // A directed script animates itself: its directions, matched to what the character can do, become the marks.
-      const directions = prepared.flatMap((p) => p.tags);
-      if (!directions.length) return res.json({ audioId: basename(path, '.wav'), durationMs, lines: out, cues });
-      const { matches, by } = await directAll(directions);
-      const marks = marksFromDirections(spans.map((s, i) => ({ ...s, tags: prepared[i].tags })), matches, durationMs);
-      res.json({ audioId: basename(path, '.wav'), durationMs, lines: out, cues, marks, directedBy: by });
+      const warnings = tagWarnings(tags);
+      const result = { audioId: basename(path, '.wav'), durationMs, lines: out, cues, ...(warnings.length ? { warnings } : {}) };
+      const directions = tags.flat().filter(tag => !(tag.exact && 'unknown' in tag.exact));
+      if (!directions.length) return res.json(result);
+      const freeWording = directions.filter(tag => exactOf(tag) === null);
+      const { matches, by } = freeWording.length ? await directAll(freeWording) : { matches: new Map(), by: 'exact' satisfies DirectedBy };
+      const marks = marksFromDirections(spans.map((s, i) => ({ ...s, tags: tags[i] })), matches, durationMs, startX);
+      res.json({ ...result, marks, directedBy: by });
     } catch (e) {
       sendTtsError(res, e, provider);
     }
