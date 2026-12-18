@@ -4,6 +4,28 @@ import { Projects } from '../../src/Projects';
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
+it('directs a new episode, retimes a cue and preserves the script when saving fails', async () => {
+  const project = { id: 'p', name: 'Story', style: 'svg', assets: [{ id: 'a', name: 'Set', kind: 'svg' }],
+    characters: [{ id: 'c', name: 'Mina' }, { id: 'r', name: 'Rafi' }], episodes: [{ id: 'e', title: 'Lunch' }] };
+  const fetch = vi.fn().mockResolvedValueOnce({ ok: true, json: async () => [project] })
+    .mockResolvedValueOnce({ ok: true, json: async () => project })
+    .mockResolvedValueOnce({ ok: false, json: async () => ({ error: 'Could not save' }) });
+  vi.stubGlobal('fetch', fetch);
+  render(<Projects />);
+  fireEvent.click(await screen.findByRole('button', { name: /Story/ }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Episodes' }));
+  fireEvent.click(await screen.findByRole('button', { name: /Lunch.*Open episode/ }));
+  fireEvent.click(screen.getByText('Try example'));
+  fireEvent.click(screen.getByText('Adjust cue timing'));
+  fireEvent.change(screen.getByLabelText(/1 · Rafi · happy/), { target: { value: '75' } });
+  fireEvent.click(screen.getByText('Save & preview'));
+  await screen.findByText('Could not save');
+  const script = (screen.getByLabelText('Episode script') as HTMLTextAreaElement).value;
+  expect(script).toContain('[react: Rafi, happy @75%]');
+  expect(fetch.mock.calls[2][0]).toBe('/api/projects/p/episodes/e/performance');
+  expect(JSON.parse(fetch.mock.calls[2][1].body)).toMatchObject({ revision: null, input: { script, source: 'silent' } });
+});
+
 it('creates and reopens a project, imports media, and opens its saved episode', async () => {
   const asset = { id: 'image', kind: 'image', name: 'frame.png', mime: 'image/png' };
   const projectScene = { id: 'scene' };

@@ -7,6 +7,24 @@ Local app that makes lip-synced cartoon character videos: pick or create a chara
 *A vector character (made with **Create vector character**) speaking and gesturing. Click for the video. The [first version's demo](/demo.mov) shows the starter characters.*
 
 
+## Direct a conversation
+
+Open **Projects → Characters** to save the cast and their voices. In **Assets**, import a background and optionally a dialogue recording. Create a new episode under **Episodes**. Existing single-character scenes keep their original editor.
+
+Choose the actors and set. Type or import a UTF-8 text file with one speech per line. Use the script toolbar to insert directions at the cursor. For example, with Mina and Rafi in the cast, try
+
+```text
+[Mina] [ac: wave] Rafi, did you [react: Rafi, thinking] try the mango?
+[Rafi] [camera: Rafi] Oh my God, this is [ex: happy] [ac: celebrate] very good!
+[Mina] [camera: wide] So that is where [react: Rafi, worried @55%] the last one went.
+[Narrator] And the mystery was solved.
+```
+
+- **Silent rehearsal** estimates line lengths without generating speech. **Project recording** uses one audio track. Add a start in seconds such as `[Rafi] [at: 2.505] Hello!` for precise speaker changes. Unmarked boundaries use text length. Only the active actor lip-syncs. Narration leaves the cast silent.
+- **Cast voices** sends the spoken lines to the characters’ configured providers and may incur costs. Visual edits can reuse the previous generated dialogue. A change to spoken text or voice settings regenerates the dialogue.
+- Directions follow relative text position, not measured word times. **Adjust cue timing** overrides a cue with a percentage of the line. **Auto** restores its text position. Place tags before the words they direct. Use `[ac: walk right]` for movement. Available poses depend on the character.
+- Save to see the scene, click a line to jump to it, then **Render scene → Download MP4**. Each episode currently supports one set, up to 12 actors, 50 spoken lines and three minutes.
+
 ## Setup
 
 ```

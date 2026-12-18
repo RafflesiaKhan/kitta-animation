@@ -2,6 +2,7 @@ import type { SavedActor, SavedScene, Scene } from './scene';
 import type { Expression, Gesture, MouthCue, Timeline } from './types';
 
 import type { TtsProvider } from './voices';
+import type { Performance } from './performance';
 
 export type ProjectStyle = 'svg' | 'ai';
 
@@ -11,7 +12,7 @@ export interface MediaAsset {
   kind: 'image' | 'svg' | 'audio';
   mime: string;
   location: string;
-  provenance: 'imported' | 'first-scene';
+  provenance: 'imported' | 'first-scene' | 'performance';
 }
 
 export interface CharacterAsset {
@@ -25,6 +26,7 @@ export interface CharacterAsset {
 export type ProjectAsset = MediaAsset | CharacterAsset;
 
 export interface ProjectScene extends Omit<SavedScene, 'audioId' | 'background' | 'actors'> {
+  performance?: Performance;
   id: string;
   audioAssetId: string;
   backgroundAssetId: string;

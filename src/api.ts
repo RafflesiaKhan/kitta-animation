@@ -1,5 +1,6 @@
 import type { Episode, EpisodeSceneInput, Project, ProjectCharacterInput, ProjectScene, ProjectScenePreview, ProjectStyle } from '../shared/projects';
 import type { TtsProvider, VoiceStudioInfo } from '../shared/voices';
+import type { PerformanceInput } from '../shared/performance';
 import type { UsageReport } from '../shared/usage';
 import type { VectorJob } from '../shared/vector-job';
 import type { RigJob, RigModel, RigProvider } from '../shared/svg-rig-job';
@@ -270,6 +271,9 @@ export const getEpisodeScene = (projectId: string, id: string) => getJson<Projec
 
 export const saveProjectCharacter = (id: string, character: ProjectCharacterInput, characterId?: string) =>
   post<Project>(projectUrl(id) + '/characters' + (characterId ? '/' + characterId : ''), { ...projectJson(character), method: characterId ? 'PATCH' : 'POST' });
+export const savePerformance = (projectId: string, id: string, input: PerformanceInput, revision: string | null) =>
+  post<Project>(episodeUrl(projectId, id) + '/performance', { ...projectJson({ input, revision }), method: 'PUT' });
+
 export const saveEpisodeScene = (projectId: string, episodeId: string, input: EpisodeSceneInput) =>
   post<Episode>(episodeUrl(projectId, episodeId) + '/scene', { ...projectJson(input), method: 'PUT' });
 

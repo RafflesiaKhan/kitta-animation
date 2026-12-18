@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { parsePerformance, type Performance } from '../shared/performance';
+import { encodedFrameMs, FPS } from '../shared/timeline';
 import { cameraAt, type Scene } from '../shared/scene';
 import { SceneView } from '../shared/SceneView';
 import { getScene } from './api';
@@ -18,28 +20,69 @@ export function ScenePreview({ name }: { name: string }) {
   return <ScenePlayer scene={scene} audioUrl={'/api/audio/' + scene.audioId} />;
 }
 
-export function ScenePlayer({ scene, audioUrl }: { scene: Scene; audioUrl: string | null }) {
+export function ScenePlayer({ scene, audioUrl, performance: script }: {
+  scene: Scene; audioUrl: string | null; performance?: Performance;
+}) {
   const audioRef = useRef<HTMLAudioElement>(null);
   const [ms, setMs] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const lines = useMemo(() => script ? parsePerformance(script.script, script.cast) : [], [script]);
+  const frame = script ? encodedFrameMs(ms, scene.durationMs) : ms;
+  const active = script?.spans.findIndex(s => s.startMs <= frame && s.endMs > frame) ?? -1;
+  const name = (id: string | null) => script?.cast.find(c => c.id === id)?.name ?? 'Narrator';
+  function seek(time: number) {
+    if (audioRef.current) audioRef.current.currentTime = time / 1000;
+    setMs(time);
+  }
+  function seekLine(startMs: number) {
+    // Audio clocks may truncate a fractional frame boundary back into the preceding shot.
+    const firstFrame = Math.ceil(startMs * FPS / 1000);
+    seek(Math.ceil(firstFrame * 1000 / FPS) + 1);
+  }
   useEffect(() => {
-    if (!audioUrl) return;
+    if (!playing && !audioUrl) return;
     let raf = 0;
-    const tick = () => {
-      setMs((audioRef.current?.currentTime ?? 0) * 1000);
+    let last = window.performance.now();
+    const tick = (now: number) => {
+      const delta = Math.max(0, now - last);
+      last = now;
+      if (audioRef.current) setMs(audioRef.current.currentTime * 1000);
+      else setMs(time => Math.min(scene.durationMs - 1, time + delta));
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [scene, audioUrl]);
+  }, [scene, playing, audioUrl]);
+  useEffect(() => {
+    if (!audioUrl && ms >= scene.durationMs - 1) setPlaying(false);
+  }, [ms, audioUrl, scene.durationMs]);
 
   return (
     <div className="preview">
-      <div className="preview-head"><span>{scene.title}</span><span className="ready">{cameraAt(scene, ms).name}</span></div>
+      <div className="preview-head"><span>{scene.title}</span><span className="ready">{cameraAt(scene, frame).name}</span></div>
       <SceneView scene={scene} ms={ms} width={960} height={540} />
-      {audioUrl ? <audio ref={audioRef} src={audioUrl} controls /> : <label className="scene-scrub">
+      {audioUrl ? <audio ref={audioRef} src={audioUrl} controls onPlay={() => setPlaying(true)}
+        onPause={e => { setPlaying(false); setMs(e.currentTarget.currentTime * 1000); }}
+        onSeeked={e => setMs(e.currentTarget.currentTime * 1000)} /> : <>
+        {script && <button className="pill" onClick={() => {
+          if (ms >= scene.durationMs - 1) setMs(0);
+          setPlaying(!playing);
+        }}>{playing ? 'Pause' : 'Play rehearsal'}</button>}
+        <label className="scene-scrub">
         Scene time <input type="range" min={0} max={scene.durationMs - 1} value={ms}
-          onChange={event => setMs(Number(event.target.value))} />
-      </label>}
+          onChange={event => seek(Number(event.target.value))} />
+      </label></>}
+      {script && <>
+        <div className="perf-track" aria-label="Dialogue timeline">
+          {script.spans.map(({ startMs, endMs }, i) => <button key={i} style={{ flexGrow: endMs - startMs }}
+            title={lines[i].text} aria-current={i === active} onClick={() => seekLine(startMs)}>
+            <span>{(startMs / 1000).toFixed(3)}s</span>{name(lines[i].actor)}</button>)}
+        </div>
+        <div className="perf-caption">{active < 0 ? '· · ·' : <>
+          <strong>{name(lines[active].actor)}</strong> {lines[active].text}
+          <div>{lines[active].cues.map(c => name(c.target) + ' · ' + c.phrase + ' ' + Math.round(c.at * 100) + '%').join('  /  ')}</div>
+        </>}</div>
+      </>}
     </div>
   );
 }
