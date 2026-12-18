@@ -1,6 +1,6 @@
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ScenePreview } from '../../src/ScenePreview';
+import { ScenePlayer, ScenePreview } from '../../src/ScenePreview';
 import { STARTERS } from '../../shared/character/starters';
 import type { Scene, SceneActor } from '../../shared/scene';
 
@@ -47,6 +47,22 @@ it('shows the current shot name', async () => {
   container.querySelector('audio')!.currentTime = 0.7;
   act(() => { vi.advanceTimersByTime(50); });
   expect(screen.getByText('close-mina')).toBeTruthy();
+});
+
+it('lands inside the first visible frame of a speaker change even if the audio clock truncates the seek', () => {
+  const cast = ['mina', 'rafi'].map(id => ({ id, name: id, x: .5, scale: 1, groundY: 1, flip: false }));
+  const { container } = render(<ScenePlayer scene={scene} audioUrl="/sample.wav" performance={{
+    script: '[rafi] Hey!\n[mina] Hello!', cast, source: 'recording', backgroundAssetId: 'bg', narratorId: '',
+    recordingId: 'rec', followSpeaker: true, audioKey: '', warnings: [],
+    spans: [{ startMs: 0, endMs: 605 }, { startMs: 605, endMs: 1000 }],
+  }}/>);
+  const button = screen.getByRole('button', { name: /mina/i });
+  fireEvent.click(button);
+  const audio = container.querySelector('audio')!;
+  audio.currentTime = Math.floor(audio.currentTime * 1000) / 1000;
+  act(() => { vi.advanceTimersByTime(50); });
+  expect(button.getAttribute('aria-current')).toBe('true');
+  expect(audio.currentTime).toBeLessThan(.666);
 });
 
 it('shows the error when the scene is missing', async () => {
