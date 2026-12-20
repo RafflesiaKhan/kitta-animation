@@ -159,7 +159,7 @@ export function PerformanceEditor({ project, saved, preview, busy, onDirty, onSa
         : 'Estimated pacing with silent mouths. Add audio for lip sync.'}</small>
       {!!problem && !!script && <p role="alert" className="error">{problem}</p>}
       <div className="perf-row">
-        <button className="btn" disabled={!!problem || !dirty} onClick={() => onSave(draft)}>{source === 'voices' ? 'Generate voices & save' : 'Save & preview'}</button>
+        <button className="btn" disabled={!!problem} onClick={() => onSave(draft)}>{source === 'voices' ? 'Generate voices & save' : 'Save & preview'}</button>
         {saved && dirty && <button className="pill" onClick={() => update(draftFor(project, saved))}>Discard edits</button>}
       </div>
     </fieldset>

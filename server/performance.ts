@@ -4,6 +4,8 @@ import { actorMarks, parsePerformance, performanceTracks, recordingSpans, Script
   type PerformanceInput, type Span } from '../shared/performance';
 import type { Episode, MediaAsset, Project, ProjectScene } from '../shared/projects';
 import { canDraw, legacyExpression, legacyGesture } from '../shared/catalog';
+import { SIT_TRANSITION_MS } from '../shared/types';
+import { TRANSITION_MS } from '../shared/timeline';
 import { concatWithGaps, normalizeAudio, MAX_AUDIO_MS, AudioError } from './audio';
 import { ensureVoiceStudio } from './launch';
 import { runRhubarb } from './rhubarb';
@@ -64,16 +66,30 @@ export async function buildPerformance(input: PerformanceInput, project: Project
   if (source === 'voices' && lines.some(l => !l.actor) && !draft.narratorId) throw new ScriptError('Choose a voice for [Narrator].');
   const speech = source === 'voices' ? lines.map(l => ({ text: l.text, voice: character(l.actor ?? draft.narratorId).voice })) : [];
   const audioKey = createHash('sha256').update(JSON.stringify([source, recordingId, speech])).digest('hex');
-  const reuse = source === 'voices' && previous?.performance?.audioKey === audioKey && audioPath(previous.audioAssetId);
+  const usedIds = cast.map(c => c.id);
+  if (source === 'voices' && lines.some(l => !l.actor)) usedIds.push(draft.narratorId);
+  const retry = project.assets.find((a): a is MediaAsset => a.kind === 'audio' &&
+    a.retry?.episodeId === episode.id && a.retry.audioKey === audioKey && !!audioPath(a.id));
+  const saved = previous?.performance?.audioKey === audioKey && audioPath(previous.audioAssetId)
+    ? { id: previous.audioAssetId, spans: previous.performance.spans, durationMs: previous.durationMs }
+    : retry?.retry && { id: retry.id, ...retry.retry };
   let audioAssetId = recordingId;
   let media: { asset: MediaAsset; bytes: Buffer } | undefined;
   let scratch: string | undefined;
   let durationMs: number;
   let spans: Span[];
-  // A stand-up may finish after the final spoken word.
+  const trailing = lines.at(-1)!.cues.filter(c => c.at === 1);
+  // Measure unclipped marks. Leave a frame after movement and time to see the new face.
   const minimum = (timing: Span[]) => Math.max(0, ...cast.map(actor => {
-    const last = actorMarks(actor, lines, timing, Infinity).body?.at(-1);
-    return last?.state === 'sit' && Number.isFinite(last.endMs) ? last.endMs + 34 : 0;
+    const marks = actorMarks(actor, lines, timing, Infinity);
+    const last = marks.body?.at(-1);
+    const stand = last?.state === 'sit' && Number.isFinite(last.endMs) ? last.endMs + 34 : 0;
+    if (!trailing.some(c => c.target === actor.id)) return stand;
+    const end = timing.at(-1)!.endMs;
+    const movement = last && last.state !== 'sit' ? last.endMs : 0;
+    const sitting = last?.state === 'sit' ? last.startMs + SIT_TRANSITION_MS : 0;
+    const face = marks.expressions.at(-1)?.startMs === end ? end + TRANSITION_MS + 500 : 0;
+    return Math.max(stand, movement + 34, sitting + 34, face, marks.actions.at(-1)?.endMs ?? 0);
   }));
   try {
     let path: string | undefined;
@@ -95,13 +111,25 @@ export async function buildPerformance(input: PerformanceInput, project: Project
       durationMs = wav.durationMs;
       spans = recordingSpans(lines, durationMs);
       if (lines.slice(1).some(l => l.start === undefined)) warnings.add('Speaker boundaries are estimated. Add [at: seconds] to each line to correct them.');
-      if (minimum(spans) > durationMs) warnings.add('Leave time in the recording for the final stand-up.');
-    } else if (reuse && previous?.performance) {
-      path = reuse;
-      spans = previous.performance.spans;
-      durationMs = previous.durationMs;
-      audioAssetId = previous.audioAssetId;
+      for (const cue of trailing) warnings.add('“' + cue.phrase + '” starts at the end of the recording. Move it earlier to fit.');
+      if (!trailing.length && minimum(spans) > durationMs) warnings.add('Leave time in the recording for the final stand-up.');
+    } else if (saved) {
+      path = audioPath(saved.id)!;
+      spans = saved.spans;
+      durationMs = saved.durationMs;
+      audioAssetId = saved.id;
+      const required = minimum(spans);
+      if (required > durationMs) {
+        // The reused WAV is already joined. Preserve the individual spoken spans.
+        const padded = await concatWithGaps([await readFile(path)], 0, () => required);
+        path = scratch = padded.path;
+        durationMs = padded.durationMs;
+      }
     } else {
+      // Allow speech up to twice as fast as rehearsal before ruling it out.
+      const estimate = speech.reduce((ms, line) => ms + line.text.length * 75, 0);
+      if (estimate > MAX_AUDIO_MS * 2)
+        throw new ScriptError('Estimated dialogue exceeds three minutes even at twice rehearsal speed. Shorten the script.');
       const providers = ttsProviders();
       for (const { voice } of speech) {
         if (!providers.includes(voice.provider)) throw new ScriptError('Set up ' + voice.provider + ' in Settings or choose another voice for this cast.');
@@ -109,17 +137,20 @@ export async function buildPerformance(input: PerformanceInput, project: Project
       }
       if (speech.some(s => s.voice.provider === 'voicestudio') && !await ensureVoiceStudio())
         throw new ScriptError('VoiceStudio is offline. Start it and try again.');
-      const wavs: Buffer[] = [];
-      for (const { text, voice } of speech) {
-        const { provider, engine, ...options } = voice;
-        wavs.push(await speakLine(provider, { ...options, text, expression: 'neutral', gesture: 'none' }, engine || undefined));
+      async function* clips() {
+        for (const { text, voice } of speech) {
+          const { provider, engine, ...options } = voice;
+          yield speakLine(provider, { ...options, text, expression: 'neutral', gesture: 'none' }, engine || undefined);
+        }
       }
-      const wav = await concatWithGaps(wavs, 250, minimum);
+      const wav = await concatWithGaps(clips(), 250, minimum);
       path = scratch = wav.path;
       spans = wav.spans;
       durationMs = wav.durationMs;
+    }
+    if (source === 'voices' && scratch) {
       audioAssetId = randomUUID();
-      media = { bytes: await readFile(path), asset: { id: audioAssetId, kind: 'audio', name: episode.title + ' dialogue.wav',
+      media = { bytes: await readFile(scratch), asset: { id: audioAssetId, kind: 'audio', name: episode.title + ' dialogue.wav',
         mime: 'audio/wav', location: 'media/' + audioAssetId, provenance: 'performance' } };
     }
     const cues = path && lines.some(l => l.actor) ? await runRhubarb(path, lines.map(l => l.text).join(' ')) : [];
@@ -132,7 +163,7 @@ export async function buildPerformance(input: PerformanceInput, project: Project
         idleOffsetMs: i * 1379, timeline: { ...tracks[i], cues: tracks[i].cues.map(c => ({ ...c, id: randomUUID() })) },
       })),
     };
-    return { record, media };
+    return { record, media, usedIds };
   } catch (e) {
     if (e instanceof ScriptError) throw e;
     if (e instanceof AudioError) throw new ScriptError(e.code === 'too_long' ? 'Scene exceeds three minutes.' : 'Cannot decode audio.');

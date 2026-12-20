@@ -345,29 +345,35 @@ export function projectRoutes(root = resolve('data/projects'), {
     if (old && !('performance' in old && old.performance))
       return res.status(409).json({ error: 'Create a new episode to direct a script.' });
     if (building.has(episode.id) || req.body?.revision !== (old?.id ?? null))
-      return res.status(409).json({ error: 'Episode changed or busy. Reopen it before saving.' });
+      return res.status(409).json({ error: 'Episode changed or busy. Load the latest version before saving.' });
     const set = backgroundFor(project, req.body?.input?.backgroundAssetId);
     if (!set) throw new ScriptError('Choose an image or SVG from this project.');
     building.add(episode.id);
     try {
       await setImage(set);
-      const { record, media } = await buildPerformance(req.body.input, project, episode, id => {
+      const { record, media, usedIds } = await buildPerformance(req.body.input, project, episode, id => {
         const asset = project.assets.find(a => a.id === id);
         return asset?.kind === 'audio' ? assetPath(project, asset) : undefined;
       });
       const latest = read(project.id);
       const target = episodeFor(latest, episode.id);
-      if (!latest || !target || target.projectScene?.id !== old?.id ||
-          JSON.stringify(project.characters) !== JSON.stringify(latest.characters))
-        return res.status(409).json({ error: 'Episode or cast changed. Reopen the project.' });
+      if (!latest || !target) return res.status(404).json({ error: 'Episode not found.' });
+      const cast = (p: Project) => usedIds.map(id => p.characters?.find(c => c.id === id));
+      const conflict = target.projectScene?.id !== old?.id || JSON.stringify(cast(project)) !== JSON.stringify(cast(latest));
+      // Keep finished dialogue even on conflict. Never replace the newer scene on that path.
+      if (conflict && media) {
+        const { audioKey, spans } = record.performance!;
+        media.asset.retry = { episodeId: episode.id, audioKey, spans, durationMs: record.durationMs };
+      }
       const written = media && writeMedia(latest, media.asset, media.bytes);
       if (media) latest.assets.push(media.asset);
-      target.projectScene = record;
+      if (!conflict) target.projectScene = record;
       try { save(latest); }
       catch (error) {
         if (written) rmSync(written, { force: true });
         throw error;
       }
+      if (conflict) return res.status(409).json({ error: 'Episode or cast changed. Load the latest version before saving.' });
       res.json(latest);
     } finally { building.delete(episode.id); }
   });

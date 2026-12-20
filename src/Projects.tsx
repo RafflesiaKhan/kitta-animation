@@ -19,6 +19,8 @@ export function Projects() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [scriptDirty, setScriptDirty] = useState(false);
+  const [conflict, setConflict] = useState(false);
+  const [editorVersion, setEditorVersion] = useState(0);
 
   async function run<T>(action: () => Promise<T>): Promise<T | undefined> {
     setError('');
@@ -45,6 +47,21 @@ export function Projects() {
   function showCharacters() {
     setTab('Characters');
     if (project?.style === 'ai') void run(async () => setCharacters(await listProjectCharacters()));
+  }
+
+  async function openEpisode(projectId: string, episodeId: string, keepDraft = false) {
+    const latest = await getProject(projectId);
+    const current = latest.episodes.find(e => e.id === episodeId);
+    if (!current) throw new Error('Episode not found.');
+    const scene = current.projectScene;
+    if (keepDraft && scene && !('performance' in scene && scene.performance))
+      throw new Error('This episode now uses a different editor. Copy your script before leaving.');
+    setProject(latest);
+    setEpisode(current);
+    setConflict(false);
+    setVideo(undefined);
+    setPreview(undefined);
+    if (scene) setPreview(await getEpisodeScene(projectId, episodeId));
   }
 
   function submit(event: FormEvent<HTMLFormElement>, action: (data: FormData) => Promise<void>) {
@@ -88,12 +105,20 @@ export function Projects() {
       <main className="project-episode"><section className="panel" aria-busy={busy}>
         <h2>{episode.title}</h2>
         {error && <p className="error" role="alert">{error}</p>}
+        {conflict && <button className="pill" disabled={busy} onClick={() => void run(() =>
+          openEpisode(projectId, episodeId, true))}>Load latest and keep my draft</button>}
         {busy && <p role="status">Working…</p>}
-        {direct && <PerformanceEditor key={'script-' + (scene?.id ?? episodeId)} project={project} saved={savedScript}
+        {/* Reset the draft on successful save, but keep it mounted when loading a newer revision. */}
+        {direct && <PerformanceEditor key={'script-' + editorVersion} project={project} saved={savedScript}
           onDirty={setScriptDirty}
           preview={preview} busy={busy} video={video}
           onSave={input => void run(async () => {
-            const next = await savePerformance(projectId, episodeId, input, scene?.id ?? null);
+            const next = await savePerformance(projectId, episodeId, input, scene?.id ?? null).catch(error => {
+              if (error.status === 409) setConflict(true);
+              throw error;
+            });
+            setConflict(false);
+            setEditorVersion(version => version + 1);
             setProject(next);
             setEpisode(next.episodes.find(e => e.id === episodeId));
             setVideo(undefined);
@@ -191,10 +216,9 @@ export function Projects() {
                 <label className="field">Episode title <input name="title" required maxLength={100} /></label>
                 <button className="btn" disabled={busy}>Create episode</button>
               </form>
-              {project.episodes.map(item => <button className="btn secondary project-row" key={item.id} disabled={busy} onClick={() => void run(async () => {
-                setEpisode(item);
-                if (item.projectScene) setPreview(await getEpisodeScene(project.id, item.id));
-              })}>{item.title} · {item.projectScene ? 'Saved scene' : 'Open episode'}</button>)}
+              {project.episodes.map(item => <button className="btn secondary project-row" key={item.id} disabled={busy}
+                onClick={() => void run(() => openEpisode(project.id, item.id))}>
+                {item.title} · {item.projectScene ? 'Saved scene' : 'Open episode'}</button>)}
             </>}
           </>}
         </section>

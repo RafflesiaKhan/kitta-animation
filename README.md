@@ -22,7 +22,7 @@ Choose the actors and set. Type or import a UTF-8 text file with one speech per 
 
 - **Silent rehearsal** estimates line lengths without generating speech. **Project recording** uses one audio track. Add a start in seconds such as `[Rafi] [at: 2.505] Hello!` for precise speaker changes. Unmarked boundaries use text length. Only the active actor lip-syncs. Narration leaves the cast silent.
 - **Cast voices** sends the spoken lines to the characters’ configured providers and may incur costs. Visual edits can reuse the previous generated dialogue. A change to spoken text or voice settings regenerates the dialogue.
-- Directions follow relative text position, not measured word times. **Adjust cue timing** overrides a cue with a percentage of the line. **Auto** restores its text position. Place tags before the words they direct. Use `[ac: walk right]` for movement. Available poses depend on the character.
+- Directions follow relative text position, not measured word times. **Adjust cue timing** overrides a cue with a percentage of the line. **Auto** restores its text position. A cue after the last word or at 100% of the final line extends the rehearsal or generated audio. Recordings have a fixed length, so move that cue earlier. Use `[ac: walk right]` for movement. The camera widens when the actor in close-up crosses the stage. Available poses depend on the character.
 - Save to see the scene, click a line to jump to it, then **Render scene → Download MP4**. Each episode currently supports one set, up to 12 actors, 50 spoken lines and three minutes.
 
 ## Setup

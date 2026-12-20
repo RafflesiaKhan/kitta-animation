@@ -1,10 +1,15 @@
 import express from 'express';
+import { execFileSync } from 'node:child_process';
+import { ACTION_MS } from '../../shared/marks';
+import { SIT_TRANSITION_MS } from '../../shared/types';
+import { encodedFrameMs, TRANSITION_MS } from '../../shared/timeline';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import request from 'supertest';
 import { afterEach, expect, it, vi } from 'vitest';
 import { projectRoutes } from '../../server/projects';
+import * as rhubarb from '../../server/rhubarb';
 import { speakLine } from '../../server/speech';
 import type { Project } from '../../shared/projects';
 
@@ -16,11 +21,13 @@ vi.mock(import('../../server/speech'), async original => ({
 
 let root: string;
 afterEach(async () => {
+  vi.restoreAllMocks();
   vi.clearAllMocks();
   await rm(root, { force: true, recursive: true });
 });
 
-async function setup() {
+async function setup(realLipSync = false) {
+  if (!realLipSync) vi.spyOn(rhubarb, 'runRhubarb').mockResolvedValue([]);
   root = await mkdtemp(join(tmpdir(), 'kitta-dialogue-'));
   const api = request(express().use(express.json()).use(projectRoutes(join(root, '.checkout', 'projects'))));
   const { body: project } = await api.post('/').send({ name: 'Courtyard', style: 'svg' }).expect(201);
@@ -37,11 +44,127 @@ async function setup() {
   const path = base + '/episodes/' + episode.id;
   const input = { cast, backgroundAssetId: body.assets[0].id, script: '[Mina] [ac: wave] Hello!\n[Rafi] Hey!', source: 'silent',
     recordingId: '', followSpeaker: true, narratorId: '' };
-  return { api, path, input, audio: body.assets[1].id };
+  return { api, path, input, audio: body.assets[1].id, base, people: body.characters! };
 }
 
+function audioDuration(base: string, id: string) {
+  const path = join(root, '.checkout', 'projects', base, 'media', id);
+  return Math.round(Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', path])) * 1000);
+}
+
+it('pads reused voices through the last stand without shifting any speech', async () => {
+  const { api, path, input, base } = await setup();
+  input.source = 'voices';
+  input.script = '[Rafi] [ac: sit] Hello there\n[Rafi] This is great';
+  const url = path + '/performance';
+  const first = (await api.put(url).send({ input, revision: null }).expect(200)).body.episodes[0].projectScene;
+  vi.clearAllMocks();
+  input.script = input.script.replace('great', '[ac: stand] great');
+  const scene = (await api.put(url).send({ input, revision: first.id }).expect(200)).body.episodes[0].projectScene;
+  expect(speakLine).not.toHaveBeenCalled();
+  expect(scene.performance.spans).toEqual(first.performance.spans);
+  const { startMs, endMs } = scene.performance.spans[1];
+  const standing = startMs + Math.round((endMs - startMs) * 7 / 13) + SIT_TRANSITION_MS;
+  expect.soft(audioDuration(base, scene.audioAssetId)).toBeGreaterThanOrEqual(standing);
+  expect(encodedFrameMs(scene.durationMs, scene.durationMs)).toBeGreaterThanOrEqual(standing);
+}, 30000);
+
+for (const source of ['silent', 'voices', 'recording']) {
+  it.each(['wave', 'walk right', 'happy'])('handles final %s in ' + source, async phrase => {
+    const { api, path, input, base, audio } = await setup();
+    input.source = source;
+    if (source === 'recording') input.recordingId = audio;
+    input.script = phrase === 'happy' ? '[Mina] [ex: happy @100%] This is great!' : '[Mina] This is great! [ac: ' + phrase + ']';
+    const saved = await api.put(path + '/performance').send({ input, revision: null }).expect(200);
+    const scene = saved.body.episodes[0].projectScene;
+    const end = scene.performance.spans[0].endMs;
+    if (source === 'recording') {
+      expect(scene.durationMs).toBe(end);
+      expect(scene.performance.warnings.join(' ')).toContain(phrase);
+      return;
+    }
+    const marks = scene.actors[0].timeline.marks;
+    if (phrase === 'wave') expect(marks.actions[0]).toMatchObject({ startMs: end, endMs: end + ACTION_MS });
+    if (phrase === 'walk right') expect(marks.body[0]).toMatchObject({ startMs: end, endMs: end + 600 });
+    if (phrase === 'happy') {
+      expect(marks.expressions.at(-1)).toMatchObject({ expression: 'happy', startMs: end });
+      expect(encodedFrameMs(scene.durationMs, scene.durationMs)).toBeGreaterThanOrEqual(end + TRANSITION_MS);
+    }
+    if (source === 'voices') expect(audioDuration(base, scene.audioAssetId)).toBe(scene.durationMs);
+  }, 30000);
+}
+
+it.each(['unrelated', 'actor', 'narrator'])('keeps dialogue through an in-flight %s change', async change => {
+  const { api, path, input, base, people } = await setup();
+  input.cast = input.cast.slice(0, 1);
+  input.source = 'voices';
+  input.narratorId = people[1].id;
+  input.script = '[Mina] Hello!\n[Narrator] Welcome.';
+  const person = people[change === 'actor' ? 0 : 1];
+  const url = path + '/performance';
+  vi.mocked(speakLine).mockImplementationOnce(async () => {
+    if (change === 'unrelated') await api.post(base + '/characters').send({ ...person, name: 'Sam' }).expect(201);
+    else await api.patch(base + '/characters/' + person.id).send({ ...person, anchorY: .9 }).expect(200);
+    return readFile('tests/fixtures/hello.wav');
+  });
+  const save = () => api.put(url).send({ input, revision: null });
+  if (change === 'unrelated') {
+    const saved = await save().expect(200);
+    expect(saved.body.characters).toHaveLength(3);
+    return;
+  }
+  await save().expect(409);
+  expect((await api.get(base)).body.episodes[0].projectScene).toBeUndefined();
+  vi.clearAllMocks();
+  await save().expect(200);
+  expect(speakLine).not.toHaveBeenCalled();
+}, 30000);
+
+it('refreshes starter art on rebuild and only regenerates when the voice changes', async () => {
+  const { api, path, input, base, people: [mina] } = await setup();
+  input.source = 'voices';
+  input.script = '[Mina] Hello!';
+  const save = async (revision: string | null) =>
+    (await api.put(path + '/performance').send({ input, revision }).expect(200)).body.episodes[0].projectScene;
+  const first = await save(null);
+  const character = { ...mina.character, outfitColor: '#112233' };
+  const patch = base + '/characters/' + mina.id;
+  await api.patch(patch).send({ ...mina, character }).expect(200);
+  const changed = await save(first.id);
+  expect(changed.actors[0].character).toEqual(character);
+  expect(changed.audioAssetId).toBe(first.audioAssetId);
+  expect(speakLine).toHaveBeenCalledTimes(1);
+  await api.patch(patch).send({ ...mina, character, voice: { ...mina.voice, voice: 'nova' } }).expect(200);
+  const voiced = await save(changed.id);
+  expect(voiced.audioAssetId).not.toBe(first.audioAssetId);
+  expect(speakLine).toHaveBeenCalledTimes(2);
+  expect(vi.mocked(speakLine).mock.calls[1][1].voice).toBe('nova');
+}, 30000);
+
+it('rejects clearly overlong dialogue before any provider call', async () => {
+  const { api, path, input } = await setup();
+  input.source = 'voices';
+  input.script = Array(50).fill('[Mina] ' + 'Hello '.repeat(20)).join('\n');
+  const result = await api.put(path + '/performance').send({ input, revision: null });
+  expect(speakLine).not.toHaveBeenCalled();
+  expect(result.status).toBe(400);
+  expect(result.body.error).toMatch(/three minutes/i);
+}, 60000);
+
+it('accepts a borderline estimate but stops as soon as actual audio plus gaps exceeds three minutes', async () => {
+  const { api, path, input } = await setup();
+  input.source = 'voices';
+  input.script = Array(6).fill('[Mina] ' + 'Hello '.repeat(69)).join('\n');
+  const file = join(root, 'slow.wav');
+  execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'anullsrc=r=16000:cl=mono', '-t', '45', file]);
+  const slow = await readFile(file);
+  for (let i = 0; i < 4; i++) vi.mocked(speakLine).mockResolvedValueOnce(slow);
+  await api.put(path + '/performance').send({ input, revision: null }).expect(400);
+  expect(speakLine).toHaveBeenCalledTimes(4);
+}, 30000);
+
 it('persists an editable silent scene, rejects stale or invalid edits and splits a real recording', async () => {
-  const { api, path, input, audio } = await setup();
+  const { api, path, input, audio } = await setup(true);
   const url = path + '/performance';
   const save = await api.put(url).send({ input, revision: null }).expect(200);
   const revision = save.body.episodes[0].projectScene.id;
@@ -63,7 +186,7 @@ it('persists an editable silent scene, rejects stale or invalid edits and splits
 }, 30000);
 
 it('routes only dialogue to cast voices and reuses the saved audio for a new camera or reaction', async () => {
-  const { api, path, input } = await setup();
+  const { api, path, input } = await setup(true);
   input.source = 'voices';
   const url = path + '/performance';
   const saved = await api.put(url).send({ input, revision: null }).expect(200);

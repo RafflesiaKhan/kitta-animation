@@ -170,12 +170,18 @@ export function performanceTracks(cast: CastMember[], lines: ScriptLine[], spans
   });
   const wide = { name: 'Wide', zoom: 1, focusX: .5, focusY: .5 };
   const shots: Shot[] = [{ ...wide, startMs: 0 }];
+  let focused: string | undefined;
   lines.forEach((line, i) => {
     const target = line.camera ?? (followSpeaker ? line.actor ?? 'wide' : undefined);
-    if (!target) return;
-    const index = cast.findIndex(a => a.id === target);
-    const actor = cast[index];
+    focused = target ?? focused;
+    const index = cast.findIndex(a => a.id === focused);
     const startMs = spans[i].startMs;
+    const until = spans[i + 1]?.startMs ?? durationMs;
+    const moving = tracks[index]?.marks?.body?.some(m =>
+      m.fromX !== m.toX && m.startMs < until && m.endMs > startMs);
+    if (!target && !moving) return;
+    if (moving) focused = undefined;
+    const actor = moving ? undefined : cast[index];
     const shot = actor ? { name: actor.name, zoom: 1.65,
       focusX: frameAt(tracks[index], startMs, 0, actor.x).stageX ?? actor.x,
       focusY: Math.max(0, actor.groundY - actor.scale * .48) } : wide;

@@ -6,6 +6,23 @@ const cast = ['Mina', 'রাফি'].map((name, i) => ({ id: String(i), name, x
 const spans = [{ startMs: 0, endMs: 1200 }, { startMs: 1450, endMs: 2600 }];
 const cues = [{ startMs: 0, endMs: 2300, shape: 'A' as const }];
 
+for (const follow of [false, true]) {
+  it.each(['walk left', 'walk right', 'run left', 'run right'])(
+    'uses a wide shot for %s with ' + (follow ? 'speaker tracking' : 'a named camera'), movement => {
+      const actor = movement.endsWith('left') ? cast[1] : cast[0];
+      const camera = follow ? '' : '[camera: ' + actor.name + ']';
+      const lines = parsePerformance('[' + actor.name + '] ' + camera + ' [ac: ' + movement + '] This is great', cast);
+      const { shots } = performanceTracks(cast, lines, [spans[0]], 1200, [], follow);
+      expect(shots).toEqual([{ name: 'Wide', startMs: 0, zoom: 1, focusX: .5, focusY: .5 }]);
+    });
+}
+
+it('widens an inherited close-up when the actor starts moving on the next line', () => {
+  const lines = parsePerformance('[Mina] [camera: Mina] Wait.\n[Mina] [ac: walk right] Coming!', cast);
+  const { shots } = performanceTracks(cast, lines, spans, 2600, [], false);
+  expect(shots.map(s => s.name)).toEqual(['Mina', 'Wide']);
+});
+
 it('separates dialogue from listener direction, even across a cue spanning both speakers', () => {
   const script = '[Mina] [ac: walk right] Hi [react: রাফি, sad] there!\n[camera: রাফি]\n[রাফি]\n[ex: happy] দারুণ!';
   const lines = parsePerformance(script, cast);

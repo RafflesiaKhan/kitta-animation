@@ -28,7 +28,10 @@ async function post<T>(url: string, init: RequestInit): Promise<T> {
     throw new Error('Could not reach the server. Is it running?');
   }
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(typeof body.error === 'string' ? body.error : `Request failed (${res.status})`);
+  if (!res.ok) {
+    const message = typeof body.error === 'string' ? body.error : `Request failed (${res.status})`;
+    throw Object.assign(new Error(message), { status: res.status });
+  }
   return body as T;
 }
 
