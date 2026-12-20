@@ -94,6 +94,17 @@ for (const source of ['silent', 'voices', 'recording']) {
   }, 30000);
 }
 
+it('warns about a clipped stand-up even when a final wave also misses the recording', async () => {
+  const { api, path, input, audio } = await setup();
+  input.source = 'recording';
+  input.recordingId = audio;
+  input.script = '[Rafi] [ac: sit] Hello there\n[Rafi] This is [ac: stand] great! [ac: wave]';
+  const saved = await api.put(path + '/performance').send({ input, revision: null }).expect(200);
+  const warnings = saved.body.episodes[0].projectScene.performance.warnings.join(' ');
+  expect(warnings).toContain('wave');
+  expect(warnings).toContain('final stand-up');
+}, 30000);
+
 it.each(['unrelated', 'actor', 'narrator'])('keeps dialogue through an in-flight %s change', async change => {
   const { api, path, input, base, people } = await setup();
   input.cast = input.cast.slice(0, 1);
