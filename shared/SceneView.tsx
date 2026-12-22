@@ -1,3 +1,4 @@
+import { stageFrame } from './StudioFrame';
 import { STAGE_W, STAGE_H, cameraAt, type Scene } from './scene';
 import { encodedFrameMs, frameAt } from './timeline';
 import { CharacterView } from './character/CharacterView';
@@ -20,7 +21,7 @@ export function SceneView({ scene, ms: playheadMs, width = STAGE_W, height = STA
         {scene.actors.map((a) => {
           const box = Math.round(STAGE_H * 0.8 * a.scale);
           const source = (ms: number) => frameAt(a.timeline, ms, a.idleOffsetMs, a.x);
-          const frame = source(ms);
+          const frame = stageFrame(source(ms), STAGE_W, box);
           const place = `translate(${(frame.stageX ?? a.x) * STAGE_W - box / 2} ${(a.groundY ?? 1) * STAGE_H - (a.anchorY ?? 1) * box})${a.flip ? ` translate(${box} 0) scale(-1 1)` : ''}`;
           const c = a.character;
           const pick = resolve && isArt(c) ? (file: string) => resolve(c.id, file) : undefined;

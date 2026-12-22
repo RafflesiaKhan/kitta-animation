@@ -33,7 +33,7 @@ function validMarks(marks: unknown, durationMs: number): boolean {
       m.startMs < (i ? body[i - 1].endMs : 0) || m.endMs <= m.startMs || m.endMs > durationMs ||
       !num(m.fromX) || m.fromX < 0 || m.fromX > 1 || !num(m.toX) || m.toX < 0 || m.toX > 1) return false;
     if (m.state !== 'sit') return m.standStartMs === undefined && (m.by === undefined || m.by === -0.3 || m.by === 0.3);
-    return m.fromX === m.toX && m.by === undefined && (m.standStartMs === undefined ||
+    return (m.stool === undefined || typeof m.stool === 'boolean') && m.fromX === m.toX && m.by === undefined && (m.standStartMs === undefined ||
       (num(m.standStartMs) && m.standStartMs >= m.startMs && m.standStartMs < m.endMs &&
         m.endMs === durationMs && m.endMs - m.standStartMs <= SIT_TRANSITION_MS));
   });

@@ -391,8 +391,8 @@ function Customize({ character, onChange, showExpressions }: { character: Charac
       <div className="fields">
         
           <label className="field"><span>Framing</span>
-            <select value={character.framing ?? 'waist'} onChange={e => set({ framing: e.target.value === 'full' ? 'full' : 'waist' })}>
-              <option value="waist">Waist-up</option><option value="full">Full body</option>
+            <select value={character.framing ?? 'auto'} onChange={e => set({ framing: e.target.value === 'auto' ? undefined : e.target.value === 'full' ? 'full' : 'waist' })}>
+              <option value="auto">Auto</option><option value="waist">Waist-up</option><option value="full">Full body</option>
             </select>
           </label>
           <label className="field"><span>Entrance</span>

@@ -3,6 +3,7 @@ import { readFile, rm } from 'node:fs/promises';
 import { actorMarks, parsePerformance, performanceTracks, recordingSpans, ScriptError,
   type PerformanceInput, type Span } from '../shared/performance';
 import type { Episode, MediaAsset, Project, ProjectScene } from '../shared/projects';
+import { motionFraming } from '../shared/types';
 import { canDraw, legacyExpression, legacyGesture } from '../shared/catalog';
 import { SIT_TRANSITION_MS } from '../shared/types';
 import { TRANSITION_MS } from '../shared/timeline';
@@ -160,7 +161,7 @@ export async function buildPerformance(input: PerformanceInput, project: Project
       id: randomUUID(), audioAssetId, title: episode.title, durationMs, shots, backgroundAssetId: draft.backgroundAssetId,
       performance: { ...draft, spans, audioKey, warnings: [...warnings] },
       actors: cast.map(({ id, x, scale, groundY, flip }, i) => ({
-        id, x, scale, groundY, flip, character: character(id).character, anchorY: character(id).anchorY,
+        id, x, scale, groundY, flip, character: motionFraming(character(id).character, tracks[i].marks), anchorY: character(id).anchorY,
         idleOffsetMs: i * 1379, timeline: { ...tracks[i], cues: tracks[i].cues.map(c => ({ ...c, id: randomUUID() })) },
       })),
     };

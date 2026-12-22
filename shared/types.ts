@@ -15,6 +15,7 @@ export interface BodyMark {
   startMs: number; endMs: number; state: BodyState; fromX: number; toX: number;
   /** Authored relative travel, ±0.3. Reapply it when the composition's starting x changes. */
   by?: number;
+  stool?: boolean;
   /** Only needed for a sit whose stand-up reaches or is cut off by the end of the audio. */
   standStartMs?: number;
 }
@@ -30,6 +31,10 @@ export interface Timeline { durationMs: number; cues: MouthCue[]; lines: Line[];
 // (0..1), talk = 1 while speaking. The character scales them by its expression's energy.
 export interface FrameState {
   stageX?: number;
+  travelFraction?: number;
+  /** Travel converted from stage width to actor box widths by the composition. */
+  travel?: number;
+  stool?: boolean;
   facing?: 'left' | 'right';
   body?: { action: SvgRigAction; progress: number; durationMs: number };
   /** Exact script tags use the catalog fallback even if a vector library action shares the tag's name. */
@@ -97,4 +102,12 @@ export const isSvgRig = (c: AnyCharacter): c is SvgRigCharacter => (c as SvgRigC
 /** A customised SVG starter: the only kind without a `kind` (use this, not "not art and not vector"). */
 export const isStarter = (c: AnyCharacter): c is CharacterConfig => !('kind' in c);
 /** A character in the on-disk library (data/characters). */
+/** Resolve only while authoring. Opening an existing export or scene keeps its stored crop. */
+export function motionFraming<T extends AnyCharacter | {artId:string; framing?: 'waist'|'full'}>(character:T, marks?:Marks): T {
+  if (!('walkIn' in character && character.walkIn) && !marks?.body?.length && !marks?.actions.some(a => ['starterWalk','jump','turn','reach','crouch','bow','recoil'].includes(a.gesture))) return character;
+  if ('kind' in character && character.kind !== 'svg-rig') return character;
+  if ('framing' in character && character.framing) return character;
+  return { ...character, framing:'full' };
+}
+
 export type LibraryCharacter = ArtCharacter | VectorCharacter | SvgRigCharacter;

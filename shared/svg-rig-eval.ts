@@ -1,3 +1,4 @@
+import { legPose } from './gait';
 import { isStride, type FrameState } from './types';
 import type { RigClip, RigKey, RigPart, RigPose, RigProportions, RigShape, RigTransform, SvgRigAction, SvgRigCharacter, SvgRigExpression, SvgRigGesture, SvgRigPack, SvgRigView } from './svg-rig';
 import { SVG_RIG_ACTIONS, SVG_RIG_GESTURES } from './svg-rig';
@@ -86,9 +87,13 @@ export function viewForFrame(pack: SvgRigPack, character: Pick<SvgRigCharacter, 
 }
 
 /** Every part placed for this frame, in draw order. */
-export function poseRig(pack: SvgRigPack, character: Pick<SvgRigCharacter, 'view' | 'proportions'>, frame: FrameState, intensity = 1): PlacedPart[] {
+export function poseRig(pack: SvgRigPack, character: Pick<SvgRigCharacter, 'view' | 'proportions' | 'framing'>, frame: FrameState, intensity = 1): PlacedPart[] {
   const view = viewForFrame(pack, character, frame);
   const pose = performancePose(pack, view, frame, intensity);
+  if (frame.travel !== undefined || frame.stool !== undefined) {
+    const travel = (frame.travel ?? 0) * rigViewBox(view, character.framing)[2];
+    legPose(view, { ...frame, travel }, character.proportions ?? {}, pose);
+  }
   return placeParts(view, pose, character.proportions);
 }
 
@@ -123,6 +128,19 @@ export function performancePose(pack: SvgRigPack, view: SvgRigView, frame: Frame
   for (const [name, w] of [[frame.fromExpression, 1 - blend], [frame.expression, blend]] as const) {
     if (!name || w <= 0) continue;
     for (const [id, t] of Object.entries(expr(name))) face[id] = combine(face[id], weigh(t, w * intensity));
+  }
+  // Enhance stored packs too. Speech still selects the phoneme below.
+  if (frame.stageX !== undefined || frame.timeMs === undefined) for (const [name, weight] of [[frame.fromExpression, 1-blend], [frame.expression, blend]] as const) {
+    if (!name || !weight) continue;
+    const emotion = { happy: [-7,-9,.82,1.3,-4,-7], sad: [-12,2,.8,.82,6,9],
+      angry: [10,5,.78,1.06,3,7], furious: [14,6,.71,1.19,6,9] }[name as 'happy'|'sad'|'angry'|'furious'];
+    if (!emotion) continue;
+    const [angle, y, eyes, mouth, tilt, slump] = emotion;
+    const accent: RigPose = { head: { rotate:tilt, y:slump }, mouth: { scaleX:mouth, scaleY: eyes + .18 },
+      'brow-left': { rotate:angle, y, scaleY:1.55 }, 'brow-right': { rotate:-angle, y, scaleY:1.55 },
+      'eye-left': { scaleY:eyes }, 'eye-right': { scaleY:eyes } };
+    if (!frame.body && !action) accent.body = {rotate:tilt * .32, y:slump * .3};
+    for (const [id,t] of Object.entries(accent)) face[id] = combine(face[id], weigh(t,weight*intensity));
   }
   add(face);
   if (frame.blink) add(view.blink);

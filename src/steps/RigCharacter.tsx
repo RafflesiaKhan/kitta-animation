@@ -157,8 +157,8 @@ export function RigSheet({ character: c, busy, onChange, onDelete }: { character
           </select>
         </label>
         <label className="field"><span>Framing</span>
-          <select value={c.framing ?? 'waist'} onChange={(e) => onChange({ ...c, framing: e.target.value === 'full' ? 'full' : 'waist' })}>
-            <option value="waist">Waist-up</option><option value="full">Full body</option>
+          <select value={c.framing ?? 'auto'} onChange={(e) => onChange({ ...c, framing: e.target.value === 'auto' ? undefined : e.target.value === 'full' ? 'full' : 'waist' })}>
+            <option value="auto">Auto</option><option value="waist">Waist-up</option><option value="full">Full body</option>
           </select>
         </label>
         {RIG_PROPORTIONS.map((k) => (

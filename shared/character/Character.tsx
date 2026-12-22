@@ -2,6 +2,8 @@ import { legacyExpression } from '../catalog';
 import type { ReactElement } from 'react';
 import { isStride, type CharacterConfig, type FrameState, type StarterId } from '../types';
 import { FACES, mixFaces, type BrowParams, type FaceParams, type MouthMood } from './expressions';
+import { sitting, steps } from '../gait';
+import { Stool } from './Stool';
 import { entrancePose, walkingPose, Legs } from './Biped';
 import { CastCostume, CastHair, CastHead, isCast } from './CastArt';
 import { STARTERS } from './starters';
@@ -327,11 +329,17 @@ const ARM_GESTURES = new Set(['wave', 'celebrate', 'shrug', 'think', 'point', 'e
 export function Character({ config, frame: input, width = 1000, height = 1000 }: CharacterProps) {
   const frame = { ...input, expression: legacyExpression(input.expression), fromExpression: input.fromExpression && legacyExpression(input.fromExpression) };
   const stride = isStride(frame.body?.action) ? frame.body : undefined;
-  const biped = !!stride || config.starter === 'ira' || config.framing === 'full' || !!config.walkIn || frame.gesture === 'starterWalk';
+  const biped = frame.stool !== undefined || !!stride || config.starter === 'ira' || config.framing === 'full' || !!config.walkIn || frame.gesture === 'starterWalk';
   const style = config.bodyStyle ?? 'classic';
   const widthScale = { classic: 1, compact: 1.06, slender: .83, broad: 1.24 }[style] ?? 1;
   const lengthScale = style === 'compact' ? .81 : style === 'slender' ? 1.07 : 1;
-  const gait = stride ? walkingPose(stride.progress, stride.durationMs)
+  const seated = sitting(frame);
+  const travelling = frame.travel !== undefined && !!frame.facing;
+  const turned = travelling || frame.gesture === 'starterWalk' && frame.timeMs !== undefined || (!!config.walkIn && (frame.timeMs ?? 0) < 1420 && !frame.body);
+  const direction = frame.facing === 'left' ? -1 : 1;
+  const units = config.framing !== 'full' ? 1000 : style === 'slender' ? 1530 : 1450;
+  const walk = travelling ? steps({ ...frame, travel: frame.travel! * units / widthScale }, 463, 53) : undefined;
+  const gait = walk ? { ...walk, bounce: walk.drop, root:0 } : stride ? walkingPose(stride.progress, stride.durationMs)
     : frame.gesture === 'starterWalk' ? walkingPose(frame.gestureProgress, frame.gestureDurationMs ?? 2000) : entrancePose(frame.timeMs ?? 0, biped && !!config.walkIn);
   const L = LAYOUTS[config.starter] ?? LAYOUTS.kit;
   const h = L.head;
@@ -398,12 +406,14 @@ export function Character({ config, frame: input, width = 1000, height = 1000 }:
   const neutralWeight = (frame.expression === 'neutral' ? blend : 0) + (frame.fromExpression === 'neutral' ? 1 - blend : 0);
   const restingLid = config.starter === 'kai' || config.starter === 'mochi' ? 0.55 : config.starter === 'ira' ? 0.32 : 0;
   const pivotY = h.cy + h.ry * 0.85; // the head tilts about the neck
-  const upperY = frame.bob + hop + f.slump * 0.25 + gait.bounce;
+  const upperY = walk ? walk.drop : frame.stool !== undefined ? 206 * seated : frame.bob + hop + f.slump * 0.25 + gait.bounce;
   const full = biped && config.framing === 'full';
   return (
     <svg xmlns="http://www.w3.org/2000/svg" viewBox={full ? (style === 'slender' ? '-265 90 1530 1530' : '-225 100 1450 1450') : '0 0 1000 1000'} overflow={biped ? 'hidden' : 'visible'} width={width} height={height}>
-      <g transform={`translate(${gait.root} 0) translate(500 660) scale(${widthScale} ${lengthScale}) translate(-500 -660)`}>
-        {biped && <Legs fur={config.starter === 'mochi' || config.starter === 'pip' ? config.skin : undefined} pose={gait} upperY={upperY}/>}
+      <g transform={`translate(${gait.root + (turned && direction < 0 ? 1000 : 0)} 0) scale(${turned ? direction : 1} 1) translate(500 660) scale(${widthScale} ${lengthScale}) translate(-500 -660)`}>
+        {frame.stool && <Stool x={500} ground={1490} width={420} height={276}/>}
+        {biped && <Legs turned={turned} seat={seated} fur={config.starter === 'mochi' || config.starter === 'pip' ? config.skin : undefined} pose={gait} upperY={upperY}/>}
+      <g transform={turned ? 'translate(500 0) scale(.74 1) translate(-500 0)' : undefined}>
       <g data-part="character"  transform={`translate(${n(sway * 0.6)} ${n(upperY)})`}>
         {config.starter === 'mochi' && <g stroke={INK} strokeWidth={SW}><path fill={config.skin} d="M421 920 Q328 964 278 900 Q243 865 263 815 Q276 785 299 804 Q318 818 309 848 Q302 887 337 888 Q369 889 404 860Z"/><path fill="#ffebca" d="M261 831 Q260 784 288 797 Q320 801 311 839 Q287 824 261 845Z"/></g>}
         {config.starter === 'mochi' && config.outfit === STARTERS.mochi.outfit
@@ -430,6 +440,7 @@ export function Character({ config, frame: input, width = 1000, height = 1000 }:
           )}
           </>}
           {signatureHair ? <g transform={artTransform}><CastHair config={config}/></g> : <Hair style={config.hairStyle} color={config.hairColor} layout={L} />}
+          <g transform={turned ? 'translate(215 0) scale(.7 1)' : undefined}>
           <Eye side="left" x={h.cx - L.eye.dx} y={L.eye.y} r={eyeR} style={config.eyeStyle} scale={f.eyeScale} lid={Math.max(f.lidL, neutralWeight * restingLid)} squint={f.squint}
             lookX={lookX} lookY={f.lookY} blink={frame.blink} lookDown={lookDown} skin={config.skin} />
           <Eye side="right" x={h.cx + L.eye.dx} y={L.eye.y} r={eyeR} style={config.eyeStyle} scale={f.eyeScale} lid={Math.max(f.lidR, neutralWeight * restingLid)} squint={f.squint}
@@ -438,9 +449,11 @@ export function Character({ config, frame: input, width = 1000, height = 1000 }:
           <Brow side="left" x={h.cx - L.eye.dx} y={browY} brow={f.browL} />
           <Brow side="right" x={h.cx + L.eye.dx} y={browY} brow={f.browR} />
           <Mouth shape={frame.mouth} mood={f.mouth} x={h.cx} y={L.mouth.y} scale={L.mouth.scale} />
+          </g>
         </g>
         </g>
         <Arm side="right" open={biped && (g === 'wave' || g === 'explain') && ease > 0.4} pointing={g === 'point' && ease > 0.5} layout={L} config={config} raise={raiseR} bend={bendR} />
+      </g>
       </g>
       </g>
     </svg>

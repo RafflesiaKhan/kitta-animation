@@ -37,7 +37,7 @@ it.each([true, false])('lists the selected character’s script tags (rig: %s)',
 it('warns about unsupported and unknown tags before generating for Kit', async () => {
   await openScript();
   fireEvent.change(screen.getByLabelText('Line text'), { target: { value: '[ac: sit] [ex: furious] [ac: Fly] Hello' } });
-  expect(screen.getByText("Kit can't sit; it will stay standing")).toBeTruthy();
+  expect(screen.queryByText(/Kit can't sit/)).toBeNull();
   expect(screen.getByText(/Kit can't draw furious/)).toBeTruthy();
   expect(screen.getByText('Line 1: [ac: Fly] is not a known action')).toBeTruthy();
   expect(api.tts).not.toHaveBeenCalled();
