@@ -97,7 +97,20 @@ export function viewForFrame(pack: SvgRigPack, character: Pick<SvgRigCharacter, 
 export function poseRig(pack: SvgRigPack, character: Pick<SvgRigCharacter, 'view' | 'proportions' | 'framing'>, frame: FrameState, intensity = 1): PlacedPart[] {
   const view = viewForFrame(pack, character, frame);
   const pose = performancePose(pack, view, frame, intensity);
-  if (frame.travel !== undefined || frame.stool !== undefined) {
+  // Stored clips use fixed offsets regardless of leg length. Keep ground contacts
+  // on the character's own baseline through anticipation, crouch and landing.
+  if (frame.body?.action === 'bow') {
+    const dip = smooth(Math.min(1, frame.body.progress / .35, (1 - frame.body.progress) / .3));
+    pose.body = view.rest?.body ?? {};
+    pose.torso = combine(pose.torso, { scaleY: 1 - .25 * dip });
+    pose.head = combine(pose.head, { y: 76 * dip, scaleY: 1 - .22 * dip });
+    for (const side of ['left', 'right']) {
+      const arm = 'arm-' + side;
+      pose[arm] = combine(pose[arm], { y: 48 * dip });
+    }
+  }
+  if (frame.travel !== undefined || frame.stool !== undefined ||
+      frame.body?.action === 'crouch' || frame.body?.action === 'jump') {
     const travel = (frame.travel ?? 0) * rigViewBox(view, character.framing)[2];
     legPose(view, { ...frame, travel }, character.proportions ?? {}, pose);
   }

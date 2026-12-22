@@ -36,3 +36,19 @@ it('widens a speaker shot for a jump', () => {
   const lines = parsePerformance('[Haru] [ac: jump] Look!', cast);
   expect(performanceTracks(cast, lines, [{ startMs: 0, endMs: 1600 }], 1600, [], true).shots[0].zoom).toBe(1);
 });
+
+it.each([0.82, 1, 1.12])('plants the crouch and jump landings and dips the head on a bow at leg scale %s', (legLength) => {
+  const partY = (action: 'crouch' | 'jump' | 'bow', progress: number, id = 'foot-left') =>
+    poseRig(rig.pack, { proportions: { legLength } }, {
+      expression: 'neutral', gesture: 'none', gestureProgress: 0, blink: false, bob: 0, mouth: 'X',
+      body: { action, progress, durationMs: 1200 },
+    }).find(p => p.id === id)!.matrix[5];
+  const ground = partY('crouch', 0);
+  expect(partY('crouch', .5)).toBeCloseTo(ground);
+  expect(partY('crouch', .5, 'body')).toBeGreaterThan(partY('crouch', 0, 'body') + 50);
+  expect(partY('jump', .2)).toBeCloseTo(ground);
+  expect(partY('jump', .8)).toBeCloseTo(ground);
+  expect(partY('jump', .45)).toBeLessThan(ground - 90);
+  expect(partY('bow', .5, 'head')).toBeGreaterThan(partY('bow', 0, 'head') + 95);
+  expect(partY('bow', .5)).toBeCloseTo(ground);
+});

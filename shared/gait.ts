@@ -66,16 +66,20 @@ export function legPose(view: SvgRigView, frame: FrameState, proportions: RigPro
     direction = frame.facing === 'left' ? -1 : 1;
   const gait = steps(frame, legs.a + legs.b, legs.b * 0.27);
   const sittingDown = frame.stool !== undefined;
-  const drop = sittingDown ? legs.a * 0.94 * seat : gait.drop;
+  const bendInPlace = frame.body?.action === 'crouch' || frame.body?.action === 'jump';
+  const fixed = sittingDown || bendInPlace;
+  const drop = bendInPlace ? Math.min(legs.a * .65, pose.body?.y ?? 0)
+    : sittingDown ? legs.a * 0.94 * seat : gait.drop;
+  if (drop < 0 && bendInPlace) return; // airborne, keep the clip's leg pose
   pose.body = { y: drop };
   for (const side of ['left', 'right'] as const) {
     const joint = segments(side);
     if (!joint) continue;
     const { a, b, upper, lower } = joint;
     const foot = gait[side];
-    const dir = sittingDown ? (side === 'left' ? -1 : 1) : direction;
-    const x = sittingDown ? a * 0.88 * seat : foot.x;
-    const y = factor * (upper.y + lower.y) - drop - (sittingDown ? 0 : foot.lift);
+    const dir = fixed ? (side === 'left' ? -1 : 1) : direction;
+    const x = bendInPlace ? 0 : sittingDown ? a * 0.88 * seat : foot.x;
+    const y = factor * (upper.y + lower.y) - drop - (fixed ? 0 : foot.lift);
     const dist = Math.max(Math.abs(a - b) + 0.001, Math.min(a + b, Math.hypot(x, y)));
     const bend = Math.acos(Math.max(-1, Math.min(1, (a * a + dist * dist - b * b) / (2 * a * dist))));
     const thigh = Math.atan2(x, y) + bend;
@@ -84,6 +88,6 @@ export function legPose(view: SvgRigView, frame: FrameState, proportions: RigPro
     const bottom = degrees * (Math.atan2(lower.x, lower.y) - dir * shin);
     pose['leg-' + side] = { rotate: top };
     pose['shin-' + side] = { rotate: bottom - top };
-    pose['foot-' + side] = { rotate: (sittingDown ? 0 : dir * foot.pitch) - bottom };
+    pose['foot-' + side] = { rotate: (fixed ? 0 : dir * foot.pitch) - bottom };
   }
 }
