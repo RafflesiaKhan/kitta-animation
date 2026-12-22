@@ -55,6 +55,20 @@ describe('OpenAI drawing chat', () => {
 });
 
 describe('OpenAI drawing chat retries', () => {
+  it('does not resubmit a metered action on a busy poll or failed response', async () => {
+    for (const polling of [true, false]) {
+      fetchMock.mockReset();
+      if (polling) fetchMock.mockResolvedValueOnce(json({ id: 'one', status: 'queued' }))
+        .mockResolvedValueOnce(json({ error: {} }, 503));
+      else fetchMock.mockResolvedValueOnce(json({ status: 'failed', error: { code: 'server_is_overloaded' } }));
+      fetchMock.mockResolvedValueOnce(done('two', 'call_2'));
+      const chat = openaiToolChat('s', tool, 'gpt-6.2-astra', { singleAttempt: true });
+      const result = chat.send([{ type: 'text', text: 'signal' }]).catch(e => e);
+      await vi.runAllTimersAsync();
+      expect(await result).toBeInstanceOf(Error);
+      expect(fetchMock.mock.calls.filter(([, init]) => init.method === 'POST')).toHaveLength(1);
+    }
+  });
   it('sends the same request again when the background job fails as overloaded', async () => {
     fetchMock
       .mockResolvedValueOnce(json({ id: 'resp_1', status: 'failed', error: { type: 'service_unavailable_error', code: 'server_is_overloaded', headers: { 'retry-after-ms': '6000' } } }))

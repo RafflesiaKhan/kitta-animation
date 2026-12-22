@@ -3,6 +3,7 @@ import { readFile, rm } from 'node:fs/promises';
 import { actorMarks, parsePerformance, performanceTracks, recordingSpans, ScriptError,
   type PerformanceInput, type Span } from '../shared/performance';
 import type { Episode, MediaAsset, Project, ProjectScene } from '../shared/projects';
+import { actionFor } from '../shared/actions';
 import { motionFraming } from '../shared/types';
 import { isRigMove, canDraw, legacyExpression, legacyGesture } from '../shared/catalog';
 import { SIT_TRANSITION_MS } from '../shared/types';
@@ -89,12 +90,17 @@ export async function buildPerformance(input: PerformanceInput, project: Project
     const stand = last && (last.state === 'sit' || (source !== 'recording' && isRigMove(last.state)))
       && Number.isFinite(last.endMs) ? last.endMs + 34 : 0;
     // Recordings report trailing cues individually, independently of a clipped stand.
-    if (source === 'recording' || !trailing.some(c => c.target === actor.id)) return stand;
+    if (source === 'recording') return stand;
+    // A saved gesture can outlast the line even when it starts on the first word.
+    const customEnd = Math.max(0, ...marks.actions
+      .filter(m => actionFor(m.gesture)?.supports.includes('svg-rig'))
+      .map(m => m.endMs));
+    if (!trailing.some(c => c.target === actor.id)) return Math.max(stand, customEnd);
     const end = timing.at(-1)!.endMs;
     const movement = last && last.state !== 'sit' ? last.endMs : 0;
     const sitting = last?.state === 'sit' ? last.startMs + SIT_TRANSITION_MS : 0;
     const face = marks.expressions.at(-1)?.startMs === end ? end + TRANSITION_MS + 500 : 0;
-    return Math.max(stand, movement + 34, sitting + 34, face, marks.actions.at(-1)?.endMs ?? 0);
+    return Math.max(stand, customEnd, movement + 34, sitting + 34, face, marks.actions.at(-1)?.endMs ?? 0);
   }));
   try {
     let path: string | undefined;
@@ -118,7 +124,12 @@ export async function buildPerformance(input: PerformanceInput, project: Project
       if (lines.slice(1).some(l => l.start === undefined)) warnings.add('Speaker boundaries are estimated. Add [at: seconds] to each line to correct them.');
       for (const cue of trailing) warnings.add('“' + cue.phrase + '” starts at the end of the recording. Move it earlier to fit.');
       for (const actor of cast) {
-        for (const m of actorMarks(actor,lines,spans,Infinity).body ?? []) {
+        const marks = actorMarks(actor, lines, spans, Infinity);
+        for (const m of marks.actions) {
+          if (m.endMs > durationMs && actionFor(m.gesture)?.supports.includes('svg-rig'))
+            warnings.add(actor.name + ' · ' + m.gesture + ' is clipped by the end of the recording.');
+        }
+        for (const m of marks.body ?? []) {
           if (isRigMove(m.state) && m.endMs > durationMs) warnings.add(actor.name+' · '+m.state+' is clipped by the end of the recording.');
         }
       }

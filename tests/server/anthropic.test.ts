@@ -34,6 +34,14 @@ beforeEach(async () => {
 afterEach(() => { vi.unstubAllGlobals(); delete process.env.ANTHROPIC_API_KEY; delete process.env.ANTHROPIC_MODEL; });
 
 describe('Claude provider', () => {
+  it('makes a single request without fallback for a metered action', async () => {
+    fetchMock.mockImplementation(async () => new Response('{}', { status: 503, headers: { 'retry-after-ms': '1' } }));
+    const chat = claudeToolChat('s', { name: 'submit_motion', description: 'Move.', parameters: {} },
+      'claude-opus-5-5', { singleAttempt: true });
+    await expect(chat.send([{ type: 'text', text: 'signal' }])).rejects.toMatchObject({ code: 'busy' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).fallbacks).toBeUndefined();
+  });
   it('needs a key', async () => {
     delete process.env.ANTHROPIC_API_KEY;
     await expect(call()).rejects.toMatchObject({ code: 'no_key' });

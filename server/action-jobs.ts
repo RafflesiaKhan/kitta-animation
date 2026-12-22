@@ -69,8 +69,8 @@ const system =
   '. After seeing frames, check the requested intent, collisions and readability. Send corrected full tracks, or only done:true if satisfied.';
 function writer(job: ActionJob) {
   return job.provider === 'anthropic'
-    ? claudeToolChat(system, spec, job.model)
-    : openaiToolChat(system, spec, job.model);
+    ? claudeToolChat(system, spec, job.model, { singleAttempt: true })
+    : openaiToolChat(system, spec, job.model, { singleAttempt: true });
 }
 export function offer() {
   const provider = drawProvider();

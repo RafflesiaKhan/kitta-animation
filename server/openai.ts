@@ -301,7 +301,8 @@ const toInput = (b: ChatBlock) => (b.type === 'text' ? { type: 'input_text', tex
  * is not cut by an HTTP timeout; later rounds continue the stored conversation with previous_response_id. A tool
  * result's text goes back as the function call output and its pictures as a user message right after it.
  */
-export function openaiToolChat(system: string, tool: ToolSpec, model = drawModel()): ToolChat {
+export function openaiToolChat(system: string, tool: ToolSpec, model = drawModel(), options: { singleAttempt?: boolean } = {}): ToolChat {
+  const attempts = options.singleAttempt ? 1 : DRAW_ATTEMPTS;
   let previous: string | null = null;
   let lastCall: string | null = null;
   return {
@@ -344,14 +345,14 @@ export function openaiToolChat(system: string, tool: ToolSpec, model = drawModel
             res = await call(`/responses/${res.id}`, null, 60_000, false);
           }
         } catch (e) {
-          if (attempt < DRAW_ATTEMPTS && e instanceof OpenAIError && (e.code === 'busy' || e.code === 'rate_limited')) { await wait(DRAW_RETRY_MS * attempt); continue; }
+          if (attempt < attempts && e instanceof OpenAIError && (e.code === 'busy' || e.code === 'rate_limited')) { await wait(DRAW_RETRY_MS * attempt); continue; }
           throw e;
         }
         usage = recordOpenAI('draw', model, res?.usage);
         const err = res?.error ?? {};
         const busy = res?.status === 'failed' && /overloaded|unavailable|rate_limit/i.test(`${err.type ?? ''} ${err.code ?? ''}`);
-        if (!busy || attempt >= DRAW_ATTEMPTS) break;
-        console.warn(`openai /responses: ${err.code ?? err.type}, retrying (attempt ${attempt + 1} of ${DRAW_ATTEMPTS})`);
+        if (!busy || attempt >= attempts) break;
+        console.warn(`openai /responses: ${err.code ?? err.type}, retrying (attempt ${attempt + 1} of ${attempts})`);
         await wait(Math.max(Number(err.headers?.['retry-after-ms']) || 0, DRAW_RETRY_MS * attempt));
       }
       if (res?.status !== 'completed') {
