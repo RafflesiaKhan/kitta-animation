@@ -1,3 +1,4 @@
+import { isRigMove } from '../shared/catalog';
 import { isAgeGroup } from '../shared/age';
 import express from 'express';
 import multer from 'multer';
@@ -43,7 +44,7 @@ function finalStandDuration(spans: { startMs: number; endMs: number }[], tags: P
   const commands = spans.map((span, i) => ({ ...span, tags: tags[i] }));
   // Let both transitions finish, even if a sit-down just began. Only body timing is needed here.
   const finalBody = marksFromDirections(commands, new Map(), Infinity).body?.at(-1);
-  if (!finalBody || finalBody.state !== 'sit' || !Number.isFinite(finalBody.endMs)) return 0;
+  if (!finalBody || (finalBody.state !== 'sit' && !isRigMove(finalBody.state)) || !Number.isFinite(finalBody.endMs)) return 0;
   const standingTick = Math.ceil(finalBody.endMs * FPS / 1000);
   return Math.floor(standingTick * 1000 / FPS) + 1;
 }
@@ -363,7 +364,7 @@ export function createApp(options: { backgroundsDir?: string } = {}) {
       for (const l of lines) wavs.push(await speakLine(provider, l, engine)); // sequential: kinder to free-tier limits
       const tags = prepared.map(p => p.tags);
       const lastBody = tags.flat().flatMap(tag => tag.exact && 'body' in tag.exact ? [tag.exact.body] : []).at(-1);
-      const finalStand = lastBody?.state === 'stand';
+      const finalStand = lastBody?.state === 'stand' || (lastBody && isRigMove(lastBody.state));
       const { path, durationMs, spans } = await concatWithGaps(wavs, undefined, finalStand ? spans => finalStandDuration(spans, tags) : undefined);
       const dialog = lines.map((l) => plainText(l.text)).join(' ');
       const cues = await runRhubarb(path, dialog || undefined);

@@ -82,6 +82,11 @@ const ARM = /^(arm|forearm|hand)-/;
 const clampScale = (v: number | undefined) => Math.min(1.25, Math.max(0.8, v ?? 1));
 
 export function viewForFrame(pack: SvgRigPack, character: Pick<SvgRigCharacter, 'view'>, frame: FrameState): SvgRigView {
+  if (frame.body?.action === 'turn') {
+    const index = Math.min(4, Math.floor(frame.body.progress * 5));
+    const turn = ['front','three-quarter-right','profile-right','three-quarter-right','front'] as const;
+    return pack.views[turn[index]] ?? pack.views.front;
+  }
   if (frame.facing && isStride(frame.body?.action)) return pack.views[`profile-${frame.facing}`] ?? pack.views.front;
   return pack.views[character.view ?? 'front'] ?? pack.views.front;
 }

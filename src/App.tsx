@@ -35,7 +35,18 @@ export function App() {
   const [step, setStep] = useState(0);
   const [aspect, setAspect] = useState<ExportFormat['aspect']>('16:9');
   const audioRef = useRef<HTMLAudioElement>(null); // the preview's audio, shared with the Animate timeline
-  const [state, setState] = useState<State>({ character: KIT, timeline: null, audioId: null, source: null, composition: DEFAULT_COMPOSITION });
+  const [state, setState] = useState<State>(() => {
+    try {
+      const draft = JSON.parse(sessionStorage.getItem('kitta.studio.v1') ?? 'null');
+      if (draft?.character && draft.audioId && Array.isArray(draft.timeline?.lines) && Array.isArray(draft.timeline?.cues)) return draft;
+    } catch { /* Storage can be disabled. */ }
+    return { character: KIT, timeline: null, audioId: null, source: null, composition: DEFAULT_COMPOSITION };
+  });
+  useEffect(() => {
+    if (!state.timeline || !state.audioId) return;
+    try { sessionStorage.setItem('kitta.studio.v1', JSON.stringify(state)); }
+    catch { /* In-memory editing remains available when the tab has no storage. */ }
+  },[state]);
   const [status, setStatus] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null); // how a directed script's directions were matched
@@ -77,7 +88,7 @@ export function App() {
       setStatus('Matching lips…');
       const cues = await api.lipsync(audioId);
       const timeline: Timeline = { durationMs, cues, lines: [{ text: '', startMs: 0, endMs: durationMs, expression: 'neutral', gesture: 'none' }] };
-      if (isSvgRig(state.character)) timeline.marks = { ...marksFromLines(timeline.lines), body: [] };
+      if (isSvgRig(state.character)) timeline.expressive = true;
       setState((s) => ({ ...s, audioId, timeline, source: 'upload' }));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));

@@ -11,7 +11,7 @@ vi.mock('../../src/Preview', () => ({
     return <div data-testid="preview-stub">{props.status}</div>;
   },
 }));
-afterEach(() => { lastProps = undefined; cleanup(); vi.resetAllMocks(); });
+afterEach(() => { sessionStorage.clear(); lastProps = undefined; cleanup(); vi.resetAllMocks(); });
 
 const defer = <T,>() => {
   let resolve!: (v: T) => void;

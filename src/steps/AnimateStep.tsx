@@ -1,6 +1,7 @@
+import { BodyLane, placeBody } from './BodyLane';
 import { useEffect, useMemo, useRef, useState, type DragEvent, type PointerEvent, type RefObject } from 'react';
-import { EXPRESSIONS, clampStageX, isArt, isSvgRig, isVector } from '../../shared/types';
-import { DEFAULT_COMPOSITION, type ActionMark, type AnyCharacter, type BackgroundRecord, type BodyMark, type FrameState, type Marks, type StudioComposition, type Timeline } from '../../shared/types';
+import { EXPRESSIONS, isArt, isSvgRig, isVector } from '../../shared/types';
+import { DEFAULT_COMPOSITION, type ActionMark, type AnyCharacter, type BackgroundRecord, type FrameState, type Marks, type StudioComposition, type Timeline } from '../../shared/types';
 import { ALL_EXPRESSIONS, ALL_GESTURES, type AnyExpression } from '../../shared/catalog';
 import { actionsForLibrary, LEGACY_ACTION_IDS, parseActions, replaceActions, type Action as LibraryAction } from '../../shared/actions';
 import { CharacterView } from '../../shared/character/CharacterView';
@@ -32,16 +33,6 @@ const clock = (ms: number) => `${Math.floor(ms / 60000)}:${((ms / 1000) % 60).to
 const pct = (ms: number, total: number) => `${(100 * ms) / total}%`;
 const said = (text: string) => text.replace(/\[[^\]]*\]|<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim(); // words only, no pause or cue tags
 
-/** Recompute travel from the current stage placement after removing a mark. */
-function placeBody(marks: BodyMark[], startX: number): BodyMark[] {
-  let x = startX;
-  return marks.map((mark) => {
-    const fromX = x;
-    if (mark.state !== 'sit') x = mark.by === undefined ? mark.toX : clampStageX(fromX + mark.by);
-    return { ...mark, fromX, toX: x };
-  });
-}
-
 /** A palette tile: the user's own character showing that expression, or caught early in that action. */
 export function Tile({ character, kind, value, label, disabled, reason, onAdd }: { character: AnyCharacter; kind: Kind; value: AnyExpression | ActionId; label?: string; disabled?: boolean; reason?: string; onAdd?: () => void }) {
   const frame = kind === 'expression' ? { ...STILL, expression: value as AnyExpression } : { ...STILL, gesture: value as ActionId, gestureProgress: 0.25 };
@@ -59,6 +50,7 @@ export function Tile({ character, kind, value, label, disabled, reason, onAdd }:
 }
 
 export function AnimateStep({ character, timeline, audioUrl, audioRef, onMarks, composition = DEFAULT_COMPOSITION, onComposition = () => {} }: Props) {
+  const [palette,setPalette] = useState<HTMLDivElement|null>(null);
   const [now, setNow] = useState(0);
   const [wave, setWave] = useState<number[] | null>(null);
   const [selected, setSelected] = useState<{ kind: Kind; i: number } | null>(null);
@@ -219,9 +211,11 @@ export function AnimateStep({ character, timeline, audioUrl, audioRef, onMarks, 
             const capabilities = isVector(character) ? new Set(character.capabilities ?? []) : new Set<string>();
             const missing = a.needs.filter((need) => !capabilities.has(need));
             const reason = missing.length ? `Needs ${missing.join(', ')}, which this character does not have` : undefined;
-            return <Tile key={a.name} character={character} kind="action" value={a.name} label={a.label} disabled={!!reason} reason={reason} onAdd={() => !reason && add('action', a.name, at())} />;
+            return <Tile key={a.name} character={character} kind="action" value={a.name} label={a.name === 'starterWalk' ? 'Walk in place' : a.label} disabled={!!reason} reason={reason} onAdd={() => !reason && add('action', a.name, at())} />;
           })}
         </div>
+        <h3>Body moves</h3>
+        <div ref={setPalette}/>
         <p className="hint">Drag onto the timeline, or click to add at the playhead.</p>
       </section>
       <section className="panel timeline" data-testid="tracks">
@@ -254,20 +248,7 @@ export function AnimateStep({ character, timeline, audioUrl, audioRef, onMarks, 
               {marks.actions.map((a, i) => block('action', i, a.startMs, a.endMs, name(a.gesture)))}
             </div>
           </div>
-          <div className="track"><span className="track-label">Body</span>
-            <div className="lane" data-testid="row-body" onClick={seek}>
-              {body.map((mark) => {
-                const label = mark.state === 'sit' ? 'sit' : `${mark.state} → ${Number(mark.toX.toFixed(3))}`;
-                const remove = () => onMarks((m) => ({ ...m, body: placeBody(m.body?.filter((item) => item.startMs !== mark.startMs) ?? [], startX) }));
-                return <div key={mark.startMs} data-mark className="mark action" style={{ left: pct(mark.startMs, total), width: pct(mark.endMs - mark.startMs, total) }}>
-                  <button className="mark-body" title={label} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => {
-                    if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); remove(); }
-                  }}>{label}</button>
-                  <button className="mark-x" aria-label={`Remove ${label}`} onClick={(e) => { e.stopPropagation(); remove(); }}><Icon name="close" size={12} /></button>
-                </div>;
-              })}
-            </div>
-          </div>
+          <BodyLane palette={palette} character={character} body={body} startX={startX} total={total} onMarks={onMarks} at={at} seek={seek}/>
           <div className="playhead-area" aria-hidden><div className="playhead" style={{ left: pct(Math.min(now, total), total) }} /></div>
         </div>
       </section>

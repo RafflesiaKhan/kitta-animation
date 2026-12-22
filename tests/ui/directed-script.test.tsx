@@ -78,3 +78,14 @@ it('shows effective body destinations, removes marks, and offers the full rig pa
   fireEvent.click(within(body).getByRole('button', { name: 'Remove sit' }));
   expect(onMarks.mock.calls[1][0](withoutWalk).body).toEqual([]);
 });
+
+it('restores a saved studio timeline on remount',async()=>{
+  try {
+    sessionStorage.setItem('kitta.studio.v1',JSON.stringify({character:haru,audioId:'saved',source:'upload',
+      timeline:{durationMs:4000,lines:[],cues:[],marks:{actions:[],expressions:[],body:[{state:'jump',startMs:0,endMs:1000,fromX:.5,toX:.5}]}}}));
+    render(<App/>);
+    fireEvent.click(screen.getByRole('button',{name:/3 Animate/}));
+    expect(within(await screen.findByTestId('row-body')).getByText('jump')).toBeTruthy();
+    expect(screen.getByLabelText('Selected body move')).toBeTruthy();
+  } finally {sessionStorage.clear()}
+});

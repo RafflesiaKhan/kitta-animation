@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ALL_EXPRESSIONS, ALL_GESTURES } from '../shared/catalog';
+import { RIG_MOVES, ALL_EXPRESSIONS, ALL_GESTURES } from '../shared/catalog';
 import { parsePerformance, type CastMember, type Performance, type PerformanceInput } from '../shared/performance';
 import type { Project, ProjectScenePreview } from '../shared/projects';
 import { ScenePlayer } from './ScenePreview';
@@ -37,7 +37,7 @@ function example(cast: CastMember[]) {
     : first + '\n[ex: happy] This is very good!';
 }
 
-const actions = [...ALL_GESTURES, 'walk left', 'walk right', 'run right', 'tiptoe left', 'sit', 'stand'];
+const actions = [...ALL_GESTURES, ...RIG_MOVES, 'walk left', 'walk right', 'run right', 'tiptoe left', 'sit', 'stand'];
 
 export function PerformanceEditor({ project, saved, preview, busy, onDirty, onSave, onLoad, onRender, video }: Props) {
   const [draft, setDraft] = useState(() => draftFor(project, saved));

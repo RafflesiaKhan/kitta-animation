@@ -1,4 +1,4 @@
-import { ALL_EXPRESSIONS, ALL_GESTURES, normalizeId, type AnyExpression } from './catalog';
+import { isRigMove, type RigMove, ALL_EXPRESSIONS, ALL_GESTURES, normalizeId, type AnyExpression } from './catalog';
 import { clampStageX, EXPRESSIONS, GESTURES, SIT_TRANSITION_MS } from './types';
 import type { ActionMark, BodyMark, Expression, Marks } from './types';
 import { ACTION_MS, addAction, addExpression } from './marks';
@@ -14,6 +14,7 @@ export type BodyTag =
   | { state: Movement; to: number }
   | { state: Movement; by: number }
   | { state: 'sit' }
+  | { state: RigMove }
   | { state: 'stand' };
 export type Exact = { expression: AnyExpression } | { gesture: string } | { body: BodyTag } | { unknown: true };
 /** at: how far through the line's spoken words the direction sits, 0..1. */
@@ -58,6 +59,7 @@ const STAGE_TARGETS: Record<string, number> = { left: 0.2, center: 0.5, right: 0
 
 function bodyOf(phrase: string): BodyTag | null {
   const command = phrase.toLowerCase();
+  if (isRigMove(command)) return { state: command };
   if (command === 'sit' || command === 'stand') return { state: command };
   const movement = command.match(/^(walk|run|tiptoe)\s+(left|right|to\s+(left|center|right|[+-]?(?:\d+(?:\.\d+)?|\.\d+)))$/);
   if (!movement) return null;
@@ -324,6 +326,11 @@ function scheduleBody(commands: BodyCommand[], durationMs: number, startX: numbe
     const naturalEnd = Math.min(lineEndMs, commands[i + 1]?.startMs ?? durationMs);
     const endMs = Math.min(durationMs, Math.max(startMs + 600, naturalEnd));
     if (endMs - startMs < 300) continue;
+    if (!('by' in body || 'to' in body)) {
+      marks.push({startMs,endMs,state:body.state,fromX:x,toX:x});
+      availableMs = endMs;
+      continue;
+    }
     const relative = 'by' in body;
     const toX = clampStageX(relative ? x + body.by : body.to);
     marks.push({ startMs, endMs, state: body.state, fromX: x, toX, ...(relative ? { by: body.by } : {}) });

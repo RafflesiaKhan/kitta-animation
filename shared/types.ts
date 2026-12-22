@@ -23,7 +23,7 @@ export const clampStageX = (x: number) => Math.max(0.1, Math.min(0.9, x));
 export const SIT_TRANSITION_MS = 1200;
 export interface Marks { expressions: ExpressionMark[]; actions: ActionMark[]; body?: BodyMark[] }
 /** marks: absent = the lines' own expression and gesture drive the animation. */
-export interface Timeline { durationMs: number; cues: MouthCue[]; lines: Line[]; marks?: Marks }
+export interface Timeline { expressive?: boolean; durationMs: number; cues: MouthCue[]; lines: Line[]; marks?: Marks }
 // fromExpression/blend animate the change into `expression` (blend 0 = still fromExpression, 1 = fully expression);
 // glance is an idle side-look between lines, -1 (left) .. 1 (right). All three are optional: absent = settled, looking ahead.
 // Natural motion (optional, absent = still): nod = head dip on stressed syllables (px), tilt = head tilt (deg),

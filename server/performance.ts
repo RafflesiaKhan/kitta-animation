@@ -4,7 +4,7 @@ import { actorMarks, parsePerformance, performanceTracks, recordingSpans, Script
   type PerformanceInput, type Span } from '../shared/performance';
 import type { Episode, MediaAsset, Project, ProjectScene } from '../shared/projects';
 import { motionFraming } from '../shared/types';
-import { canDraw, legacyExpression, legacyGesture } from '../shared/catalog';
+import { isRigMove, canDraw, legacyExpression, legacyGesture } from '../shared/catalog';
 import { SIT_TRANSITION_MS } from '../shared/types';
 import { TRANSITION_MS } from '../shared/timeline';
 import { concatWithGaps, normalizeAudio, MAX_AUDIO_MS, AudioError } from './audio';
@@ -59,6 +59,8 @@ export async function buildPerformance(input: PerformanceInput, project: Project
         const fallback = legacyGesture(exact.gesture);
         warnings.add(prefix + (fallback && caps.gestures.has(fallback) ? ' uses ' + fallback + '.' : ' is unavailable.'));
       }
+      if ('body' in exact && isRigMove(exact.body.state) && !caps.body.has(exact.body.state))
+        warnings.add(prefix + ' requires a reference SVG character.');
       if ('body' in exact && ['sit', 'stand'].includes(exact.body.state) && !caps.body.has('sit'))
         warnings.add(prefix + ' needs a seated rig.');
     }
@@ -85,6 +87,7 @@ export async function buildPerformance(input: PerformanceInput, project: Project
     const marks = actorMarks(actor, lines, timing, Infinity);
     const last = marks.body?.at(-1);
     const stand = last?.state === 'sit' && Number.isFinite(last.endMs) ? last.endMs + 34 : 0;
+    if (last && isRigMove(last.state) && source !== 'recording') return last.endMs + 34;
     // Recordings report trailing cues individually, independently of a clipped stand.
     if (source === 'recording' || !trailing.some(c => c.target === actor.id)) return stand;
     const end = timing.at(-1)!.endMs;
@@ -114,6 +117,11 @@ export async function buildPerformance(input: PerformanceInput, project: Project
       spans = recordingSpans(lines, durationMs);
       if (lines.slice(1).some(l => l.start === undefined)) warnings.add('Speaker boundaries are estimated. Add [at: seconds] to each line to correct them.');
       for (const cue of trailing) warnings.add('“' + cue.phrase + '” starts at the end of the recording. Move it earlier to fit.');
+      for (const actor of cast) {
+        for (const m of actorMarks(actor,lines,spans,Infinity).body ?? []) {
+          if (isRigMove(m.state) && m.endMs > durationMs) warnings.add(actor.name+' · '+m.state+' is clipped by the end of the recording.');
+        }
+      }
       if (minimum(spans) > durationMs) warnings.add('Leave time in the recording for the final stand-up.');
     } else if (saved) {
       path = audioPath(saved.id)!;

@@ -1,3 +1,4 @@
+import { isRigMove } from './catalog';
 import { clampStageX, SIT_TRANSITION_MS, type BodyMark, type FrameState, type Timeline } from './types';
 import { analyzeSpeech, beatLevel, blinkAt, drift, talkLevel } from './motion';
 import { expressionAt, lastExpressionChange, marksOf } from './marks';
@@ -58,12 +59,13 @@ function bodyAt(marks: BodyMark[], ms: number, durationMs: number, startX: numbe
   for (let j = 0; j <= i; j++) {
     const move = marks[j];
     fromX = stageX;
-    if (move.state !== 'sit') stageX = move.by === undefined ? move.toX : clampStageX(fromX + move.by);
+    if (move.state !== 'sit' && !isRigMove(move.state)) stageX = move.by === undefined ? move.toX : clampStageX(fromX + move.by);
   }
   if (ms >= mark.endMs) return { stageX };
   if (mark.state !== 'sit') {
     const length = mark.endMs - mark.startMs;
     const progress = (ms - mark.startMs) / length;
+    if (isRigMove(mark.state)) return {stageX,body:{action:mark.state,progress,durationMs:length}};
     return {
       stageX: fromX + (stageX - fromX) * progress,
       travelFraction: Math.abs(stageX - fromX),
@@ -105,7 +107,7 @@ export function frameAt(t: Timeline, ms: number, idleOffsetMs = 0, startX = 0.5)
   const talk = talkLevel(speech, ms);
 
   return {
-    ...(marks.body ? bodyAt(marks.body, ms, t.durationMs, startX) : {}),
+    ...(marks.body || t.expressive ? bodyAt(marks.body ?? [], ms, t.durationMs, startX) : {}),
     ...(action?.exact ? { exactGesture: true as const } : {}),
     timeMs: ms,
     expression,
