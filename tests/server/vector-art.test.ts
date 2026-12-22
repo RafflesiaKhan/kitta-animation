@@ -1,6 +1,23 @@
 import { describe, it, expect } from 'vitest';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { faceSheetPrompt, fitTo, frontPrompt } from '../../server/vector-art';
+import { basePrompt, posePrompt } from '../../shared/character/art';
+
+it.each([
+  ['child', '3 to 4'], ['teen', '5 to 5.5'], ['young-adult', '5.5 to 6.5'],
+  ['adult', '5.5 to 6.5'], ['older-adult', '5 to 6'],
+] as const)('uses only %s proportions across front, restyle, sheet and paint edits', (ageGroup, ratio) => {
+  const subject = { description: 'a teacher', ageGroup };
+  const reference = { data: Buffer.from(''), mimeType: 'image/png' };
+  const prompts = [frontPrompt(subject), frontPrompt({ ...subject, reference }), faceSheetPrompt(subject),
+    basePrompt(subject.description, 'flat cartoon', true, ageGroup), posePrompt('wave', ageGroup),
+    posePrompt('blink', ageGroup), posePrompt('angry', ageGroup)];
+  for (const prompt of prompts) {
+    expect(prompt).toContain(ratio + ' heads tall');
+    expect(prompt.toLowerCase()).toContain(ageGroup.replace('-', ' '));
+    expect(prompt).not.toMatch(/2\.5 heads|2\.3 heads|small body|large head|40 to 45%|mascot character|reinterpret a person/i);
+  }
+});
 
 describe('vector character pictures', () => {
   it('builds the front prompt from the English style, the description and the A-pose layout', () => {

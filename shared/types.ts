@@ -83,7 +83,7 @@ export const IMAGE_PROVIDERS: ImageProvider[] = ['gemini', 'openai'];
  * provider: the model family that painted it; its later poses use the same one (absent = gemini, for older characters).
  * mouthsMeasured: its mouths were measured in the pixels (absent for characters made before that, which can be re-measured).
  */
-export interface ArtCharacter { kind: 'art'; id: string; name: string; prompt: string; style: string; provider?: ImageProvider; mouthsMeasured?: boolean; mouthAnchor?: { x: number; y: number }; images: Partial<Record<ArtPose, ArtImage>> }
+export interface ArtCharacter { kind: 'art'; id: string; name: string; prompt: string; style: string; ageGroup?: import('./age').AgeGroup; provider?: ImageProvider; mouthsMeasured?: boolean; mouthAnchor?: { x: number; y: number }; images: Partial<Record<ArtPose, ArtImage>> }
 /**
  * A vector-avator character: one layered vector drawing (vector.json, stored next to meta.json) moved by a skeleton.
  * Unlike an art character it is drawn live (Canvas 2D) from the frame state, so it has no per-pose pictures.

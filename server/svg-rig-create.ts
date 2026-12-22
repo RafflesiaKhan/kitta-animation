@@ -1,3 +1,4 @@
+import { ageDesign, type AgeGroup } from '../shared/age';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
@@ -75,11 +76,12 @@ const DESIGN_TOOL: ToolSpec = {
     properties: {
       name: { type: 'string', description: 'A short name for the character.' },
       bodyFamily: { type: 'string', enum: ['human', 'upright-animal', 'quadruped', 'bird', 'other'] },
+      handPose: { type:'string', enum:['relaxed','holding','raised','joined','hidden'], description:'Report hands holding an object, raised, joined together, hidden or relaxed.' },
       symmetric: { type: 'boolean', description: 'true when mirroring the left-facing views gives correct right-facing views.' },
       design: { type: 'string', description: 'Silhouette, observed proportions, palette (hex), face, costume, asymmetric items.' },
       inferred: { type: 'string', description: 'What the reference does not show and what you assumed.' },
     },
-    required: ['bodyFamily', 'symmetric', 'design'],
+    required: ['bodyFamily', 'symmetric', 'design', 'handPose'],
   },
 };
 const PAINT_PROMPT = 'Repaint exactly this character full-body: standing relaxed, facing the viewer, arms at the sides, the whole figure from head to feet with a margin, plain white background. Keep the art style, colours, outlines, face and the proportions of every visible part; infer only what the picture does not show.';
@@ -108,7 +110,7 @@ const VIEW_TOOL: ToolSpec = {
   },
 };
 
-interface Design { name?: string; bodyFamily: string; symmetric: boolean; design: string; inferred?: string }
+interface Design { handPose?: string; name?: string; bodyFamily: string; symmetric: boolean; design: string; inferred?: string }
 
 /** Problems with one submitted view, in words the model can act on. */
 export function viewProblems(value: unknown, view: SvgRigViewId, sk?: Pick<RigSkeleton, 'waistY' | 'groundY'> | RigSkeleton): string[] {
@@ -206,17 +208,19 @@ export function rigJobFile(id: string, file: string): string | null {
   return existsSync(p) ? p : null;
 }
 
-export interface StartRigInput { name: string; description: string; provider: RigProvider; model: string; reference: Buffer; paintFront?: RigJob['paintFront']; painter?: ImageProvider | null }
+export interface StartRigInput { ageGroup?: AgeGroup; name: string; description: string; provider: RigProvider; model: string; reference: Buffer; paintFront?: RigJob['paintFront']; painter?: ImageProvider | null }
 
 /** `reference` is a PNG (the route converts uploads). The model must be one rigModels() offers. */
 export async function startRigJob(inp: StartRigInput): Promise<RigJob> {
+  if (inp.ageGroup && inp.ageGroup !== 'auto' && (inp.paintFront === 'never' || !(inp.painter === undefined ? imageProviders().length : inp.painter && imageProviders().includes(inp.painter))))
+    throw new StopError('Choose an available painter for the selected age.');
   if (!rigModels().some((m) => m.provider === inp.provider && m.model === inp.model)) throw new RigJobError('bad_model');
   const id = randomUUID();
   await mkdir(workOf(id), { recursive: true });
   await writeFile(join(workOf(id), 'reference.png'), inp.reference);
   const now = new Date().toISOString();
   const job: RigJob = {
-    id, name: inp.name || 'New character', description: inp.description, provider: inp.provider, model: inp.model, stage: 'design',
+    id, name: inp.name || 'New character', description: inp.description, ageGroup: inp.ageGroup, provider: inp.provider, model: inp.model, stage: 'design',
     viewsDone: [], viewsPlanned: ['front', 'three-quarter-left', 'profile-left', 'back'], calls: 0, repairs: 0, input: 0, output: 0, cost: 0,
     paintFront: inp.paintFront ?? 'auto', painter: inp.painter === undefined ? imageProviders()[0] ?? null : inp.painter,
     painted: false, hasOverlay: false, hasCheck: false, hasSheet: false, startedAt: now, updatedAt: now,
@@ -322,7 +326,9 @@ async function run(id: string, signal: AbortSignal): Promise<void> {
     await trackUsage((e) => { job.cost += e.cost ?? 0; job.input += e.input ?? 0; job.output += e.output ?? 0; }, async () => {
       const reference = await readFile(join(work, 'reference.png'));
       const refBlock: ChatBlock = { type: 'image', png: reference };
-      const notes = job.description ? `\n\nThe person's notes about the character: ${job.description}` : '';
+      const changeAge = !!job.ageGroup && job.ageGroup !== 'auto';
+      const age = changeAge ? ageDesign(job.ageGroup) : 'Preserve the age in the reference.';
+      const notes = '\n\n' + age + (job.description ? `\n\nThe person's notes about the character: ${job.description}` : '');
 
       // 1. design
       let design: Design;
@@ -332,6 +338,8 @@ async function run(id: string, signal: AbortSignal): Promise<void> {
         await save({ stage: 'design' });
         const chat = chatFor(job.provider, `${skill('SKILL.md', 'reference-to-design.md')}\n\nAnswer by calling describe_character exactly once.`, DESIGN_TOOL, job.model);
         design = await send(chat, [refBlock, { type: 'text', text: `Describe the character in this reference picture.${notes}` }]) as unknown as Design;
+        if (design?.bodyFamily === 'human' && !['relaxed','holding','raised','joined','hidden'].includes(design.handPose ?? ''))
+          throw new StopError('The model did not identify the hand pose. Resume to try again.');
         if (typeof design?.design !== 'string') throw new StopError('The model did not describe the character. Resume to try again.');
         await writeFile(designPath, JSON.stringify(design, null, 2));
         const planned = design.symmetric === false ? ['front', 'three-quarter-left', 'three-quarter-right', 'profile-left', 'profile-right', 'back'] : job.viewsPlanned;
@@ -340,7 +348,8 @@ async function run(id: string, signal: AbortSignal): Promise<void> {
       if (design.bodyFamily !== 'human' && design.bodyFamily !== 'upright-animal') {
         throw new StopError(`This looks like a ${design.bodyFamily} character. Only people and two-legged animals are supported for now.`);
       }
-      const designText = `Character design (follow it):\n${design.design}${design.inferred ? `\nInferred: ${design.inferred}` : ''}${notes}`;
+      const posed = ['holding','raised','joined'].includes(design.handPose ?? '');
+      const designText = `Use the supplied picture for pose and proportions. Preserve identity and colours from these notes:\n${design.design}${design.inferred ? `\nInferred: ${design.inferred}` : ''}${notes}`;
 
       // 2 + 3. views, each validated and repaired; the front is also rendered and reviewed against the reference
       const art: Partial<Record<SvgRigViewId, ViewArt>> = {};
@@ -357,7 +366,7 @@ async function run(id: string, signal: AbortSignal): Promise<void> {
         const measure = async (png: Buffer, stage: 'measure' | 'paint'): Promise<BodyMeasure> => {
           await save({ stage });
           const chat = chatFor(job.provider, skill('measure.md'), MEASURE_TOOL, job.model);
-          let value = await send(chat, [{ type: 'image', png }, { type: 'text', text: 'Measure the character in this picture.' }]);
+          let value = await send(chat, [{ type: 'image', png }, { type: 'text', text: 'Measure the character in this picture. ' + age }]);
           for (let i = 0; ; i++) {
             const problems = measureProblems(value);
             if (!problems.length) return value as unknown as BodyMeasure;
@@ -366,16 +375,18 @@ async function run(id: string, signal: AbortSignal): Promise<void> {
           }
         };
         const refPath = join(work, 'measure-reference.json');
-        const original: BodyMeasure = existsSync(refPath) ? JSON.parse(await readFile(refPath, 'utf8')) : await measure(reference, 'measure');
-        if (!existsSync(refPath)) await checkpoint(refPath, JSON.stringify(original));
-        await save({ visible: original.visible });
+        const repaint = changeAge || (posed && job.paintFront === 'auto' && !existsSync(refPath));
+        const original: BodyMeasure | undefined = repaint ? undefined : existsSync(refPath) ? JSON.parse(await readFile(refPath, 'utf8')) : await measure(reference, 'measure');
+        if (original && !existsSync(refPath)) await checkpoint(refPath, JSON.stringify(original));
+        await save({ visible: original?.visible, paintReason: changeAge ? 'age' : posed && job.paintFront === 'auto' ? 'posed' : undefined });
         const paintedPath = join(work, 'painted.png');
-        const shouldPaint = job.paintFront === 'always' || (job.paintFront === 'auto' && original.visible !== 'full');
+        const shouldPaint = changeAge || job.paintFront === 'always' || (job.paintFront === 'auto' && (posed || original?.visible !== 'full'));
         if (existsSync(paintedPath)) picture = await readFile(paintedPath);
         else if (!existsSync(measurePath) && shouldPaint && job.painter && imageProviders().includes(job.painter)) {
           await save({ stage: 'paint' });
           countCall();
-          const raw = await paint(job.painter, PAINT_PROMPT + '\n\n' + designText, [{ data: reference, mimeType: 'image/png' }], 'portrait', signal);
+          const prompt = changeAge ? 'Repaint this character full-body at the requested age, facing forward on white. Show head to feet with a margin. Keep the identity, colours and art style.' : PAINT_PROMPT;
+          const raw = await paint(job.painter, prompt + '\n\nPreserve identity and colours only. Ignore any pose or props in these notes: ' + design.design + notes + '\nRelax both arms down by the sides, with empty hands apart and no props. ' + age, [{ data: reference, mimeType: 'image/png' }], 'portrait', signal);
           picture = raw;
           if (!raw.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) {
             const img = await loadImage(raw);
@@ -387,14 +398,18 @@ async function run(id: string, signal: AbortSignal): Promise<void> {
           await save({ calls: job.calls + 1 });
         }
         const painted = existsSync(paintedPath);
+        if (!painted && (changeAge || (posed && job.paintFront === 'auto' && !existsSync(measurePath))))
+          throw new StopError('A relaxed full-body front is required. Restore the selected painter and resume.');
         await save({ painted });
         stop();
         let drawing: BodyMeasure;
         if (existsSync(measurePath)) drawing = JSON.parse(await readFile(measurePath, 'utf8'));
         else {
-          drawing = painted ? await measure(picture, 'paint') : original;
+          drawing = painted || !original ? await measure(picture, 'paint') : original;
+          if (repaint && drawing.visible !== 'full') throw new StopError('The painting was cropped. Retry with a full-body reference.');
           await checkpoint(measurePath, JSON.stringify(drawing));
         }
+        if (repaint) await save({visible:drawing.visible});
         // Both picture inputs are PNGs; IHDR contains their unscaled dimensions.
         skeleton = skeletonFromMeasure(drawing, picture.readUInt32BE(16) / picture.readUInt32BE(20));
         rest = restFromPosture(drawing.posture);
@@ -432,7 +447,9 @@ async function run(id: string, signal: AbortSignal): Promise<void> {
             { type: 'text', text: 'Your view as Kitta renders it: full body, happy, angry talking, surprised talking, waving, explaining. Compare it with the reference: likeness, proportions, detached or misplaced joints, wrong layering, mouths and hands. Call draw_view with the complete improved view (or the same one if it is right).' },
             { type: 'image', png: check },
             ...(overlay ? [{ type: 'text' as const, text: 'Compare the overlay with the measured joints and silhouette.' }, { type: 'image' as const, png: overlay }] : []),
-            { type: 'text', text: 'Original reference for likeness:' }, refBlock,
+            { type: 'text', text: age + ' Compare with this drawing reference for likeness:' },
+            { type: 'image', png: picture },
+            ...(!changeAge && !posed && picture !== reference ? [refBlock] : []),
           ], true);
           if (!viewProblems(reviewed, view, skeleton).length) accepted = artOf(reviewed);
           if (skeleton) {

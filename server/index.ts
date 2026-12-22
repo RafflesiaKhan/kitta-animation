@@ -1,3 +1,4 @@
+import { isAgeGroup } from '../shared/age';
 import express from 'express';
 import multer from 'multer';
 import { randomUUID } from 'node:crypto';
@@ -434,6 +435,8 @@ export function createApp(options: { backgroundsDir?: string } = {}) {
   app.post('/api/characters', (req, res) => {
     imageUpload.single('reference')(req, res, async (err) => {
       const ref = req.file;
+      const ageGroup = req.body?.ageGroup ?? 'auto';
+      if (!isAgeGroup(ageGroup)) return res.status(400).json({error:'Invalid age group.'});
       const description = typeof req.body?.description === 'string' ? req.body.description.trim() : '';
       const style = req.body?.style;
       const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
@@ -444,7 +447,7 @@ export function createApp(options: { backgroundsDir?: string } = {}) {
       if (err || (ref && !IMAGE_TYPES.includes(ref.mimetype))) return res.status(400).json({ error: 'Reference must be a PNG, JPEG or WebP image up to 10 MB.' });
       if ((!description && !ref) || description.length > 400 || name.length > 40 || !ART_STYLES.includes(style)) return res.status(400).json({ error: 'Invalid request' });
       try {
-        const character = await createCharacter({
+        const character = await createCharacter({ ageGroup,
           description, style, provider,
           name: name || description.split(/\s+/).slice(0, 3).join(' ') || 'My character',
           reference: ref ? { data: ref.buffer, mimeType: ref.mimetype } : undefined,
@@ -556,6 +559,8 @@ export function createApp(options: { backgroundsDir?: string } = {}) {
   app.post('/api/rig-jobs', (req, res) => {
     imageUpload.single('reference')(req, res, async (err) => {
       const ref = req.file;
+      const ageGroup = req.body?.ageGroup ?? 'auto';
+      if (!isAgeGroup(ageGroup)) return res.status(400).json({error:'Invalid age group.'});
       const description = typeof req.body?.description === 'string' ? req.body.description.trim() : '';
       const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
       const provider = req.body?.provider === 'anthropic' || req.body?.provider === 'openai' ? req.body.provider : null;
@@ -564,13 +569,15 @@ export function createApp(options: { backgroundsDir?: string } = {}) {
       const paintFront = req.body?.paintFront ?? 'auto';
       const painters = imageProviders();
       const painter = req.body?.painter ?? painters[0] ?? null;
+      if (ageGroup !== 'auto' && (paintFront === 'never' || !painter))
+        return res.status(400).json({error:'Choosing an age requires a painter. Enable full-body painting or choose Auto for age.'});
       if (!['auto', 'always', 'never'].includes(paintFront) || (painter !== null && !painters.includes(painter)))
         return res.status(400).json({ error: 'Invalid paint mode or unavailable painter.' });
       if (!provider || description.length > 400 || name.length > 40) return res.status(400).json({ error: 'Invalid request' });
       try {
         const reference = await toPng(ref.buffer, false).catch(() => null);
         if (!reference) return res.status(400).json({ error: 'That picture could not be read.' });
-        res.json({ job: await startRigJob({ name, description, provider, model, reference, paintFront, painter }) });
+        res.json({ job: await startRigJob({ ageGroup, name, description, provider, model, reference, paintFront, painter }) });
       } catch (e) {
         sendRigJobError(res, e);
       }
@@ -619,6 +626,8 @@ export function createApp(options: { backgroundsDir?: string } = {}) {
   app.post('/api/vector-jobs', (req, res) => {
     imageUpload.single('reference')(req, res, async (err) => {
       const ref = req.file;
+      const ageGroup = req.body?.ageGroup ?? 'auto';
+      if (!isAgeGroup(ageGroup)) return res.status(400).json({error:'Invalid age group.'});
       const description = typeof req.body?.description === 'string' ? req.body.description.trim() : '';
       const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
       const providers = imageProviders();
@@ -630,7 +639,7 @@ export function createApp(options: { backgroundsDir?: string } = {}) {
       if (err || (ref && !IMAGE_TYPES.includes(ref.mimetype))) return res.status(400).json({ error: 'Reference must be a PNG, JPEG or WebP image up to 10 MB.' });
       if ((!description && !ref) || description.length > 400 || name.length > 40) return res.status(400).json({ error: 'Invalid request' });
       try {
-        const job = await startVectorJob({
+        const job = await startVectorJob({ ageGroup,
           description, imageProvider: provider,
           name: name || description.split(/\s+/).slice(0, 3).join(' ') || 'My character',
           reference: ref ? { data: ref.buffer, mimeType: ref.mimetype } : undefined,

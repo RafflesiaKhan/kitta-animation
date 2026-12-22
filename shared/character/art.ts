@@ -1,4 +1,5 @@
 import type { ArtPose, Expression } from '../types';
+import { ageDesign, type AgeGroup } from '../age';
 
 // Prompts for painting an AI character, Masko-style: one base image from the description, then every
 // expression and action as an edit of that base, so the character stays the same from pose to pose.
@@ -38,16 +39,18 @@ const ACTION: Record<Exclude<ArtPose, Expression | 'blink'>, string> = {
 };
 
 /** Prompt for the base (neutral) image; with a reference picture the model redraws that character instead. */
-export function basePrompt(description: string, style: string, hasReference: boolean): string {
+export function basePrompt(description: string, style: string, hasReference: boolean, ageGroup: AgeGroup = 'auto'): string {
   const who = hasReference
     ? `Redraw the character in the attached picture${description.trim() ? ` (${description.trim()})` : ''}`
     : `A ${description.trim()}`;
-  return `${who}, as a ${style} mascot character. ${FRAMING} ${FACE.neutral} with the mouth closed, drawn as one simple clear line, arms relaxed. ${BACKDROP}`;
+  const autoStyle = ageGroup === 'auto' ? ' For robots, animals and mascots, use a compact mascot design.' : '';
+  return `${who}, in ${style} style. ${ageDesign(ageGroup)}${autoStyle} ${FRAMING} ${FACE.neutral} with the mouth closed, drawn as one simple clear line, arms relaxed. ${BACKDROP}`;
 }
 
 /** Prompt for editing the base image into another pose. Mouths stay closed: the app animates speech on top. */
-export function posePrompt(pose: ArtPose): string {
-  if (pose === 'blink') return `${KEEP} Change only the eyes: both eyes fully closed, mid-blink. ${MOUTH}`;
-  if (pose in ACTION) return `${KEEP} Change the pose to ${ACTION[pose as keyof typeof ACTION]}. Keep the face neutral. ${MOUTH} Keep the character as close as possible to the same size and position.`;
-  return `${KEEP} Change only the face to look ${FACE[pose as Expression]}. ${MOUTH}`;
+export function posePrompt(pose: ArtPose, ageGroup?: AgeGroup): string {
+  const keep = ageGroup ? KEEP + ' ' + ageDesign(ageGroup) : KEEP;
+  if (pose === 'blink') return `${keep} Change only the eyes: both eyes fully closed, mid-blink. ${MOUTH}`;
+  if (pose in ACTION) return `${keep} Change the pose to ${ACTION[pose as keyof typeof ACTION]}. Keep the face neutral. ${MOUTH} Keep the character as close as possible to the same size and position.`;
+  return `${keep} Change only the face to look ${FACE[pose as Expression]}. ${MOUTH}`;
 }

@@ -144,7 +144,7 @@ beforeEach(() => {
   vi.mocked(paint).mockReset();
   script = {
     measure: () => full,
-    design: () => ({ name: 'Haru', bodyFamily: 'human', symmetric: true, design: 'Round head, teal kurta.', inferred: 'back' }),
+    design: () => ({ name: 'Haru', bodyFamily: 'human', symmetric: true, handPose:'relaxed', design: 'Round head, teal kurta.', inferred: 'back' }),
     view: (blocks) => art[viewOf(blocks) ?? 'front'],
   };
   setRigChatForTests((_provider, _system, tool): ToolChat => {
@@ -179,6 +179,59 @@ const start = async (patch: Partial<Parameters<typeof startRigJob>[0]> = {}) => 
 };
 
 describe('svg rig generation job', () => {
+  it.each(['child', 'teen', 'young-adult', 'adult', 'older-adult'] as const)('paints before measuring and reviews the %s painting after resume', async ageGroup => {
+    const painting = Buffer.from(new Resvg('<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"/>').render().asPng());
+    vi.mocked(paint).mockResolvedValue(painting);
+    script.measure = () => { throw new AnthropicError('no_credit'); };
+    const { id } = await start({ ageGroup });
+    expect(await settle(id)).toMatchObject({ stage: 'failed', ageGroup, painted: true });
+    script.measure = () => full;
+    await resumeRigJob(id);
+    expect(await settle(id)).toMatchObject({ stage: 'done', ageGroup });
+    expect(paint).toHaveBeenCalledTimes(1);
+    const label = ageGroup.replace('-', ' ');
+    expect(vi.mocked(paint).mock.calls[0][1].toLowerCase()).toContain(label);
+    for (const { tool, blocks } of calls) {
+      expect(blocks.filter(b => b.type === 'text').map(b => b.text).join(' ').toLowerCase()).toContain(label);
+      if (tool !== 'describe_character') {
+        expect(blocks).toContainEqual({ type: 'image', png: painting });
+        expect(blocks).not.toContainEqual({ type: 'image', png });
+      }
+    }
+  }, 20000);
+
+  it('validates age on every route and rejects changing age without a painter before any call', async () => {
+    const app = createApp();
+    for (const path of ['characters', 'vector-jobs', 'rig-jobs']) {
+      const r = await request(app).post('/api/' + path).field('ageGroup', 'senior');
+      expect(r.status).toBe(400);
+      expect(r.body.error).toMatch(/age group/i);
+    }
+    for (const mode of ['never', 'auto']) {
+      if (mode === 'auto') vi.mocked(imageProviders).mockReturnValue([]);
+      const r = await request(app).post('/api/rig-jobs').field('provider', 'anthropic').field('model', 'claude-opus-5-5')
+        .field('ageGroup', 'teen').field('paintFront', mode).attach('reference', png, 'reference.png');
+      expect(r.status).toBe(400);
+      expect(r.body.error).toMatch(/paint/i);
+    }
+    expect(calls).toHaveLength(0);
+  });
+
+  it('only measures the relaxed painting, and rejects a cropped one', async () => {
+    script.design = () => ({bodyFamily:'human',symmetric:true,design:'Teacher',handPose:'raised'});
+    const painting = Buffer.from(new Resvg('<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"/>').render().asPng());
+    vi.mocked(paint).mockResolvedValue(painting);
+    script.measure = () => partial;
+    expect(await settle((await start()).id)).toMatchObject({stage:'failed',message:expect.stringMatching(/cropped/i)});
+    expect(calls.filter(c=>c.tool==='measure_body').map(c=>c.blocks[0])).toEqual([{type:'image',png:painting}]);
+  });
+
+  it.each(['holding', 'raised', 'joined'])('relaxes %s hands before rigging a full-body picture', async handPose => {
+    script.design = () => ({ bodyFamily: 'human', symmetric: true, handPose, design: 'Teacher' });
+    vi.mocked(paint).mockResolvedValue(png);
+    expect(await settle((await start()).id)).toMatchObject({ stage: 'done', painted: true, paintReason: 'posed' });
+    expect(vi.mocked(paint).mock.calls[0][1]).toMatch(/empty hands/i);
+  });
   it('offers only models whose provider has a key', () => {
     const models = rigModels();
     expect(models.length).toBeGreaterThan(0);
@@ -399,7 +452,7 @@ describe('svg rig generation job', () => {
     let release!: () => void;
     vi.mocked(readFile).mockImplementationOnce(() => new Promise<string>(resolve => { release = () => resolve(old); }));
     const delayedPoll = getRigJob(job.id);
-    finishDesign({ design: 'Haru', bodyFamily: 'human', symmetric: true });
+    finishDesign({ handPose:'relaxed', design: 'Haru', bodyFamily: 'human', symmetric: true });
     expect((await settle(job.id)).stage).toBe('done');
     await cancelRigJob(job.id); // joins the runner if its terminal write has just finished
     release();

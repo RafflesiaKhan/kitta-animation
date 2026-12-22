@@ -2,6 +2,7 @@ import type { Episode, EpisodeSceneInput, Project, ProjectCharacterInput, Projec
 import type { TtsProvider, VoiceStudioInfo } from '../shared/voices';
 import type { PerformanceInput } from '../shared/performance';
 import type { UsageReport } from '../shared/usage';
+import type { AgeGroup } from '../shared/age';
 import type { VectorJob } from '../shared/vector-job';
 import type { RigJob, RigModel, RigProvider } from '../shared/svg-rig-job';
 import type { SvgRigCharacter } from '../shared/svg-rig';
@@ -147,12 +148,13 @@ export async function deleteVectorCharacter(id: string): Promise<void> {
   if (!res.ok) throw new Error('Delete failed.');
 }
 
-export interface CreateCharacterInput { description: string; name: string; style: string; provider: ImageProvider; reference?: File }
+export interface CreateCharacterInput { ageGroup?: AgeGroup; description: string; name: string; style: string; provider: ImageProvider; reference?: File }
 
-export function createCharacter({ description, name, style, provider, reference }: CreateCharacterInput): Promise<ArtCharacter> {
+export function createCharacter({ ageGroup = 'auto', description, name, style, provider, reference }: CreateCharacterInput): Promise<ArtCharacter> {
   const form = new FormData();
   form.append('provider', provider);
   form.append('description', description);
+  form.append('ageGroup', ageGroup);
   form.append('name', name);
   form.append('style', style);
   if (reference) form.append('reference', reference);
@@ -290,7 +292,7 @@ export async function renderEpisodeScene(projectId: string, id: string): Promise
 }
 
 // ---------- vector characters created in the background ----------
-export interface CreateVectorInput { description: string; name: string; provider: ImageProvider; reference?: File }
+export interface CreateVectorInput { ageGroup?: AgeGroup; description: string; name: string; provider: ImageProvider; reference?: File }
 
 export const listVectorJobs = () => getJson<{ jobs: VectorJob[] }>('/api/vector-jobs').then((b) => b.jobs);
 export const getVectorJob = (id: string) => getJson<{ job: VectorJob }>(`/api/vector-jobs/${id}`).then((b) => b.job);
@@ -300,17 +302,18 @@ export async function discardVectorJob(id: string): Promise<void> {
   const res = await fetch(`/api/vector-jobs/${id}`, { method: 'DELETE' });
   if (!res.ok) throw new Error('Could not discard it.');
 }
-export function startVectorJob({ description, name, provider, reference }: CreateVectorInput): Promise<VectorJob> {
+export function startVectorJob({ ageGroup = 'auto', description, name, provider, reference }: CreateVectorInput): Promise<VectorJob> {
   const form = new FormData();
   form.append('provider', provider);
   form.append('description', description);
+  form.append('ageGroup', ageGroup);
   form.append('name', name);
   if (reference) form.append('reference', reference);
   return post<{ job: VectorJob }>('/api/vector-jobs', { body: form }).then((b) => b.job);
 }
 
 // ---------- reference-made SVG characters (server/svg-rig-storage.ts, server/svg-rig-create.ts) ----------
-export interface CreateRigInput {
+export interface CreateRigInput { ageGroup?: AgeGroup;
   description: string;
   name: string;
   provider: RigProvider;
@@ -335,11 +338,12 @@ export async function discardRigJob(id: string): Promise<void> {
   const res = await fetch(`/api/rig-jobs/${id}`, { method: 'DELETE' });
   if (!res.ok) throw new Error('Could not discard it.');
 }
-export function startRigJob({ description, name, provider, model, reference, paintFront, painter }: CreateRigInput): Promise<RigJob> {
+export function startRigJob({ ageGroup = 'auto', description, name, provider, model, reference, paintFront, painter }: CreateRigInput): Promise<RigJob> {
   const form = new FormData();
   form.append('provider', provider);
   form.append('model', model);
   form.append('description', description);
+  form.append('ageGroup', ageGroup);
   form.append('name', name);
   form.append('reference', reference);
   form.append('paintFront', paintFront);

@@ -38,6 +38,17 @@ afterEach(() => { delete process.env.GEMINI_API_KEY; });
 afterAll(() => { for (const id of created) rmSync(join(CHARACTERS_DIR, id), { recursive: true, force: true }); });
 
 describe('AI characters', () => {
+  it('preserves painted age in the library and when editing a saved pose', async () => {
+    gemini();
+    const c = (await create({ description: 'a teacher', style: 'anime', ageGroup: 'older-adult' })).body.character;
+    created.push(c.id);
+    const list = await request(app).get('/api/characters');
+    expect(list.body.characters.find((item: typeof c) => item.id === c.id).ageGroup).toBe('older-adult');
+    await request(app).post('/api/characters/' + c.id + '/poses/wave').expect(200);
+    const images = generateContent.mock.calls.filter(([req]) => req.config?.responseModalities?.includes('IMAGE'));
+    expect(images.length).toBe(2);
+    for (const [req] of images) expect(req.contents[0].parts.at(-1).text).toContain('5 to 6 heads tall');
+  }, 30000);
   it('creates a character with a transparent base image and a mouth box, then lists it', async () => {
     gemini();
     const r = await create({ description: 'a blue robot with an antenna', name: 'Robo', style: 'pixel art' });

@@ -45,6 +45,17 @@ beforeEach(() => {
 afterAll(() => { for (const id of made) rmSync(join(CHARACTERS_DIR, id), { recursive: true, force: true }); });
 
 describe('vector character job', () => {
+  it('resumes with the selected age through both vector pictures and drawing notes', async () => {
+    paintFaceSheet.mockRejectedValueOnce(new OpenAIError('busy'));
+    const { id } = await startVectorJob({ name: 'Kim', description: 'a teacher', ageGroup: 'teen', imageProvider: 'openai' });
+    made.push(id);
+    expect(await settle(id)).toMatchObject({ stage: 'failed', ageGroup: 'teen' });
+    await resumeVectorJob(id);
+    expect(await settle(id)).toMatchObject({ stage: 'done', ageGroup: 'teen' });
+    expect(paintFront.mock.calls[0][1].ageGroup).toBe('teen');
+    expect(paintFaceSheet.mock.calls[1][1].ageGroup).toBe('teen');
+    expect(drawVector.mock.calls[0][0].notes).toContain('5 to 5.5 heads tall');
+  });
   it('paints, draws and saves the character, tallying its cost', async () => {
     const job = await settle((await start()).id);
     expect(job).toMatchObject({ stage: 'done', hasFront: true, hasFace: true, hasCheck: true, round: 1, errors: 0 });

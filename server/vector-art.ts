@@ -4,6 +4,7 @@ import { createCanvas, loadImage } from '@napi-rs/canvas';
 import type { ImageProvider } from '../shared/types';
 import type { ImageInput } from './gemini';
 import { paint } from './images';
+import { ageDesign, type AgeGroup } from '../shared/age';
 
 // The pictures a vector character is drawn from (version 2 planning/vector-create-plan.md, step 3): a front standing
 // picture in A-pose (the 1024 × 1536 canvas of vector.json) and a face sheet, painted with the image provider from
@@ -16,6 +17,7 @@ export const FRONT_SIZE = [1024, 1536] as const;
 export const SHEET_SIZE = [1536, 1024] as const;
 
 export interface VectorArtInput {
+  ageGroup?: AgeGroup;
   /** What the person typed: who the character is. */
   description: string;
   /** A picture of the person's own character or logo to redraw (restyle) instead of inventing one. */
@@ -27,7 +29,9 @@ function characterSection(inp: VectorArtInput): string {
 
 ${inp.description.trim()}
 
-Draw exactly the kind of character described: a person stays a person, a robot stays a robot, an animal stays that animal. Do not apply the common style's rule that reinterprets people as animals or creatures. Keep the common style's proportions (2 to 2.5 heads tall), flat colours, eyes without highlights and thin same-hue boundary lines.`;
+Draw exactly the kind of character described: a person stays a person, a robot stays a robot, an animal stays that animal. Keep flat colours, eyes without highlights and thin same-hue boundary lines.
+${ageDesign(inp.ageGroup)}
+${!inp.ageGroup || inp.ageGroup === 'auto' ? 'Only for robots, animals and mascots: 2 to 2.5 heads tall, compact torso and short limbs.' : ''}`;
 }
 
 export function frontPrompt(inp: VectorArtInput): string {

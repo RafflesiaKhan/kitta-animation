@@ -9,6 +9,8 @@ export const RIG_RUNNING_STAGES: RigJobStage[] = ['design', 'measure', 'paint', 
 export type RigProvider = 'anthropic' | 'openai';
 
 export interface RigJob {
+  ageGroup?: import('./age').AgeGroup;
+  paintReason?: 'age' | 'posed';
   /** Also the id of the character it makes. */
   id: string;
   name: string;

@@ -120,17 +120,17 @@ export async function getLibraryCharacter(id: string): Promise<LibraryCharacter>
   return readMeta(id) as unknown as Promise<LibraryCharacter>;
 }
 
-export interface CreateInput { description: string; name: string; style: string; provider: ImageProvider; reference?: ImageInput }
+export interface CreateInput { description: string; name: string; style: string; provider: ImageProvider; reference?: ImageInput; ageGroup?: ArtCharacter['ageGroup'] }
 
 /** Paints the base character (its neutral pose) and saves it as a new library entry. */
-export async function createCharacter({ description, name, style, provider, reference }: CreateInput): Promise<ArtCharacter> {
-  const raw = await paint(provider, basePrompt(description, style, Boolean(reference)), reference ? [reference] : []);
+export async function createCharacter({ description, name, style, provider, reference, ageGroup }: CreateInput): Promise<ArtCharacter> {
+  const raw = await paint(provider, basePrompt(description, style, Boolean(reference), ageGroup), reference ? [reference] : []);
   const [source, png] = await Promise.all([toPng(raw, false), toPng(raw, true)]);
   const id = randomUUID();
   const dir = dirOf(id);
   await mkdir(dir, { recursive: true });
   await writeFile(join(dir, 'source.png'), source);
-  const c: ArtCharacter = { kind: 'art', id, name, prompt: description, style, provider, mouthsMeasured: true, images: {} };
+  const c: ArtCharacter = { kind: 'art', id, name, prompt: description, ageGroup, style, provider, mouthsMeasured: true, images: {} };
   return withLock(id, () => savePose(c, 'neutral', png));
 }
 
@@ -142,7 +142,7 @@ export async function generatePose(id: string, pose: ArtPose): Promise<ArtCharac
   // Same provider as the base picture; if its key is gone, any configured one (paint reports a missing key).
   const own = meta.provider ?? 'gemini';
   const provider = imageProviders().includes(own) ? own : imageProviders()[0] ?? own;
-  const png = await toPng(await paint(provider, posePrompt(pose), [{ data: source, mimeType: 'image/png' }]), true);
+  const png = await toPng(await paint(provider, posePrompt(pose, meta.ageGroup), [{ data: source, mimeType: 'image/png' }]), true);
   return withLock(id, async () => savePose(await readMeta(id), pose, png));
 }
 
