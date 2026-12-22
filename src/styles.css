@@ -347,3 +347,9 @@ main.animate .timeline { grid-column: 1 / -1; }
 @media (max-width:680px) {
   [data-testid="row-body"] :is(.mark-x,.mark-grip) {display:none}
 }
+.action-maker { margin:12px 0; }
+.action-maker .create-form { padding:16px; }
+.action-maker input,.action-maker textarea { min-width:0; max-width:100%; }
+.motion-compare { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.motion-compare figure { margin:0; text-align:center; }
+.motion-compare svg { width:100%; height:auto; background:var(--cream); }

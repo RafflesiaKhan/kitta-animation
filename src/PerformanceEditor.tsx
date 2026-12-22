@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { actionsForLibrary } from '../shared/actions';
 import { RIG_MOVES, ALL_EXPRESSIONS, ALL_GESTURES } from '../shared/catalog';
 import { parsePerformance, type CastMember, type Performance, type PerformanceInput } from '../shared/performance';
 import type { Project, ProjectScenePreview } from '../shared/projects';
@@ -37,9 +38,10 @@ function example(cast: CastMember[]) {
     : first + '\n[ex: happy] This is very good!';
 }
 
-const actions = [...ALL_GESTURES, ...RIG_MOVES, 'walk left', 'walk right', 'run right', 'tiptoe left', 'sit', 'stand'];
+const availableActions = () => [...actionsForLibrary().filter(a=>a.supports.includes('svg-rig')).map(a=>a.name), ...ALL_GESTURES, ...RIG_MOVES, 'walk left', 'walk right', 'run right', 'tiptoe left', 'sit', 'stand'];
 
 export function PerformanceEditor({ project, saved, preview, busy, onDirty, onSave, onLoad, onRender, video }: Props) {
+  const actions = availableActions();
   const [draft, setDraft] = useState(() => draftFor(project, saved));
   const [fileError, setFileError] = useState('');
   const editor = useRef<HTMLTextAreaElement>(null);

@@ -1,3 +1,4 @@
+import { actionFor } from './actions';
 import type { AnyExpression, BodyState } from './catalog';
 import type { SvgRigAction, SvgRigCharacter } from './svg-rig';
 export type Expression = 'neutral' | 'happy' | 'sad' | 'surprised' | 'angry' | 'excited' | 'thinking' | 'confused' | 'worried' | 'wink' | 'sleepy';
@@ -39,6 +40,8 @@ export interface FrameState {
   body?: { action: SvgRigAction; progress: number; durationMs: number };
   /** Exact script tags use the catalog fallback even if a vector library action shares the tag's name. */
   exactGesture?: true;
+  /** Unsaved action preview, never accepted from export requests. */
+  draftMotion?: import('./action-tracks').Tracks;
   timeMs?: number;
   expression: AnyExpression; mouth: MouthShape; gesture: Gesture; gestureProgress: number; gestureDurationMs?: number; blink: boolean; bob: number;
   fromExpression?: AnyExpression; blend?: number; glance?: number;
@@ -104,7 +107,7 @@ export const isStarter = (c: AnyCharacter): c is CharacterConfig => !('kind' in 
 /** A character in the on-disk library (data/characters). */
 /** Resolve only while authoring. Opening an existing export or scene keeps its stored crop. */
 export function motionFraming<T extends AnyCharacter | {artId:string; framing?: 'waist'|'full'}>(character:T, marks?:Marks): T {
-  if (!('walkIn' in character && character.walkIn) && !marks?.body?.length && !marks?.actions.some(a => ['starterWalk','jump','turn','reach','crouch','bow','recoil'].includes(a.gesture))) return character;
+  if (!('walkIn' in character && character.walkIn) && !marks?.body?.length && !marks?.actions.some(a => ['starterWalk','jump','turn','reach','crouch','bow','recoil'].includes(a.gesture) || actionFor(a.gesture)?.json.tracks?.some(t=>/^(leg-|shin-|foot-|body$)/.test(t.part)))) return character;
   if ('kind' in character && character.kind !== 'svg-rig') return character;
   if ('framing' in character && character.framing) return character;
   return { ...character, framing:'full' };

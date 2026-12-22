@@ -1,3 +1,5 @@
+import { actionFor } from './actions';
+import { actionProgress } from './action-tracks';
 import { legPose } from './gait';
 import { isStride, type FrameState } from './types';
 import type { RigClip, RigKey, RigPart, RigPose, RigProportions, RigShape, RigTransform, SvgRigAction, SvgRigCharacter, SvgRigExpression, SvgRigGesture, SvgRigPack, SvgRigView } from './svg-rig';
@@ -158,6 +160,17 @@ export function performancePose(pack: SvgRigPack, view: SvgRigView, frame: Frame
       if (id === 'body' || /^(leg|shin|foot)-/.test(id)) delete channels[id];
     }
     add(channels, true);
+  }
+  const custom = actionFor(frame.gesture);
+  const tracks = frame.draftMotion ?? (custom?.supports.includes('svg-rig') ? custom.json.tracks : undefined);
+  if (tracks) {
+    const p = frame.draftMotion ? frame.gestureProgress : actionProgress(custom!.play,custom!.duration,frame.gestureProgress,frame.gestureDurationMs ?? custom!.duration * 1000);
+    const channels:RigPose = {};
+    for (const {part,keys} of tracks) {
+      if (frame.body && /^(body|leg-|shin-|foot-)/.test(part)) continue;
+      channels[part] = sampleKeys(keys,p);
+    }
+    add(channels,true);
   }
   const talk = frame.talk ?? 0;
   if (frame.stageX !== undefined && frame.gesture === 'none' && talk > 0) {

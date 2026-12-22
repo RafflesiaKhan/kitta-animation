@@ -86,8 +86,8 @@ export async function buildPerformance(input: PerformanceInput, project: Project
   const minimum = (timing: Span[]) => Math.max(0, ...cast.map(actor => {
     const marks = actorMarks(actor, lines, timing, Infinity);
     const last = marks.body?.at(-1);
-    const stand = last?.state === 'sit' && Number.isFinite(last.endMs) ? last.endMs + 34 : 0;
-    if (last && isRigMove(last.state) && source !== 'recording') return last.endMs + 34;
+    const stand = last && (last.state === 'sit' || (source !== 'recording' && isRigMove(last.state)))
+      && Number.isFinite(last.endMs) ? last.endMs + 34 : 0;
     // Recordings report trailing cues individually, independently of a clipped stand.
     if (source === 'recording' || !trailing.some(c => c.target === actor.id)) return stand;
     const end = timing.at(-1)!.endMs;

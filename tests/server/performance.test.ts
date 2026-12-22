@@ -213,3 +213,11 @@ it('routes only dialogue to cast voices and reuses the saved audio for a new cam
   expect(preview.body.scene.shots).toHaveLength(1);
   expect(preview.body.audioUrl).toContain(record.audioAssetId);
 }, 30000);
+
+it('allows a full trailing gesture after a jump',async()=>{
+  const {api,path,input}=await setup();
+  input.script='[Mina] [ac: jump] Hi [ac: wave]';
+  const saved=await api.put(path+'/performance').send({input,revision:null}).expect(200);
+  const scene=saved.body.episodes[0].projectScene;
+  expect(scene.durationMs).toBeGreaterThanOrEqual(scene.performance.spans[0].endMs+ACTION_MS);
+});

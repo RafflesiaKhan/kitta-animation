@@ -1,3 +1,4 @@
+import { actionFor } from './actions';
 import { isRigMove, type RigMove, ALL_EXPRESSIONS, ALL_GESTURES, normalizeId, type AnyExpression } from './catalog';
 import { clampStageX, EXPRESSIONS, GESTURES, SIT_TRANSITION_MS } from './types';
 import type { ActionMark, BodyMark, Expression, Marks } from './types';
@@ -80,6 +81,7 @@ export function exactOf(d: Direction): Exact | null {
     if (ALL_GESTURES.includes(id)) return { gesture: id };
     const body = bodyOf(d.phrase.trim());
     if (body) return { body };
+    if (actionFor(id)?.supports.includes('svg-rig')) return { gesture:id };
   }
   return d.short ? { unknown: true } : null;
 }
@@ -274,7 +276,9 @@ export function marksFromDirections(lines: { startMs: number; endMs: number; tag
         } else {
           const exactGesture = tag.short || !GESTURES.some(id => id === exact.gesture);
           directed ||= exactGesture;
-          gestures.push({ startMs, endMs: startMs + ACTION_MS, gesture: exact.gesture, ...(exactGesture ? { exact: true } : {}) });
+          const saved = actionFor(exact.gesture);
+          const length = saved?.supports.includes('svg-rig') ? Math.round(saved.duration*1000) : ACTION_MS;
+          gestures.push({ startMs, endMs: startMs + length, gesture: exact.gesture, ...(exactGesture ? { exact: true } : {}) });
         }
       } else {
         const match = matches.get(directionKey(tag));

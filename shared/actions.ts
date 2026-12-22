@@ -1,3 +1,4 @@
+import { validateTracks, type Tracks } from './action-tracks';
 import explainJson from './vector-avator/motions/explain.json';
 import mbWaveJson from './vector-avator/motions/mb_wave.json';
 import nodJson from './vector-avator/motions/nod_surprise.json';
@@ -9,11 +10,14 @@ import { parseMotion, type Motion, type MotionJson } from './vector-avator/core/
 export type ActionPlay = 'once' | 'loop' | 'hold';
 export interface ActionSource { route?: string; model?: string; prompt?: string; [key: string]: unknown }
 export interface Action {
+  supports: ('vector'|'svg-rig')[];
   name: string; label: string; duration: number; play: ActionPlay; tags: string[]; needs: string[];
   source?: ActionSource | string; motion: Motion; json: ActionJson;
 }
 
 export interface ActionJson extends MotionJson {
+  supports?: ('vector'|'svg-rig')[];
+  tracks?: Tracks;
   play?: ActionPlay; tags?: string[]; needs?: string[]; source?: ActionSource | string;
 }
 
@@ -30,8 +34,15 @@ export function parseAction(value: unknown): Action {
   if (json.play !== undefined && json.play !== 'once' && json.play !== 'loop' && json.play !== 'hold') throw new Error(`action ${json.name}: play must be once, loop or hold`);
   if (json.tags !== undefined && (!Array.isArray(json.tags) || json.tags.some((x) => typeof x !== 'string'))) throw new Error(`action ${json.name}: tags must be strings`);
   if (json.needs !== undefined && (!Array.isArray(json.needs) || json.needs.some((x) => typeof x !== 'string'))) throw new Error(`action ${json.name}: needs must be strings`);
+  const supports = json.supports ?? ['vector'];
+  if (!Array.isArray(supports) || !supports.length || supports.some(k=>k!=='vector' && k!=='svg-rig'))
+    throw Error('Unsupported character type');
+  if (supports.includes('svg-rig')) {
+    if (json.duration > 15) throw Error('SVG actions are at most 15 seconds.');
+    validateTracks(json.tracks,json.play??'once');
+  }
   const motion = parseMotion(json as MotionJson);
-  return { name: json.name, label: json.label, duration: json.duration, play: json.play ?? 'once',
+  return { supports, name: json.name, label: json.label, duration: json.duration, play: json.play ?? 'once',
     tags: json.tags ?? [], needs: json.needs ?? [], source: json.source, motion, json: json as ActionJson };
 }
 

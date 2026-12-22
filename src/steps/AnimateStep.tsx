@@ -1,3 +1,4 @@
+import { NewAction } from './NewAction';
 import { BodyLane, placeBody } from './BodyLane';
 import { useEffect, useMemo, useRef, useState, type DragEvent, type PointerEvent, type RefObject } from 'react';
 import { EXPRESSIONS, isArt, isSvgRig, isVector } from '../../shared/types';
@@ -64,19 +65,20 @@ export function AnimateStep({ character, timeline, audioUrl, audioRef, onMarks, 
   useEffect(() => {
     Promise.resolve(api.listBackgrounds?.() ?? []).then(setBackgrounds, () => {});
   }, []);
-  useEffect(() => {
+  const refresh = () => {
     fetch('/api/actions').then((response) => response.ok ? response.json() : Promise.reject()).then((body: { actions?: unknown[]; errors?: string[] }) => {
       const actions = parseActions(body.actions ?? []);
       replaceActions(actions);
       setLibrary(actionsForLibrary());
       if (body.errors?.length) setNote(body.errors.join(' '));
     }).catch(() => {});
-  }, []);
+  };
+  useEffect(refresh, []);
   const rig = isSvgRig(character);
   const paletteExpressions = rig ? ALL_EXPRESSIONS : EXPRESSIONS;
   const paletteActions = isVector(character) ? library.filter((a) => a.name !== 'none' && a.name !== 'starterWalk') : library.filter((a) => (a.name === 'starterWalk' && !isArt(character)) || LEGACY_ACTION_IDS.includes(a.name as typeof LEGACY_ACTION_IDS[number]));
 
-  const rigActions = rig ? ALL_GESTURES : [];
+  const rigActions = rig ? [...ALL_GESTURES,...library.filter(a=>a.supports.includes('svg-rig')).map(a=>a.name)] : [];
   const startX = composition.placement.x;
   const body = useMemo(() => placeBody(marks?.body ?? [], startX), [marks?.body, startX]);
 
@@ -207,13 +209,15 @@ export function AnimateStep({ character, timeline, audioUrl, audioRef, onMarks, 
         </div>
         <h3>Actions</h3>
         <div className="triggers">
-          {rig ? rigActions.map((id) => <Tile key={id} character={character} kind="action" value={id} label={id} onAdd={() => add('action', id, at())} />) : paletteActions.map((a) => {
+          {rig ? rigActions.map((id) => <Tile key={id} character={character} kind="action" value={id} label={ALL_GESTURES.includes(id)?id:name(id, library)} onAdd={() => add('action', id, at())} />) : paletteActions.map((a) => {
             const capabilities = isVector(character) ? new Set(character.capabilities ?? []) : new Set<string>();
             const missing = a.needs.filter((need) => !capabilities.has(need));
-            const reason = missing.length ? `Needs ${missing.join(', ')}, which this character does not have` : undefined;
+            const reason = !a.supports.includes('vector') ? 'Only available on a reference SVG character' : missing.length ? `Needs ${missing.join(', ')}, which this character does not have` : undefined;
             return <Tile key={a.name} character={character} kind="action" value={a.name} label={a.name === 'starterWalk' ? 'Walk in place' : a.label} disabled={!!reason} reason={reason} onAdd={() => !reason && add('action', a.name, at())} />;
           })}
         </div>
+        <NewAction character={character} refresh={refresh}/>
+        {!rig && library.some(a=>a.supports.includes('svg-rig')) && <p className="hint">Reference SVG only · {library.filter(a=>a.supports.includes('svg-rig')).map(a=>a.label).join(', ')}</p>}
         <h3>Body moves</h3>
         <div ref={setPalette}/>
         <p className="hint">Drag onto the timeline, or click to add at the playhead.</p>

@@ -41,7 +41,7 @@ export function legacyGesture(id: string): string | null {
 }
 
 export function canDraw(c: AnyCharacter): { expressions: Set<string>; gestures: Set<string>; body: Set<BodyState> } {
-  if (isSvgRig(c)) return { expressions: new Set(ALL_EXPRESSIONS), gestures: new Set(ALL_GESTURES), body: new Set(BODY_STATES) };
+  if (isSvgRig(c)) return { expressions: new Set(ALL_EXPRESSIONS), gestures: new Set([...ALL_GESTURES,...actionsForLibrary().filter(a=>a.supports.includes('svg-rig')).map(a=>a.name)]), body: new Set(BODY_STATES) };
   let drawable: readonly string[] = LEGACY_ACTION_IDS;
   if (isArt(c)) {
     // The painted renderer also nods and hops the whole image without an action picture.
@@ -49,7 +49,7 @@ export function canDraw(c: AnyCharacter): { expressions: Set<string>; gestures: 
   } else if (isVector(c)) {
     const capabilities = new Set(c.capabilities);
     drawable = actionsForLibrary().filter(a => {
-      if (a.name === 'none' || a.name === 'starterWalk') return false;
+      if (!a.supports.includes('vector') || a.name === 'none' || a.name === 'starterWalk') return false;
       const fallback = legacyGesture(a.name);
       if (fallback) return fallback === a.name;
       return a.needs.every(need => capabilities.has(need));
