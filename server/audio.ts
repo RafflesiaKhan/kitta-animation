@@ -56,28 +56,27 @@ export async function withSpeechWav<T>(wavPath: string, fn: (path: string) => Pr
  * spans[i] is where clip i sits in the joined audio.
  */
 export async function concatWithGaps(
-  wavs: Buffer[],
+  wavs: Buffer[] | AsyncIterable<Buffer>,
   gapMs = 250,
   minimumDuration?: (spans: { startMs: number; endMs: number }[]) => number,
 ): Promise<{ path: string; durationMs: number; spans: { startMs: number; endMs: number }[] }> {
   const dir = await mkdtemp(join(tmpdir(), 'kitta-concat-'));
   const clips: { path: string; durationMs: number }[] = [];
   try {
-    for (let i = 0; i < wavs.length; i++) {
-      const raw = join(dir, `raw${i}.wav`);
-      await writeFile(raw, wavs[i]);
+    const spans: { startMs: number; endMs: number }[] = [];
+    let at = 0;
+    for await (const wav of wavs) {
+      const raw = join(dir, 'raw' + clips.length + '.wav');
+      await writeFile(raw, wav);
       // normalizeAudio gives us the format conversion and the duration probe; its output is only scratch here
       const id = `scratch-${randomUUID()}`;
       const n = await normalizeAudio(raw, id);
+      if (clips.length) at += gapMs;
       clips.push(n);
+      spans.push({ startMs: at, endMs: at + n.durationMs });
+      at += n.durationMs;
+      if (at > MAX_AUDIO_MS) throw new AudioError('too_long');
     }
-    const spans: { startMs: number; endMs: number }[] = [];
-    let at = 0;
-    clips.forEach((c, i) => {
-      if (i > 0) at += gapMs;
-      spans.push({ startMs: at, endMs: at + c.durationMs });
-      at += c.durationMs;
-    });
 
     const args = ['-y', '-loglevel', 'error'];
     clips.forEach((c) => args.push('-i', c.path));

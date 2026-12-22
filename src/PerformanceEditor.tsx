@@ -1,0 +1,180 @@
+import { useEffect, useRef, useState } from 'react';
+import { ALL_EXPRESSIONS, ALL_GESTURES } from '../shared/catalog';
+import { parsePerformance, type CastMember, type Performance, type PerformanceInput } from '../shared/performance';
+import type { Project, ProjectScenePreview } from '../shared/projects';
+import { ScenePlayer } from './ScenePreview';
+import './performance.css';
+
+interface Props {
+  project: Project;
+  saved?: Performance;
+  preview?: ProjectScenePreview;
+  busy: boolean;
+  onDirty: (dirty: boolean) => void;
+  onSave: (input: PerformanceInput) => void;
+  onLoad: () => void;
+  onRender: () => void;
+  video?: string;
+}
+
+function draftFor(project: Project, saved?: Performance): PerformanceInput {
+  if (saved) {
+    const { spans, warnings, audioKey, ...draft } = saved;
+    return draft;
+  }
+  const people = project.characters?.slice(0, 4) ?? [];
+  return {
+    cast: people.map(({ id, name }, i) => ({ id, name, x: (i + 1) / (people.length + 1), scale: .9, groundY: .97, flip: i >= people.length / 2 })),
+    script: '', followSpeaker: false, backgroundAssetId: project.assets.find(a => a.kind === 'image' || a.kind === 'svg')?.id ?? '',
+    source: 'silent', narratorId: '', recordingId: '',
+  };
+}
+
+function example(cast: CastMember[]) {
+  const [a, b] = cast;
+  const first = '[' + a.name + '] [ac: wave] Look at this!';
+  return b ? first + ' [react: ' + b.name + ', happy @50%]\n[' + b.name + '] Oh my God, this is [ex: happy] very good!'
+    : first + '\n[ex: happy] This is very good!';
+}
+
+const actions = [...ALL_GESTURES, 'walk left', 'walk right', 'run right', 'tiptoe left', 'sit', 'stand'];
+
+export function PerformanceEditor({ project, saved, preview, busy, onDirty, onSave, onLoad, onRender, video }: Props) {
+  const [draft, setDraft] = useState(() => draftFor(project, saved));
+  const [fileError, setFileError] = useState('');
+  const editor = useRef<HTMLTextAreaElement>(null);
+  const { cast, source, script } = draft;
+  const dirty = JSON.stringify(draft) !== JSON.stringify(draftFor(project, saved));
+  useEffect(() => {
+    onDirty(dirty);
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty, onDirty]);
+  const recordings = project.assets.filter(a => a.kind === 'audio');
+  const sets = project.assets.filter(a => a.kind === 'image' || a.kind === 'svg');
+  const update = (changes: Partial<PerformanceInput>) => setDraft(current => ({ ...current, ...changes }));
+  const changeActor = (id: string, changes: Partial<CastMember>) =>
+    update({ cast: cast.map(c => c.id === id ? { ...c, ...changes } : c) });
+  const actorName = (id: string) => cast.find(c => c.id === id)?.name;
+  let lines: ReturnType<typeof parsePerformance> = [];
+  let problem = '';
+  try {
+    lines = parsePerformance(script, cast);
+    if (source !== 'recording' && lines.some(l => l.start !== undefined)) problem = 'Only recordings use [at: seconds].';
+    if (source === 'voices' && lines.some(l => !l.actor) && !draft.narratorId) problem = 'Select a narrator voice below.';
+    if (source === 'recording' && !draft.recordingId) problem = 'Choose an audio file from Assets.';
+  } catch (error) { problem = (error as Error).message; }
+
+  function insert(tag: string) {
+    const area = editor.current!;
+    const start = area.selectionStart;
+    const prefix = script.slice(0, start);
+    const newSpeaker = !tag.includes(':') && prefix.split('\n').at(-1)?.trim();
+    const space = newSpeaker ? '\n' : prefix && !/\s$/.test(prefix) ? ' ' : '';
+    const before = prefix + space + '[' + tag + '] ';
+    update({ script: before + script.slice(area.selectionEnd) });
+    requestAnimationFrame(() => { area.focus(); area.setSelectionRange(before.length, before.length); });
+  }
+
+  return <div className="performance-editor">
+    <fieldset disabled={busy}>
+      <div className="perf-row"><h3>Direct a scene</h3>
+        {preview && <a className="perf-jump" href="#stage">View stage ↓</a>}
+        <select aria-label="Scene background" value={draft.backgroundAssetId} onChange={e => update({ backgroundAssetId: e.target.value })}>
+          {sets.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+        </select>
+      </div>
+      <div className="perf-row"><strong>Cast</strong>
+        {project.characters?.map(({ id, name }) => <label key={id}><input type="checkbox" checked={cast.some(c => c.id === id)}
+          onChange={e => update({ cast: e.target.checked ? [...cast, { id, name, x: .5, scale: .9, groundY: .97, flip: false }] : cast.filter(c => c.id !== id) })} /> {name}</label>)}
+      </div>
+      <details><summary>Position &amp; rename actors</summary>
+        {cast.map(c => <div className="perf-actor" key={c.id}>
+          <input aria-label="Script name" maxLength={100} value={c.name} onChange={e => changeActor(c.id, { name: e.target.value })}/>
+          {(['x', 'scale', 'groundY'] as const).map((field, i) => <label key={field}>{['Left / right', 'Size', 'Ground'][i]}
+            <input type="range" min={i === 1 ? .1 : 0} max={i === 1 ? 2 : 1} step=".01" value={c[field]}
+              onChange={e => changeActor(c.id, { [field]: Number(e.target.value) })} /></label>)}
+          <label><input type="checkbox" checked={c.flip} onChange={e => changeActor(c.id, { flip: e.target.checked })} /> Flip</label>
+        </div>)}
+      </details>
+      <div className="perf-row"><strong>Script</strong>
+        {!script && !!cast.length && <button className="pill" onClick={() => update({ script: example(cast) })}>Try example</button>}
+        <label className="pill perf-file">Import .txt<input type="file" accept=".txt,text/plain" onChange={async e => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          e.target.value = '';
+          try {
+            if (file.size > 120000) throw Error();
+            const text = (await file.text()).replace(/\r\n?/g, '\n');
+            if (text.length > 30000) throw Error();
+            if (!script || window.confirm('Replace this script with the imported text?')) update({ script: text });
+            setFileError('');
+          } catch { setFileError('Choose a UTF-8 text file under 30,000 characters.'); }
+        }}/></label>
+      </div>
+      <div className="perf-row">
+        <select aria-label="Insert speaker" value="" onChange={e => insert(e.target.value)}><option disabled value="">+ Speaker</option>
+          {cast.map(c => <option key={c.id}>{c.name}</option>)}<option>Narrator</option></select>
+        <select aria-label="Insert expression" value="" onChange={e => insert('ex: ' + e.target.value)}><option disabled value="">+ Face</option>
+          {ALL_EXPRESSIONS.map(a => <option key={a}>{a}</option>)}</select>
+        <select aria-label="Insert action" value="" onChange={e => insert('ac: ' + e.target.value)}><option disabled value="">+ Action</option>
+          {actions.map(a => <option key={a}>{a}</option>)}</select>
+        <select aria-label="Insert reaction" value="" onChange={e => insert('react: ' + e.target.value)}><option disabled value="">+ Reaction</option>
+          {cast.map(c => <optgroup key={c.id} label={c.name}>{[...new Set([...ALL_EXPRESSIONS, ...actions])].map(a =>
+            <option key={a} value={c.name + ', ' + a}>{a}</option>)}</optgroup>)}</select>
+        <select aria-label="Insert shot" value="" onChange={e => insert('camera: ' + e.target.value)}><option disabled value="">+ Shot</option>
+          <option>wide</option>{cast.map(c => <option key={c.id}>{c.name}</option>)}</select>
+      </div>
+      <textarea ref={editor} aria-label="Episode script" rows={7} maxLength={30000} value={script}
+        placeholder={'[' + (cast[0]?.name || 'Name') + '] Oh my God, this is [ex: happy] very good!'}
+        onChange={e => update({ script: e.target.value })} />
+      <small>One speech per line. Brackets direct the scene and stay out of the voiceover.</small>
+      {fileError && <p role="alert" className="error">{fileError}</p>}
+      {lines.some(l => l.cues.length > 0) && <details><summary>Adjust cue timing</summary>
+        <small>Timing follows text position until you set a percentage of the spoken line.</small>
+        {lines.flatMap((l, i) => [...l.cues].sort((a,b) => a.offset - b.offset).map((cue, j) => {
+          const tag = cue.token!.slice(0, -1).trimEnd().replace(/\s+@[\d.]+%$/, '');
+          const move = (timing: string) => update({ script: script.slice(0, cue.offset) + tag + timing + ']' + script.slice(cue.offset + cue.length) });
+          return <div className="perf-row" key={i + '-' + j}>
+            <label>{i+1} · {actorName(cue.target)} · {cue.phrase}
+              <input type="range" min="0" max="100" value={Math.round(cue.at * 100)} onChange={e => move(' @' + e.target.value + '%')} />
+            </label>{Math.round(cue.at * 100)}% <button className="pill" onClick={() => move('')}>Auto</button>
+          </div>;
+        }))}
+      </details>}
+      <label><input type="checkbox" checked={draft.followSpeaker} onChange={e => update({ followSpeaker: e.target.checked })}/> Follow the speaker with the camera</label>
+      <div className="perf-row"><strong>Sound</strong>
+        <select aria-label="Scene sound" value={source} onChange={e => update({ source: e.target.value as PerformanceInput['source'] })}>
+          <option value="silent">Silent rehearsal</option><option value="recording">Project recording</option><option value="voices">Cast voices</option>
+        </select>
+        {source === 'recording' && <select aria-label="Recording" value={draft.recordingId} onChange={e => update({ recordingId: e.target.value })}>
+          <option value="">Choose audio</option>{recordings.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select>}
+        {source === 'voices' && lines.some(l => !l.actor) && <select aria-label="Narrator voice" value={draft.narratorId} onChange={e => update({ narratorId: e.target.value })}>
+          <option value="">Narrator voice</option>{project.characters?.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select>}
+      </div>
+      <small>{source === 'recording' ? 'Import a voiceover in Assets. Add [at: 2.45] to mark a line start in seconds. Missing starts are estimated.'
+        : source === 'voices' ? 'Saving sends dialogue to configured voice providers and may cost credits. Visual edits reuse unchanged speech.'
+        : 'Estimated pacing with silent mouths. Add audio for lip sync.'}</small>
+      {!!problem && !!script && <p role="alert" className="error">{problem}</p>}
+      <div className="perf-row">
+        <button className="btn" disabled={!!problem} onClick={() => onSave(draft)}>{source === 'voices' ? 'Generate voices & save' : 'Save & preview'}</button>
+        {saved && dirty && <button className="pill" onClick={() => update(draftFor(project, saved))}>Discard edits</button>}
+      </div>
+    </fieldset>
+    <aside id="stage">
+      {preview && saved ? <>
+        <ScenePlayer scene={preview.scene} audioUrl={preview.audioUrl} performance={saved}/>
+        {saved.warnings.map(w => <p key={w}>{w}</p>)}
+        {dirty ? <p>Showing the saved version. Save your changes to update the preview and export.</p>
+          : <div className="perf-row"><button className="btn" disabled={busy} onClick={onRender}>Render scene</button>
+            {video && <a className="btn secondary" href={video} download="scene.mp4">Download MP4</a>}</div>}
+      </> : saved ? <button className="btn secondary" disabled={busy} onClick={onLoad}>Load saved scene</button>
+        : <div className="perf-empty">
+          <img alt="Selected set" src={'/api/projects/' + project.id + '/assets/' + draft.backgroundAssetId}/>
+          <p>Choose your cast and add dialogue. Save a rehearsal to see the action on this set.</p>
+        </div>}
+    </aside>
+  </div>;
+}

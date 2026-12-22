@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { closeSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
 import type { Episode, EpisodeScene, EpisodeSceneInput, MediaAsset, Project, ProjectCharacterInput, ProjectScene, ProjectVoice } from '../shared/projects';
@@ -18,6 +18,8 @@ import { CharacterError, getCharacter } from './characters';
 import { readRig } from './svg-rig-storage';
 import { rigOptions } from '../shared/svg-rig';
 import { actionFor } from '../shared/actions';
+import { ScriptError } from '../shared/performance';
+import { buildPerformance } from './performance';
 
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const mediaTypes: Record<string, MediaAsset['kind']> = {
@@ -247,7 +249,8 @@ export function projectRoutes(root = resolve('data/projects'), {
     if (!path || !asset || asset.kind === 'character') return res.status(404).end();
     res.set({ 'Content-Security-Policy': "sandbox; default-src 'none'", 'X-Content-Type-Options': 'nosniff' });
     if (asset.kind === 'svg') res.attachment(asset.name);
-    res.type(asset.mime).sendFile(resolve(path));
+    // Let Express check the requested filename without treating a hidden checkout as a hidden asset.
+    res.type(asset.mime).sendFile(basename(path), { root: dirname(resolve(path)) });
   });
   router.post('/:id/episodes', (req, res) => {
     const project = read(req.params.id);
@@ -317,6 +320,11 @@ export function projectRoutes(root = resolve('data/projects'), {
       });
       return { scene, audioPath: undefined, audioUrl: null };
     }
+    if (record.performance?.source === 'silent') {
+      const { title, durationMs, actors, shots } = record;
+      const scene = await hydrateScene({ title, durationMs, actors, shots, audioId: '', background: await setImage(set) });
+      return { scene, audioPath: undefined, audioUrl: null };
+    }
     const audio = project.assets.find(asset => asset.id === record.audioAssetId);
     const audioPath = audio?.kind === 'audio' && assetPath(project, audio);
     if (!audio || !audioPath) return;
@@ -327,6 +335,48 @@ export function projectRoutes(root = resolve('data/projects'), {
     const scene = await hydrateScene({ title, durationMs, actors, shots, audioId: audio.id, background });
     return { scene, audioPath, audioUrl: '/api/projects/' + project.id + '/assets/' + audio.id };
   };
+
+  const building = new Set<string>();
+  router.put('/:id/episodes/:episodeId/performance', async (req, res) => {
+    const project = read(req.params.id);
+    const episode = episodeFor(project, req.params.episodeId);
+    if (!project || !episode) return res.status(404).json({ error: 'Episode not found.' });
+    const old = episode.projectScene;
+    if (old && !('performance' in old && old.performance))
+      return res.status(409).json({ error: 'Create a new episode to direct a script.' });
+    if (building.has(episode.id) || req.body?.revision !== (old?.id ?? null))
+      return res.status(409).json({ error: 'Episode changed or busy. Load the latest version before saving.' });
+    const set = backgroundFor(project, req.body?.input?.backgroundAssetId);
+    if (!set) throw new ScriptError('Choose an image or SVG from this project.');
+    building.add(episode.id);
+    try {
+      await setImage(set);
+      const { record, media, usedIds } = await buildPerformance(req.body.input, project, episode, id => {
+        const asset = project.assets.find(a => a.id === id);
+        return asset?.kind === 'audio' ? assetPath(project, asset) : undefined;
+      });
+      const latest = read(project.id);
+      const target = episodeFor(latest, episode.id);
+      if (!latest || !target) return res.status(404).json({ error: 'Episode not found.' });
+      const cast = (p: Project) => usedIds.map(id => p.characters?.find(c => c.id === id));
+      const conflict = target.projectScene?.id !== old?.id || JSON.stringify(cast(project)) !== JSON.stringify(cast(latest));
+      // Keep finished dialogue even on conflict. Never replace the newer scene on that path.
+      if (conflict && media) {
+        const { audioKey, spans } = record.performance!;
+        media.asset.retry = { episodeId: episode.id, audioKey, spans, durationMs: record.durationMs };
+      }
+      const written = media && writeMedia(latest, media.asset, media.bytes);
+      if (media) latest.assets.push(media.asset);
+      if (!conflict) target.projectScene = record;
+      try { save(latest); }
+      catch (error) {
+        if (written) rmSync(written, { force: true });
+        throw error;
+      }
+      if (conflict) return res.status(409).json({ error: 'Episode or cast changed. Load the latest version before saving.' });
+      res.json(latest);
+    } finally { building.delete(episode.id); }
+  });
 
   router.put('/:id/episodes/:episodeId/scene', async (req, res) => {
     let project = read(req.params.id);
@@ -436,6 +486,7 @@ export function projectRoutes(root = resolve('data/projects'), {
   });
 
   router.use((error: unknown, _req: unknown, res: import('express').Response, next: import('express').NextFunction) => {
+    if (error instanceof ScriptError) return res.status(400).json({ error: error.message });
     if (error instanceof SetError) return res.status(409).json({ error: error.message });
     if (error instanceof MissingSceneCharacterError) return res.status(409).json({ error: error.message });
     if (error instanceof multer.MulterError) return res.status(400).json({ error: 'Upload one media file up to 100 MB.' });
