@@ -33,6 +33,12 @@ it.each([true, false])('frames a seated face after a speaker change with follow=
   expect(shots.at(-1)).toMatchObject({ name: 'Mina', startMs: 4000, zoom: 1.65, focusX: .3 });
   expect(shots.at(-1)!.focusY).toBeCloseTo(.95 - .36);
 });
+it('keeps the full body visible when a seated close-up would span a stand', () => {
+  const lines = parsePerformance('[Mina] [ac: sit] Please sit.\n[Mina] [camera: Mina] We should [ac: stand @25%] head out.\n[Mina] Bye.', cast);
+  const spans = [{ startMs: 0, endMs: 2000 }, { startMs: 2000, endMs: 6000 }, { startMs: 6000, endMs: 8000 }];
+  const { shots } = performanceTracks(cast, lines, spans, 8000, [], false);
+  expect(shots.at(-1)?.name).toBe('Wide');
+});
 it('resolves a saved long jump for the actor now playing it', () => {
   const timeline = JSON.parse(JSON.stringify({ durationMs: 11000, lines: [], cues: [], marks: marks('Yes! [action: jump] We won') }));
   const at = timeline.marks.body[0].startMs + 500;

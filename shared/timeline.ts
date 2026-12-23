@@ -50,6 +50,10 @@ function glanceAt(ms: number): number {
   return side * smooth(Math.min(1, into / 300, (GLANCE_MS - into) / 300));
 }
 
+export function standStartMs(mark: BodyMark, durationMs: number) {
+  return mark.standStartMs ?? (mark.endMs < durationMs ? mark.endMs - SIT_TRANSITION_MS : Infinity);
+}
+
 function bodyAt(marks: BodyMark[], ms: number, durationMs: number, startX: number): Pick<FrameState, 'stageX' | 'body' | 'facing' | 'stool' | 'travelFraction'> {
   const i = lastStartedIndex(marks, ms);
   const mark = marks[i];
@@ -80,7 +84,7 @@ function bodyAt(marks: BodyMark[], ms: number, durationMs: number, startX: numbe
       body: { action: mark.state, progress, durationMs: length },
     };
   }
-  const standStart = mark.standStartMs ?? (mark.endMs < durationMs ? mark.endMs - SIT_TRANSITION_MS : Infinity);
+  const standStart = standStartMs(mark, durationMs);
   if (ms >= standStart) return { stageX, stool: mark.stool !== false, body: { action: 'stand-up', progress: (ms - standStart) / SIT_TRANSITION_MS, durationMs: SIT_TRANSITION_MS } };
   const elapsed = ms - mark.startMs;
   if (elapsed < SIT_TRANSITION_MS) return { stageX, stool: mark.stool !== false, body: { action: 'sit-down', progress: elapsed / SIT_TRANSITION_MS, durationMs: SIT_TRANSITION_MS } };

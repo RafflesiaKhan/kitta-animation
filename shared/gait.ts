@@ -56,7 +56,7 @@ export function steps(frame: FrameState, length: number, toe: number) {
   return { left, right, drop: drop - flight, swing: Math.cos(phase * Math.PI) * weight * (run ? 36 : 20) };
 }
 
-export function legPose(view: SvgRigView, frame: FrameState, proportions: RigProportions, pose: RigPose, viewId: SvgRigViewId, restView: SvgRigView) {
+export function legPose(view: SvgRigView, frame: FrameState, proportions: RigProportions, pose: RigPose, viewId: SvgRigViewId) {
   const factor = Math.min(1.25, Math.max(0.8, proportions.legLength ?? 1));
   const part = (id: string) => view.parts.find((p) => p.id === id);
   const segments = (side: string) => {
@@ -98,10 +98,9 @@ export function legPose(view: SvgRigView, frame: FrameState, proportions: RigPro
     const top = degrees * (Math.atan2(upper.x, upper.y) - dir * thigh);
     const bottom = degrees * (Math.atan2(lower.x, lower.y) - dir * shin);
     const id = 'leg-' + side;
-    const hip = part(id), rest = restView.parts.find(p => p.id === id);
-    const shift = !fixed && hip && rest ? (rest.x - hip.x) * (proportions.torsoWidth ?? 1) * foot.stance : 0;
-    pose[id] = { rotate: top, x: shift };
+    pose[id] = { rotate: top };
     pose['shin-' + side] = { rotate: bottom - top };
     pose['foot-' + side] = { rotate: (fixed ? 0 : dir * foot.pitch) - bottom };
   }
+  if (!fixed) return gait;
 }

@@ -3,15 +3,15 @@ import { steps } from '../../shared/gait';
 import { poseRig } from '../../shared/svg-rig-eval';
 import { fixturePack } from '../../shared/svg-rig-fixture';
 import { SVG_RIG_VIEWS } from '../../shared/svg-rig';
-import { frameAt } from '../../shared/timeline';
+import { encodedFrameMs, frameAt } from '../../shared/timeline';
 import type { FrameState, Timeline } from '../../shared/types';
 
-const pack = fixturePack();
+import { restFromPosture } from '../../shared/svg-rig-measure';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { StudioFrame } from '../../shared/StudioFrame';
 import { STARTERS } from '../../shared/character/starters';
-import { encodedFrameMs } from '../../shared/timeline';
+const pack = fixturePack();
 
 it.each(['profile-left','profile-right'] as const)('faces forward through the entire profile jump in %s', view => {
   for (const progress of [.2,.3,.45,.5,.6,.8]) {
@@ -27,6 +27,26 @@ it.each(['profile-left','profile-right'] as const)('faces forward through the en
       for(const side of ['left','right']) {
         const direction = (view === 'profile-left' ? -1 : 1)*(flip ? -1 : 1);
         expect((x('shin-'+side)-x('leg-'+side))*direction).toBeGreaterThanOrEqual(-.001);
+      }
+    }
+  }
+});
+
+it('matches measured standing ankles on entry and exit, even with a lean and weight shift', () => {
+  const measured = fixturePack();
+  measured.views.front.rest = restFromPosture({ headTilt: 0, lean: 6, weightShift: -1 });
+  const rig = { framing: 'full' as const, proportions: { legLength: 1.15, torsoWidth: .9 } };
+  const rest = poseRig(measured, rig, still);
+  for (const facing of ['left', 'right'] as const) {
+    for (const progress of [0, 1]) {
+      const walking = poseRig(measured, rig, {
+        ...still, facing, travel: .68, body: { action: 'walk', progress, durationMs: 2000 },
+      });
+      for (const id of ['foot-left', 'foot-right']) {
+        const ankle = walking.find(p => p.id === id)!.matrix;
+        const idle = rest.find(p => p.id === id)!.matrix;
+        expect(ankle[4]).toBeCloseTo(idle[4]);
+        expect(ankle[5]).toBeCloseTo(idle[5]);
       }
     }
   }
