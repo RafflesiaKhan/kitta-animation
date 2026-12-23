@@ -1,7 +1,7 @@
 import { exactOf, marksFromDirections, type Placed } from './direction';
 import type { Shot } from './scene';
 import type { MouthCue, Timeline } from './types';
-import { frameAt } from './timeline';
+import { frameAt, standStartMs } from './timeline';
 
 export interface CastMember {
   id: string;
@@ -181,7 +181,8 @@ export function performanceTracks(cast: CastMember[], lines: ScriptLine[], spans
     const pose = track && frameAt(track, startMs, 0, cast[index].x);
     const seated = pose?.body?.action === 'seated';
     const moving = track?.marks?.body?.some(m =>
-      m.startMs < until && m.endMs > startMs && (m.state !== 'sit' || !seated));
+      m.startMs < until && m.endMs > startMs &&
+      (m.state !== 'sit' || !seated || standStartMs(m, durationMs) < until));
     if (!target && !moving) return;
     if (moving) focused = undefined;
     const actor = moving ? undefined : cast[index];
