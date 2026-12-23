@@ -1,5 +1,5 @@
 import type { FrameState } from './types';
-import type { RigPose, RigProportions, SvgRigView } from './svg-rig';
+import type { RigPose, RigProportions, SvgRigView, SvgRigViewId } from './svg-rig';
 
 // Independent implementation following the stance, toe release and hip reach
 // ideas in JDhruv14/line-art-animation, lib/gait.ts @ f9be468823ce9efa763be038dca1a90077d2404e.
@@ -19,36 +19,44 @@ export function sitting(frame: FrameState) {
 export function steps(frame: FrameState, length: number, toe: number) {
   const run = frame.body?.action === 'run',
     quiet = frame.body?.action === 'tiptoe';
-  const duty = run ? 0.39 : 0.61;
   const travel = frame.travel ?? 0;
-  const cycles = Math.max(1, Math.ceil(travel / (length * (quiet ? 0.64 : run ? 1.52 : 0.98))));
-  const period = travel / cycles;
-  const phase = (frame.body?.progress ?? 0) * cycles;
+  // Each leg alternates between fixed stage contacts. The first and last
+  // swings cover a half step, with both legs resting at the same endpoint.
+  const count = Math.max(1, Math.ceil(travel / (length * (quiet ? .40 : run ? .82 : .60))));
+  const stride = travel / count;
+  const phase = (frame.body?.progress ?? 0) * count;
+  const extent = run ? .56 : .44;
+  const clamp = (p: number) => Math.min(1, Math.max(0, p));
+  const strength = Math.min(1, stride / (length * .32));
+  const weight = strength * smooth(clamp(Math.min(phase, count - phase) / extent));
   const foot = (offset: number) => {
-    const t = (phase + offset) % 1;
-    const planted = t <= duty;
-    const swing = Math.max(0, (t - duty) / (1 - duty));
-    const pitch =
-      (quiet ? 10 : 0) +
-      22 * (planted ? smooth(Math.max(0, 1 + (t - duty) / 0.12)) : 1 - smooth(Math.min(1, swing * 2)));
+    const center = 2 * Math.floor((phase - offset + 1) / 2) + offset;
+    const start = Math.max(0, center - extent);
+    const end = Math.min(count, center + extent);
+    const from = Math.max(0, center - 1);
+    const to = Math.min(count, center + 1);
+    const swing = clamp((phase - start) / (end - start));
+    const planted = swing === 0 || swing === 1;
+    const release = smooth(clamp(1 + (phase - start) / .11)) * (1 - smooth(clamp(2 * swing)));
+    const pitch = weight * ((quiet ? 10 : 0) + 22 * release);
     const angle = pitch / degrees;
-    const x = period * (duty / 2 - t + smooth(swing)) + toe * (1 - Math.cos(angle));
-    const lift = toe * Math.sin(angle) + length * (run ? 0.32 : quiet ? 0.08 : 0.14) * Math.sin(Math.PI * swing) ** 2;
-    return { x, lift, pitch, planted };
+    const x = stride * (from + (to - from) * smooth(swing) - phase) + toe * (1 - Math.cos(angle));
+    const height = length * (run ? .32 : quiet ? .08 : .14) * strength * (to - from) / 2;
+    const lift = toe * Math.sin(angle) + height * Math.sin(Math.PI * swing) ** 2;
+    // Move between the standing and profile stance only while this foot swings.
+    const stance = (from === 0 ? 1 - smooth(swing) : 0) + (to === count ? smooth(swing) : 0);
+    return { x, lift, pitch, planted, stance };
   };
-  const left = foot(0),
-    right = foot(0.5);
-  const reach = length * 0.995;
-  const drop = Math.max(
-    0,
-    ...[left, right].map((f) => (f.planted ? length - Math.sqrt(Math.max(0, reach ** 2 - f.x ** 2)) - f.lift : 0)),
-  );
-  const half = phase % 0.5;
-  const flight = run && half > duty ? Math.sin((Math.PI * (half - duty)) / (0.5 - duty)) * 0.045 * length : 0;
-  return { left, right, drop: drop - flight, swing: Math.cos(phase * 2 * Math.PI) * (run ? 36 : 20) };
+  const left = foot(1), right = foot(0);
+  const reach = length * (1 - .005 * weight);
+  const drop = Math.max(0, ...[left, right].map(f =>
+    length - Math.sqrt(Math.max(0, reach ** 2 - f.x ** 2)) - f.lift));
+  const flight = run && !left.planted && !right.planted
+    ? Math.min(left.lift, right.lift) * .35 : 0;
+  return { left, right, drop: drop - flight, swing: Math.cos(phase * Math.PI) * weight * (run ? 36 : 20) };
 }
 
-export function legPose(view: SvgRigView, frame: FrameState, proportions: RigProportions, pose: RigPose) {
+export function legPose(view: SvgRigView, frame: FrameState, proportions: RigProportions, pose: RigPose, viewId: SvgRigViewId) {
   const factor = Math.min(1.25, Math.max(0.8, proportions.legLength ?? 1));
   const part = (id: string) => view.parts.find((p) => p.id === id);
   const segments = (side: string) => {
@@ -68,26 +76,31 @@ export function legPose(view: SvgRigView, frame: FrameState, proportions: RigPro
   const sittingDown = frame.stool !== undefined;
   const bendInPlace = frame.body?.action === 'crouch' || frame.body?.action === 'jump';
   const fixed = sittingDown || bendInPlace;
+  const profile = viewId === 'profile-left' ? -1 : viewId === 'profile-right' ? 1 : 0;
   const drop = bendInPlace ? Math.min(legs.a * .65, pose.body?.y ?? 0)
     : sittingDown ? legs.a * 0.94 * seat : gait.drop;
-  if (drop < 0 && bendInPlace) return; // airborne, keep the clip's leg pose
+  const airborne = drop < 0 && bendInPlace;
+  if (airborne && !profile) return; // keep the front and back clip silhouettes
   pose.body = { y: drop };
   for (const side of ['left', 'right'] as const) {
     const joint = segments(side);
     if (!joint) continue;
     const { a, b, upper, lower } = joint;
     const foot = gait[side];
-    const dir = fixed ? (side === 'left' ? -1 : 1) : direction;
+    const dir = fixed ? profile || (side === 'left' ? -1 : 1) : direction;
     const x = bendInPlace ? 0 : sittingDown ? a * 0.88 * seat : foot.x;
-    const y = factor * (upper.y + lower.y) - drop - (fixed ? 0 : foot.lift);
+    const tuck = airborne ? Math.min(-drop * .3, a * .25) : drop;
+    const y = factor * (upper.y + lower.y) - tuck - (fixed ? 0 : foot.lift);
     const dist = Math.max(Math.abs(a - b) + 0.001, Math.min(a + b, Math.hypot(x, y)));
     const bend = Math.acos(Math.max(-1, Math.min(1, (a * a + dist * dist - b * b) / (2 * a * dist))));
     const thigh = Math.atan2(x, y) + bend;
     const shin = Math.atan2(x - a * Math.sin(thigh), y - a * Math.cos(thigh));
     const top = degrees * (Math.atan2(upper.x, upper.y) - dir * thigh);
     const bottom = degrees * (Math.atan2(lower.x, lower.y) - dir * shin);
-    pose['leg-' + side] = { rotate: top };
+    const id = 'leg-' + side;
+    pose[id] = { rotate: top };
     pose['shin-' + side] = { rotate: bottom - top };
     pose['foot-' + side] = { rotate: (fixed ? 0 : dir * foot.pitch) - bottom };
   }
+  if (!fixed) return gait;
 }

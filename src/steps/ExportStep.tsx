@@ -1,3 +1,4 @@
+import { missingActions } from '../../shared/actions';
 import { useState } from 'react';
 import type { AnyCharacter, ExportFormat, StudioComposition, Timeline } from '../../shared/types';
 import { isStarter } from '../../shared/types';
@@ -41,6 +42,7 @@ export function ExportStep({ character, timeline, audioId, composition: supplied
     <div>
       <p className="eyebrow">Step 4</p>
       <h2>Export</h2>
+      {timeline && missingActions(timeline).map(id => <p role="alert" key={id}>{id} is unavailable. Export will skip this action.</p>)}
       <div className="formats" role="group" aria-label="Aspect ratio">
         <button className={`format${aspect === '16:9' ? ' active' : ''}`} aria-pressed={aspect === '16:9'} onClick={() => setAspect('16:9')}>
           <span className="shape wide" /><span><strong>Landscape</strong> <span className="hint">16:9</span></span>

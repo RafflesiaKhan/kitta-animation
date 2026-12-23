@@ -217,13 +217,41 @@ describe('svg rig generation job', () => {
     expect(calls).toHaveLength(0);
   });
 
-  it('only measures the relaxed painting, and rejects a cropped one', async () => {
-    script.design = () => ({bodyFamily:'human',symmetric:true,design:'Teacher',handPose:'raised'});
-    const painting = Buffer.from(new Resvg('<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"/>').render().asPng());
-    vi.mocked(paint).mockResolvedValue(painting);
-    script.measure = () => partial;
-    expect(await settle((await start()).id)).toMatchObject({stage:'failed',message:expect.stringMatching(/cropped/i)});
-    expect(calls.filter(c=>c.tool==='measure_body').map(c=>c.blocks[0])).toEqual([{type:'image',png:painting}]);
+  it('repaints a cropped result only on Resume and reuses the finished design', async () => {
+    script.design = () => ({ bodyFamily: 'human', symmetric: true, design: 'Teacher', handPose: 'raised' });
+    const cropped = Buffer.from(new Resvg('<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"/>').render().asPng());
+    vi.mocked(paint).mockResolvedValueOnce(cropped).mockResolvedValueOnce(png);
+    script.measure = blocks => blocks.some(b => b.type === 'image' && b.png.equals(cropped)) ? partial : full;
+    const { id } = await start();
+    const failed = await settle(id);
+    expect(failed.stage).toBe('failed');
+    expect(paint).toHaveBeenCalledTimes(1);
+    expect(calls.filter(c => c.tool === 'measure_body').map(c => c.blocks[0])).toEqual([{ type: 'image', png: cropped }]);
+    await resumeRigJob(id);
+    expect(await settle(id)).toMatchObject({ stage: 'done', painted: true });
+    expect(paint).toHaveBeenCalledTimes(2);
+    expect(calls.filter(c => c.tool === 'describe_character')).toHaveLength(1);
+    expect(failed.painted).toBe(false);
+    expect(failed.message).toMatch(/painting.*cropped.*resume.*paint again/i);
+    expect(failed.message).not.toMatch(/reference/i);
+  });
+
+  it('repaints a legacy cropped checkpoint on the first Resume without measuring it again', async () => {
+    const cropped = Buffer.from(new Resvg('<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"/>').render().asPng());
+    vi.mocked(paint).mockResolvedValueOnce(cropped).mockResolvedValueOnce(png);
+    script.measure = () => { throw new AnthropicError('no_credit'); };
+    const job = await settle((await start({ ageGroup: 'adult' })).id);
+    expect(job).toMatchObject({ stage: 'failed', painted: true });
+    const message = 'The painting was cropped. Retry with a full-body reference.';
+    writeFileSync(join(CHARACTERS_DIR, job.id, 'work', 'rig-job.json'), JSON.stringify({ ...job, message }));
+    script.measure = blocks => blocks.some(b => b.type === 'image' && b.png.equals(cropped)) ? partial : full;
+    await resumeRigJob(job.id);
+    expect(await settle(job.id)).toMatchObject({ stage: 'done', painted: true });
+    expect(paint).toHaveBeenCalledTimes(2);
+    expect(calls.filter(c => c.tool === 'describe_character')).toHaveLength(1);
+    expect(calls.filter(c => c.tool === 'measure_body').map(c => c.blocks[0])).toEqual([
+      { type: 'image', png: cropped }, { type: 'image', png },
+    ]);
   });
 
   it.each(['holding', 'raised', 'joined'])('relaxes %s hands before rigging a full-body picture', async handPose => {

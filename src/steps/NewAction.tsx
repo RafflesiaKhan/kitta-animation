@@ -1,3 +1,4 @@
+import { markActionDeleted } from '../../shared/actions';
 import { useEffect, useState } from 'react';
 import { SvgRigCharacterView } from '../../shared/character/SvgRigCharacter';
 import { fixturePack } from '../../shared/svg-rig-fixture';
@@ -90,6 +91,7 @@ export function NewAction({ character, refresh }: { character: AnyCharacter; ref
       if (!res.ok) throw Error(data.error);
       setReport(data);
       if (op === 'start') setDraft(blank);
+      if (op === 'delete' && job?.status === 'approved') markActionDeleted(job.name);
       if (['approve', 'rename', 'delete'].includes(op)) refresh();
     } catch (e) {
       setError((e as Error).message);

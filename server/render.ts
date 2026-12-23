@@ -93,7 +93,7 @@ async function encodeFrames(
 
 export async function renderVideo({ character, images = {}, timeline, audioPath, format, composition = { background: { kind: 'transparent' }, placement: { x: .5, bottom: 0, scale: 1, flip: false } }, background, outPath, onProgress }: RenderOptions): Promise<void> {
   const size = studioDimensions(format.aspect);
-  const source = (ms: number) => frameAt(timeline, ms, 0, composition.placement.x);
+  const source = (ms: number) => frameAt(timeline, ms, 0, composition.placement.x, character);
   const frameAtI = (i: number) => source((i * 1000) / FPS);
   // A vector character is drawn by a stateful stage (springs), stepped once per frame in order; no frame can be skipped.
   const stage = isVector(character) ? await openStage(character.id) : undefined;
@@ -127,13 +127,13 @@ export async function renderScene({ scene, images = {}, audioPath, outPath, onPr
     for (const a of scene.actors) {
       const stage = stages[a.id];
       if (!stage) continue;
-      stage.draw((clock) => frameAt(a.timeline, clock - a.idleOffsetMs, a.idleOffsetMs, a.x), msAt(i) + a.idleOffsetMs);
+      stage.draw((clock) => frameAt(a.timeline, clock - a.idleOffsetMs, a.idleOffsetMs, a.x, a.character), msAt(i) + a.idleOffsetMs);
       out[a.id] = stageDataUri(stage);
     }
     return out;
   };
   return encodeFrames([STAGE_W, STAGE_H], { aspect: '16:9', transparent: false }, audioPath, outPath, frameCount(scene.durationMs),
-    (i) => (vector ? String(i) : JSON.stringify([scene.actors.map((a) => frameAt(a.timeline, msAt(i), a.idleOffsetMs, a.x)), cameraAt(scene, msAt(i))])),
+    (i) => (vector ? String(i) : JSON.stringify([scene.actors.map((a) => frameAt(a.timeline, msAt(i), a.idleOffsetMs, a.x, a.character)), cameraAt(scene, msAt(i))])),
     (i) => renderToStaticMarkup(createElement(SceneView, { scene, ms: msAt(i), resolve: (id: string, file: string) => images[id]?.[file] ?? '', vectorPictures: vector ? pictures(i) : undefined })),
     onProgress);
 }

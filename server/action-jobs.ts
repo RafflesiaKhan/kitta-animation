@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { Router } from 'express';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -140,6 +141,11 @@ const reserved = new Set(
   ].map(normalizeId),
 );
 
+function finishUnchecked(j: ActionJob, failure: string) {
+  j.status = j.tracks ? 'preview' : 'failed';
+  j.error = j.tracks ? 'The AI did not finish checking this draft. Review it before approving.' : failure;
+}
+
 export class ActionJobs {
   private active = new Map<string, AbortController>();
   private jobs = new Map<string, ActionJob>();
@@ -155,8 +161,11 @@ export class ActionJobs {
         const job: ActionJob = JSON.parse(readFileSync(join(this.dir, file), 'utf8'));
         if (!/^[a-f0-9-]{36}$/.test(job.id) || file !== job.id + '.json' || !/^[a-z][a-z0-9-]{0,59}$/.test(job.name))
           continue;
-        if (job.status === 'running') job.status = 'paused';
         if (job.tracks) validateTracks(job.tracks, job.play);
+        if (job.status === 'running') {
+          if (job.rounds >= 4) finishUnchecked(job, 'The final call was interrupted. Retry for a fresh draft.');
+          else job.status = 'paused';
+        }
         this.jobs.set(job.id, job);
       } catch {
         console.warn('Unreadable action draft skipped.');
@@ -267,34 +276,30 @@ export class ActionJobs {
         if (!recorded) charge(usage);
         if (ac.signal.aborted) return;
         const data = input as { done?: boolean; tracks?: unknown };
-        if (j.tracks && data?.done === true && Object.keys(data).length === 1) {
-          j.status = 'preview';
-          delete j.error;
-          this.save(j);
-          return;
-        }
         try {
           if (
             !data ||
             Object.keys(data).some((k) => k !== 'tracks' && k !== 'done') ||
-            (data.done !== undefined && data.done !== false)
+            (data.done !== undefined && typeof data.done !== 'boolean')
           )
             throw Error('Return only tracks or acknowledge a rendered check.');
+          // Only the tracks sent as frames on this call have been checked.
+          if (j.tracks && data.done && (data.tracks === undefined || isDeepStrictEqual(data.tracks, j.tracks))) {
+            j.status = 'preview';
+            delete j.error;
+            return;
+          }
           j.tracks = validateTracks(data.tracks, j.play);
           delete j.error;
         } catch (e) {
           j.error = (e as Error).message;
-          delete j.tracks;
         }
         this.save(j);
       }
-      j.status = 'failed';
-      j.error =
-        'Four calls reached without an accepted rendered check. ' + (j.error ?? 'Retry with a simpler movement.');
+      finishUnchecked(j, 'Four calls reached without a valid draft. ' + (j.error ?? 'Retry with a simpler movement.'));
     } catch {
       if (ac.signal.aborted) return;
-      j.status = 'failed';
-      j.error = 'Action generation stopped. Check the drawing connection and resume.';
+      finishUnchecked(j, 'Action generation stopped. Check the drawing connection and resume.');
     } finally {
       if (this.active.get(j.id) === ac) {
         this.active.delete(j.id);
@@ -343,6 +348,9 @@ export class ActionJobs {
     if (j.status === 'running') throw Error('Cancel before deleting.');
     if (j.status === 'approved') {
       this.owned(j);
+      // Only a name is retained. Never expose the prompt or motion in the deletion record.
+      mkdirSync(join(this.root, 'deleted'), { recursive: true });
+      writeFileSync(join(this.root, 'deleted', j.name), '');
       unlinkSync(this.file(j));
       loadActionLibrary(this.root);
     }

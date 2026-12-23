@@ -44,7 +44,7 @@ export function Preview({ character, timeline, audioUrl, status, audioRef: share
     let raf = 0;
     const startX = composition.placement.x;
     const directed = timeline?.marks?.body !== undefined;
-    const source = (ms: number) => frameAt(timeline ?? IDLE, ms, 0, startX);
+    const source = (ms: number) => frameAt(timeline ?? IDLE, ms, 0, startX, character);
     const tick = () => {
       const audio = audioRef.current;
       if (directed && timeline) {

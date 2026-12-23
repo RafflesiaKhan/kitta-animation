@@ -1,7 +1,7 @@
 import { exactOf, marksFromDirections, type Placed } from './direction';
 import type { Shot } from './scene';
 import type { MouthCue, Timeline } from './types';
-import { frameAt } from './timeline';
+import { frameAt, standStartMs } from './timeline';
 
 export interface CastMember {
   id: string;
@@ -102,7 +102,7 @@ export function parsePerformance(script: string, cast: CastMember[]): ScriptLine
         if (manual && Number(manual[1]) > 100) fail('Timing must be between 0 and 100%.');
         const face = command === 'ex' || command === 'expression' ||
           (command.startsWith('react') && exactOf({ kind: 'expression', phrase: value, short: false }));
-        const direction = { kind: face ? 'expression' as const : 'action' as const, phrase: value, short: true };
+        const direction = { kind: face ? 'expression' as const : 'action' as const, phrase: value, short: !(command === 'action' && key(value) === 'jump') };
         const exact = exactOf(direction);
         if (!exact || 'unknown' in exact) fail('Unknown direction ' + match[0]);
         line.cues.push({ ...direction, target, exact: exact!, token: match[0], offset: base + match.index,
@@ -177,14 +177,18 @@ export function performanceTracks(cast: CastMember[], lines: ScriptLine[], spans
     const index = cast.findIndex(a => a.id === focused);
     const startMs = spans[i].startMs;
     const until = spans[i + 1]?.startMs ?? durationMs;
-    const moving = tracks[index]?.marks?.body?.some(m =>
-      m.startMs < until && m.endMs > startMs);
+    const track = tracks[index];
+    const pose = track && frameAt(track, startMs, 0, cast[index].x);
+    const seated = pose?.body?.action === 'seated';
+    const moving = track?.marks?.body?.some(m =>
+      m.startMs < until && m.endMs > startMs &&
+      (m.state !== 'sit' || !seated || standStartMs(m, durationMs) < until));
     if (!target && !moving) return;
     if (moving) focused = undefined;
     const actor = moving ? undefined : cast[index];
     const shot = actor ? { name: actor.name, zoom: 1.65,
-      focusX: frameAt(tracks[index], startMs, 0, actor.x).stageX ?? actor.x,
-      focusY: Math.max(0, actor.groundY - actor.scale * .48) } : wide;
+      focusX: pose?.stageX ?? actor.x,
+      focusY: Math.max(0, actor.groundY - actor.scale * (seated ? .36 : .48)) } : wide;
     if (!startMs) shots.length = 0;
     shots.push({ ...shot, startMs });
   });

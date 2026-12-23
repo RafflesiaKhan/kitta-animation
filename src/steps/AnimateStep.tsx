@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type DragEvent, type PointerEvent
 import { EXPRESSIONS, isArt, isSvgRig, isVector } from '../../shared/types';
 import { DEFAULT_COMPOSITION, type ActionMark, type AnyCharacter, type BackgroundRecord, type FrameState, type Marks, type StudioComposition, type Timeline } from '../../shared/types';
 import { ALL_EXPRESSIONS, ALL_GESTURES, type AnyExpression } from '../../shared/catalog';
-import { actionsForLibrary, LEGACY_ACTION_IDS, parseActions, replaceActions, type Action as LibraryAction } from '../../shared/actions';
+import { isDeletedAction, missingActions, actionsForLibrary, LEGACY_ACTION_IDS, parseActions, replaceActions, type Action as LibraryAction } from '../../shared/actions';
 import { CharacterView } from '../../shared/character/CharacterView';
 import { frameAt } from '../../shared/timeline';
 import { addAction, addExpression, marksOf, moveAction, moveExpression, removeAction, removeExpression, resizeAction, resizeExpression } from '../../shared/marks';
@@ -66,9 +66,9 @@ export function AnimateStep({ character, timeline, audioUrl, audioRef, onMarks, 
     Promise.resolve(api.listBackgrounds?.() ?? []).then(setBackgrounds, () => {});
   }, []);
   const refresh = () => {
-    fetch('/api/actions').then((response) => response.ok ? response.json() : Promise.reject()).then((body: { actions?: unknown[]; errors?: string[] }) => {
+    fetch('/api/actions').then((response) => response.ok ? response.json() : Promise.reject()).then((body: { actions?: unknown[]; removed?: string[]; errors?: string[] }) => {
       const actions = parseActions(body.actions ?? []);
-      replaceActions(actions);
+      replaceActions(actions, body.removed);
       setLibrary(actionsForLibrary());
       if (body.errors?.length) setNote(body.errors.join(' '));
     }).catch(() => {});
@@ -223,6 +223,7 @@ export function AnimateStep({ character, timeline, audioUrl, audioRef, onMarks, 
         <p className="hint">Drag onto the timeline, or click to add at the playhead.</p>
       </section>
       <section className="panel timeline" data-testid="tracks">
+        {missingActions(timeline).map(id => <p role="alert" key={id}>{id} is unavailable. Export will skip this action. Select the block to remove it.</p>)}
         <div className="timeline-head">
           <span className="clock">{clock(now)} / {clock(timeline.durationMs)}</span>
           {note && <span className="hint">{note}</span>}
@@ -249,7 +250,7 @@ export function AnimateStep({ character, timeline, audioUrl, audioRef, onMarks, 
           </div>
           <div className="track"><span className="track-label">Actions</span>
             <div className="lane" data-testid="row-actions" {...lane}>
-              {marks.actions.map((a, i) => block('action', i, a.startMs, a.endMs, name(a.gesture)))}
+              {marks.actions.map((a, i) => block('action', i, a.startMs, a.endMs, isDeletedAction(a.gesture) ? a.gesture + ' (unavailable)' : name(a.gesture)))}
             </div>
           </div>
           <BodyLane palette={palette} character={character} body={body} startX={startX} total={total} onMarks={onMarks} at={at} seek={seek}/>

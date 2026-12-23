@@ -64,7 +64,22 @@ export const NONE_ACTION = parseAction(noneMotion);
 const builtinEntries = new Map<string, Action>([['none', NONE_ACTION], ...builtins.map((a) => [a.name, a] as const)]);
 const registry = new Map<string, Action>(builtinEntries);
 export function registerActions(actions: Action[]): void { for (const action of actions) registry.set(action.name, action); }
-export function replaceActions(actions: Action[]): void {
+// Remember approved IDs after deletion so a saved timeline can distinguish
+// a missing action from an unknown or malformed command.
+const deleted = new Set<string>();
+export function markActionDeleted(id: string) {
+  if (builtinEntries.has(id)) return;
+  registry.delete(id);
+  deleted.add(id);
+}
+export function isDeletedAction(id: string) { return deleted.has(id) && !registry.has(id); }
+export function deletedActionNames() { return [...deleted].filter(isDeletedAction); }
+export function missingActions(timeline: import('./types').Timeline) {
+  return [...new Set((timeline.marks?.actions ?? timeline.lines).map(a => a.gesture).filter(isDeletedAction))];
+}
+export function replaceActions(actions: Action[], removed: string[] = []): void {
+  deleted.clear();
+  for (const id of removed) deleted.add(id);
   registry.clear();
   for (const [id, action] of builtinEntries) registry.set(id, action);
   registerActions(actions);

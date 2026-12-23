@@ -112,7 +112,26 @@ export function poseRig(pack: SvgRigPack, character: Pick<SvgRigCharacter, 'view
   if (frame.travel !== undefined || frame.stool !== undefined ||
       frame.body?.action === 'crouch' || frame.body?.action === 'jump') {
     const travel = (frame.travel ?? 0) * rigViewBox(view, character.framing)[2];
-    legPose(view, { ...frame, travel }, character.proportions ?? {}, pose);
+    const viewId = view === pack.views['profile-left'] ? 'profile-left'
+      : view === pack.views['profile-right'] ? 'profile-right' : 'front';
+    const gait = legPose(view, { ...frame, travel }, character.proportions ?? {}, pose, viewId);
+    if (gait && (gait.left.stance || gait.right.stance)) {
+      // A measured lean or weight shift changes the standing contacts. Transfer
+      // each offset to the walking view and release it only during that foot's swing.
+      const restView = pack.views[character.view ?? 'front'] ?? pack.views.front;
+      const rest = placeParts(restView, restView.rest ?? {}, character.proportions);
+      const straight = placeParts(view, {}, character.proportions);
+      for (const side of ['left', 'right'] as const) {
+        const foot = 'foot-' + side, leg = 'leg-' + side;
+        const idle = rest.find(p => p.id === foot)?.matrix;
+        const hip = straight.find(p => p.id === leg)?.matrix;
+        const ankle = straight.find(p => p.id === foot)?.matrix;
+        const weight = gait[side].stance;
+        if (weight && idle && hip && ankle) {
+          pose[leg] = combine(pose[leg], { x: (idle[4] - hip[4]) * weight, y: (idle[5] - ankle[5]) * weight });
+        }
+      }
+    }
   }
   return placeParts(view, pose, character.proportions);
 }

@@ -1,6 +1,7 @@
 import { cleanup, createEvent, fireEvent, render, screen } from '@testing-library/react';
 import { createRef } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { ExportStep } from '../../src/steps/ExportStep';
 import { AnimateStep } from '../../src/steps/AnimateStep';
 import { STARTERS } from '../../shared/character/starters';
 import type { Marks, Timeline } from '../../shared/types';
@@ -34,6 +35,20 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('offline')))); // waveform falls back to a flat bar
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+it('names a deleted action on its removable timeline block and warns before export', () => {
+  replaceActions([], ['signal']);
+  try {
+    const restored = {...timeline, marks:{...marksOf(timeline),actions:[{startMs:0,endMs:1000,gesture:'signal'}]}};
+    const edit = setup(restored);
+    const block = screen.getByRole('button',{name:/signal.*unavailable/i});
+    fireEvent.keyDown(block, {key:'Delete'});
+    expect(edit.mock.calls[0][0](restored.marks).actions).toEqual([]);
+    cleanup();
+    render(<ExportStep character={kit} timeline={restored} audioId="example" />);
+    expect(screen.getByRole('alert').textContent).toMatch(/signal.*skip/i);
+  } finally { replaceActions([]); }
+});
 
 it('greys out an action when the vector character lacks a required capability', () => {
   replaceActions([parseAction({ name: 'body-turn', label: 'Body turn', duration: 1, play: 'once', needs: ['body30'], keys: [{ t: 0, bones: { head: [0, 0, 0] } }] })]);

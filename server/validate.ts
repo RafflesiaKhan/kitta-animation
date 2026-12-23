@@ -4,7 +4,7 @@ import { EXPRESSIONS, SIT_TRANSITION_MS } from '../shared/types';
 import { DEFAULT_COMPOSITION, type AnyCharacter, type ArtCharacter, type ExportFormat, type ScriptLineInput, type StudioComposition, type Timeline, type VectorCharacter } from '../shared/types';
 import { LANGUAGES, PITCH_RANGE, SPEAKERS, SPEED_RANGE } from '../shared/voices';
 import { MAX_AUDIO_MS } from './audio';
-import { actionFor } from '../shared/actions';
+import { actionFor, isDeletedAction } from '../shared/actions';
 
 const SHAPES = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'X'];
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -23,7 +23,7 @@ function validMarks(marks: unknown, durationMs: number): boolean {
     (i === 0 || ((ex[i - 1].endMs as number | undefined) ?? (ex[i - 1].startMs as number)) <= e.startMs && (ex[i - 1].startMs as number) < e.startMs) &&
     (e.endMs === undefined || (i > 0 && num(e.endMs) && e.endMs > e.startMs && e.endMs <= durationMs)));
   const acOk = ac.every((a, i) => isObj(a) && num(a.startMs) && num(a.endMs) && typeof a.gesture === 'string' && a.gesture !== 'none' &&
-    (ALL_GESTURES.includes(a.gesture) || !!actionFor(a.gesture)) && (a.exact === undefined || a.exact === true) &&
+    (ALL_GESTURES.includes(a.gesture) || !!actionFor(a.gesture) || isDeletedAction(a.gesture)) && (a.exact === undefined || a.exact === true) &&
     a.startMs >= (i === 0 ? 0 : (ac[i - 1].endMs as number)) && a.endMs > a.startMs && a.endMs <= durationMs);
   if (!exOk || !acOk) return false;
   const body = marks.body;
@@ -32,6 +32,7 @@ function validMarks(marks: unknown, durationMs: number): boolean {
     if (!isObj(m) || !BODY_STATES.includes(m.state as never) || !num(m.startMs) || !num(m.endMs) ||
       m.startMs < (i ? body[i - 1].endMs : 0) || m.endMs <= m.startMs || m.endMs > durationMs ||
       !num(m.fromX) || m.fromX < 0 || m.fromX > 1 || !num(m.toX) || m.toX < 0 || m.toX > 1) return false;
+    if (m.fallback !== undefined && (m.state !== 'jump' || m.fallback !== 'celebrate')) return false;
     if (isRigMove(String(m.state))) return m.fromX === m.toX && m.by === undefined && m.standStartMs === undefined;
     if (m.state !== 'sit') return m.standStartMs === undefined && (m.by === undefined || m.by === -0.3 || m.by === 0.3);
     return (m.stool === undefined || typeof m.stool === 'boolean') && m.fromX === m.toX && m.by === undefined && (m.standStartMs === undefined ||
@@ -64,7 +65,7 @@ export function validateExport(body: unknown): { character: AnyCharacter; timeli
   if (!Array.isArray(cues) || !Array.isArray(lines)) return null;
   const sorted = (a: { startMs: number }[]) => a.every((x, i) => i === 0 || a[i - 1].startMs <= x.startMs);
   const cuesOk = cues.every((c) => isObj(c) && num(c.startMs) && num(c.endMs) && SHAPES.includes(c.shape as string));
-  const linesOk = lines.every((l) => isObj(l) && num(l.startMs) && num(l.endMs) && EXPRESSIONS.includes(l.expression as never) && !!actionFor(String(l.gesture)));
+  const linesOk = lines.every((l) => isObj(l) && num(l.startMs) && num(l.endMs) && EXPRESSIONS.includes(l.expression as never) && typeof l.gesture === 'string' && (!!actionFor(l.gesture) || isDeletedAction(l.gesture)));
   if (!cuesOk || !linesOk || !sorted(cues as never) || !sorted(lines as never)) return null;
   if (timeline.marks !== undefined && !validMarks(timeline.marks, timeline.durationMs)) return null;
   return {

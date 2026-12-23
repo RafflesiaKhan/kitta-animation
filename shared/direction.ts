@@ -1,4 +1,5 @@
-import { actionFor } from './actions';
+import { ACTION_CLIPS } from './svg-rig-motion';
+import { actionFor, isDeletedAction } from './actions';
 import { isRigMove, type RigMove, ALL_EXPRESSIONS, ALL_GESTURES, normalizeId, type AnyExpression } from './catalog';
 import { clampStageX, EXPRESSIONS, GESTURES, SIT_TRANSITION_MS } from './types';
 import type { ActionMark, BodyMark, Expression, Marks } from './types';
@@ -15,7 +16,7 @@ export type BodyTag =
   | { state: Movement; to: number }
   | { state: Movement; by: number }
   | { state: 'sit' }
-  | { state: RigMove }
+  | { state: RigMove; fallback?: 'celebrate' }
   | { state: 'stand' };
 export type Exact = { expression: AnyExpression } | { gesture: string } | { body: BodyTag } | { unknown: true };
 /** at: how far through the line's spoken words the direction sits, 0..1. */
@@ -80,8 +81,9 @@ export function exactOf(d: Direction): Exact | null {
   } else {
     if (ALL_GESTURES.includes(id)) return { gesture: id };
     const body = bodyOf(d.phrase.trim());
+    if (body?.state === 'jump' && !d.short) return { body: { ...body, fallback: 'celebrate' } };
     if (body) return { body };
-    if (actionFor(id)?.supports.includes('svg-rig')) return { gesture:id };
+    if (isDeletedAction(id) || actionFor(id)?.supports.includes('svg-rig')) return { gesture:id };
   }
   return d.short ? { unknown: true } : null;
 }
@@ -327,14 +329,16 @@ function scheduleBody(commands: BodyCommand[], durationMs: number, startX: numbe
       seated = undefined;
     }
     if (body.state === 'stand') continue;
-    const naturalEnd = Math.min(lineEndMs, commands[i + 1]?.startMs ?? durationMs);
-    const endMs = Math.min(durationMs, Math.max(startMs + 600, naturalEnd));
-    if (endMs - startMs < 300) continue;
+    const next = commands[i + 1]?.startMs ?? durationMs;
     if (!('by' in body || 'to' in body)) {
-      marks.push({startMs,endMs,state:body.state,fromX:x,toX:x});
+      const endMs = Math.min(durationMs, next, startMs + ACTION_CLIPS[body.state].durationMs);
+      if (endMs <= startMs) continue;
+      marks.push({ ...body, startMs, endMs, fromX: x, toX: x });
       availableMs = endMs;
       continue;
     }
+    const endMs = Math.min(durationMs, Math.max(startMs + 600, Math.min(lineEndMs, next)));
+    if (endMs - startMs < 300) continue;
     const relative = 'by' in body;
     const toX = clampStageX(relative ? x + body.by : body.to);
     marks.push({ startMs, endMs, state: body.state, fromX: x, toX, ...(relative ? { by: body.by } : {}) });
