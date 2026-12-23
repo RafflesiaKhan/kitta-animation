@@ -81,7 +81,7 @@ Use `[ex: happy]` or `[expression: happy]` for a face and `[ac: wave]` or `[acti
 - **Expressions** include `neutral`, `attentive`, `focused`, `thinking`, `curious`, `happy`, `content`, `excited`, `delighted`, `laughing`, `proud`, `affectionate`, `relieved`, `sad`, `crying`, `worried`, `scared`, `panicked`, `embarrassed`, `shy`, `disappointed`, `angry`, `furious`, `annoyed`, `disgusted`, `determined`, `suspicious`, `skeptical`, `smug`, `unimpressed`, `surprised`, `shocked`, `confused`, `sleepy`, `tired` and `wink`.
 - **Gestures** include `wave`, `point`, `point-left`, `point-right`, `point-up`, `point-down`, `present-left`, `present-right`, `explain`, `shrug`, `palms-up`, `stop`, `beckon`, `thumbs-up`, `clap`, `folded-arms`, `hands-on-hips`, `think`, `hand-to-chest`, `namaste`, `salute`, `nod`, `shake-head`, `scratch-head`, `facepalm`, `lookDown` and `celebrate`. Use the saved tag for a custom SVG action, such as `[ac: signal]` after approving Signal.
 - **Travel** accepts `walk`, `run` or `tiptoe` followed by `left`, `right`, `to left`, `to center`, `to right` or a stage position such as `to 0.65`. Try `[ac: tiptoe to center]`.
-- **Body** supports `sit` and `stand`. Reference SVGs also support `turn`, `reach`, `crouch`, `jump`, `bow` and `recoil`.
+- **Body** supports `sit` and `stand`. Reference SVGs also support `turn`, `reach`, `crouch`, `jump`, `bow` and `recoil`. Each plays at its own speed. Use `[action: jump]` for a script you want to share across characters. Reference SVGs jump and other characters celebrate.
 
 </details>
 
