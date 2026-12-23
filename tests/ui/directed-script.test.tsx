@@ -37,7 +37,7 @@ it.each([true, false])('lists the selected character’s script tags (rig: %s)',
 it('warns about unsupported and unknown tags before generating for Kit', async () => {
   await openScript();
   fireEvent.change(screen.getByLabelText('Line text'), { target: { value: '[ac: sit] [ex: furious] [ac: Fly] Hello' } });
-  expect(screen.getByText("Kit can't sit; it will stay standing")).toBeTruthy();
+  expect(screen.queryByText(/Kit can't sit/)).toBeNull();
   expect(screen.getByText(/Kit can't draw furious/)).toBeTruthy();
   expect(screen.getByText('Line 1: [ac: Fly] is not a known action')).toBeTruthy();
   expect(api.tts).not.toHaveBeenCalled();
@@ -77,4 +77,15 @@ it('shows effective body destinations, removes marks, and offers the full rig pa
   expect(withoutWalk.body).toEqual([{ startMs: 2000, endMs: 4000, state: 'sit', fromX: 0.5, toX: 0.5 }]);
   fireEvent.click(within(body).getByRole('button', { name: 'Remove sit' }));
   expect(onMarks.mock.calls[1][0](withoutWalk).body).toEqual([]);
+});
+
+it('restores a saved studio timeline on remount',async()=>{
+  try {
+    sessionStorage.setItem('kitta.studio.v1',JSON.stringify({character:haru,audioId:'saved',source:'upload',
+      timeline:{durationMs:4000,lines:[],cues:[],marks:{actions:[],expressions:[],body:[{state:'jump',startMs:0,endMs:1000,fromX:.5,toX:.5}]}}}));
+    render(<App/>);
+    fireEvent.click(screen.getByRole('button',{name:/3 Animate/}));
+    expect(within(await screen.findByTestId('row-body')).getByText('jump')).toBeTruthy();
+    expect(screen.getByLabelText('Selected body move')).toBeTruthy();
+  } finally {sessionStorage.clear()}
 });

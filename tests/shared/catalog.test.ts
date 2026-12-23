@@ -30,7 +30,7 @@ describe('directed script catalog', () => {
   });
   it('lists drawable poses and travel modes by character', () => {
     expect(canDraw(rig)).toEqual({ expressions: new Set(ALL_EXPRESSIONS), gestures: new Set(ALL_GESTURES), body: new Set(BODY_STATES) });
-    expect(canDraw(STARTERS.kit)).toEqual({ expressions: new Set(EXPRESSIONS), gestures: new Set(LEGACY_ACTION_IDS), body: new Set(['walk', 'run', 'tiptoe']) });
+    expect(canDraw(STARTERS.kit)).toEqual({ expressions: new Set(EXPRESSIONS), gestures: new Set(LEGACY_ACTION_IDS), body: new Set(['walk','run','tiptoe','sit']) });
     const art = canDraw({ kind: 'art', id: 'a', name: 'Art', prompt: '', style: '', images: { wave: { file: 'w.png', mouth: null } } });
     expect(art.gestures.has('wave')).toBe(true);
     expect(art.gestures.has('explain')).toBe(false);

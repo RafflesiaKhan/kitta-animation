@@ -4,7 +4,7 @@ import type { AnyCharacter, Expression, Gesture, Line, ScriptLineInput } from '.
 import { CUES, DEFAULT_SPEAKER, LANGUAGES, OPENAI_VOICES, PAUSES, PITCH_RANGE, SOUND_TAGS, SPEAKERS, SPEED_RANGE, TTS_PROVIDER_NAMES, VOICES, type TtsProvider, type VoiceStudioInfo } from '../../shared/voices';
 import * as api from '../api';
 import { prepareLine, splitScript, tagWarnings } from '../../shared/direction';
-import { canDraw, legacyExpression, legacyGesture } from '../../shared/catalog';
+import { isRigMove, canDraw, legacyExpression, legacyGesture } from '../../shared/catalog';
 import { STARTERS } from '../../shared/character/starters';
 import { Icon } from '../Icon';
 
@@ -148,19 +148,21 @@ function ScriptTags({ character, texts, warnings }: { character: AnyCharacter; t
       const fallback = legacyGesture(exact.gesture);
       return [`${name} can't draw ${exact.gesture}; it will ${fallback && gestures.has(fallback) ? `use ${fallback}` : 'skip the gesture'}`];
     }
+    if ('body' in exact && isRigMove(exact.body.state) && !body.has(exact.body.state))
+      return [name + ' cannot perform ' + exact.body.state + '. Choose a reference SVG character.'];
     if ('body' in exact && exact.body.state === 'sit' && !body.has('sit')) {
       return [`${name} can't sit; it will stay standing`];
     }
     return [];
   });
   const messages = [...new Set([...drawableWarnings, ...tagWarnings(tags), ...warnings])];
-  const travel = [...body].filter((id) => id !== 'sit').join('|');
+  const travel = [...body].filter((id) => id !== 'sit' && !isRigMove(id)).join('|');
   return (
     <>
       <details className="hint">
         <summary>Script tags</summary>
         <p><code>[ex: id]</code> {Array.from(expressions).join(', ')}</p>
-        <p><code>[ac: id]</code> {Array.from(gestures).join(', ')}</p>
+        <p><code>[ac: id]</code> {[...gestures,...[...body].filter(isRigMove)].join(', ')}</p>
         {travel && <p>Move with <code>{`[ac: ${travel} left|right]`}</code> or <code>{`[ac: ${travel} to left|center|right|0..1]`}</code>.</p>}
         {body.has('sit') && <p>Sit and stand with <code>[ac: sit]</code> and <code>[ac: stand]</code>.</p>}
         <p>Pause with <code>[ac: pause 2s]</code>.</p>

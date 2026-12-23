@@ -68,6 +68,7 @@ export function poseFor(frame: FrameState, clockMs: number): Pose {
   const savedAction = !frame.exactGesture && actionFor(frame.gesture);
   const id = savedAction ? frame.gesture : legacyGesture(frame.gesture) ?? 'none';
   const action = frame.exactGesture ? builtinActionFor(id) : actionFor(id);
+  if (action && !action.supports.includes('vector')) return idle;
   const name = GESTURE_MOTION[id];
   const motion = action?.motion ?? (name ? MOTIONS[name] : undefined);
   if (!motion || frame.gesture === 'lookDown' || frame.gesture === 'none') return idle;

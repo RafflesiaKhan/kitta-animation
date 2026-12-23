@@ -21,10 +21,9 @@ export interface CharacterViewProps {
 
 /** Draws any kind of character: the customisable SVG rig, an AI-painted one or a vector-avator one. */
 export function CharacterView({ config, resolve, clockMs, picture, frameSource, framing, flipped, ...rest }: CharacterViewProps) {
+  if (flipped && rest.frame.facing) rest.frame = { ...rest.frame, facing: rest.frame.facing === 'left' ? 'right' : 'left' };
   if (isSvgRig(config)) {
-    const f = rest.frame;
-    const frame: FrameState = flipped && f.facing ? { ...f, facing: f.facing === 'left' ? 'right' : 'left' } : f;
-    return <SvgRigCharacterView character={config} {...rest} frame={frame} />;
+    return <SvgRigCharacterView character={config} {...rest} />;
   }
   if (isVector(config)) return <VectorCharacterView character={config} clockMs={clockMs} frameSource={frameSource} picture={picture} framing={framing} {...rest} />;
   const frame = { ...rest.frame, gesture: legacyGesture(rest.frame.gesture) ?? 'none' };

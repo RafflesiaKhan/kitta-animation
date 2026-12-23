@@ -178,7 +178,7 @@ export function performanceTracks(cast: CastMember[], lines: ScriptLine[], spans
     const startMs = spans[i].startMs;
     const until = spans[i + 1]?.startMs ?? durationMs;
     const moving = tracks[index]?.marks?.body?.some(m =>
-      m.fromX !== m.toX && m.startMs < until && m.endMs > startMs);
+      m.startMs < until && m.endMs > startMs);
     if (!target && !moving) return;
     if (moving) focused = undefined;
     const actor = moving ? undefined : cast[index];

@@ -1,3 +1,4 @@
+import { actionFor } from './actions';
 import type { AnyExpression } from './catalog';
 import type { ActionMark, Line, Marks, Timeline } from './types';
 
@@ -97,7 +98,9 @@ export function addAction(m: Marks, ms: number, gesture: ActionMark['gesture'], 
   const startMs = Math.max(0, Math.round(ms));
   if (m.actions.some((a) => startMs >= a.startMs && startMs < a.endMs)) return null;
   const next = m.actions.find((a) => a.startMs > startMs)?.startMs ?? durationMs;
-  const endMs = Math.min(startMs + ACTION_MS, next, durationMs);
+  const saved = actionFor(gesture);
+  const length = saved?.supports.includes('svg-rig') ? Math.round(saved.duration*1000) : ACTION_MS;
+  const endMs = Math.min(startMs + length, next, durationMs);
   if (endMs - startMs < MIN_ACTION_MS) return null;
   const actions = [...m.actions, { startMs, endMs, gesture }].sort((a, b) => a.startMs - b.startMs);
   return { ...m, actions };

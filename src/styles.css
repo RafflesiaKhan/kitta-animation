@@ -338,3 +338,18 @@ main.animate .timeline { grid-column: 1 / -1; }
 .project-assets span { color: var(--gray); }
 .scene-scrub { display: flex; align-items: center; gap: 12px; padding: 12px 0 0; color: var(--cream); }
 .scene-scrub input { flex: 1; min-width: 0; accent-color: var(--accent); }
+
+.body-tools { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:8px 0; position:relative; z-index:1; background:var(--white,#fff); }
+.body-tools label { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+.body-tools small { color:var(--gray); }
+.body-tools button:disabled { opacity:.45; }
+.body-tools span { display:inline-flex; gap:4px; align-items:center; }
+@media (max-width:680px) {
+  [data-testid="row-body"] :is(.mark-x,.mark-grip) {display:none}
+}
+.action-maker { margin:12px 0; }
+.action-maker .create-form { padding:16px; }
+.action-maker input,.action-maker textarea { min-width:0; max-width:100%; }
+.motion-compare { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.motion-compare figure { margin:0; text-align:center; }
+.motion-compare svg { width:100%; height:auto; background:var(--cream); }

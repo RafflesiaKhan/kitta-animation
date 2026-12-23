@@ -1,4 +1,11 @@
 import express from 'express';
+import { writeFile } from 'node:fs/promises';
+import { buildPerformance } from '../../server/performance';
+import * as sceneLibrary from '../../server/scene';
+import { fixturePack } from '../../shared/svg-rig-fixture';
+import { parseAction, replaceActions } from '../../shared/actions';
+import type { Episode } from '../../shared/projects';
+import type { PerformanceInput } from '../../shared/performance';
 import { execFileSync } from 'node:child_process';
 import { ACTION_MS } from '../../shared/marks';
 import { SIT_TRANSITION_MS } from '../../shared/types';
@@ -46,6 +53,35 @@ async function setup(realLipSync = false) {
     recordingId: '', followSpeaker: true, narratorId: '' };
   return { api, path, input, audio: body.assets[1].id, base, people: body.characters! };
 }
+
+it.each(['silent', 'voices', 'reuse', 'recording'])('keeps the custom action duration or warns on %s', async mode => {
+  const { input, audio, people } = await setup();
+  const project = { characters: [{ ...people[0], character: { artId: people[0].id } }],
+    assets: [{ kind: 'audio', id: audio }] } as Project;
+  vi.spyOn(sceneLibrary, 'libraryCharacter').mockResolvedValue({
+    kind: 'svg-rig', id: people[0].id, name: 'Haru', packVersion: 1, pack: fixturePack(),
+  });
+  const episode = { id: 'check', title: 'Check' } as Episode;
+  const draft: PerformanceInput = { ...input, cast: input.cast.slice(0, 1),
+    source: mode === 'silent' || mode === 'recording' ? mode : 'voices',
+    script: '[Mina] [ac: signal] Hi', recordingId: audio };
+  replaceActions([parseAction({ name: 'signal', label: 'Signal', duration: 3, play: 'loop', supports: ['svg-rig'],
+    keys: [{ t: 0 }], tracks: [{ part: 'arm-left', keys: [{ at: 0 }, { at: .5, rotate: 75 }, { at: 1 }] }] })]);
+  try {
+    let path = 'tests/fixtures/hello.wav';
+    if (mode === 'reuse') {
+      const first = await buildPerformance({ ...draft, script: '[Mina] Hi' }, project, episode, () => undefined);
+      episode.projectScene = first.record;
+      path = join(root, 'saved.wav');
+      await writeFile(path, first.media!.bytes);
+      vi.clearAllMocks();
+    }
+    const { record } = await buildPerformance(draft, project, episode, () => path);
+    if (mode === 'reuse') expect(speakLine).not.toHaveBeenCalled();
+    if (mode === 'recording') expect(record.performance?.warnings.join(' ')).toContain('signal is clipped');
+    else expect(record.actors[0].timeline.marks?.actions[0].endMs).toBe(3000);
+  } finally { replaceActions([]); }
+}, 30000);
 
 function audioDuration(base: string, id: string) {
   const path = join(root, '.checkout', 'projects', base, 'media', id);
@@ -213,3 +249,11 @@ it('routes only dialogue to cast voices and reuses the saved audio for a new cam
   expect(preview.body.scene.shots).toHaveLength(1);
   expect(preview.body.audioUrl).toContain(record.audioAssetId);
 }, 30000);
+
+it('allows a full trailing gesture after a jump',async()=>{
+  const {api,path,input}=await setup();
+  input.script='[Mina] [ac: jump] Hi [ac: wave]';
+  const saved=await api.put(path+'/performance').send({input,revision:null}).expect(200);
+  const scene=saved.body.episodes[0].projectScene;
+  expect(scene.durationMs).toBeGreaterThanOrEqual(scene.performance.spans[0].endMs+ACTION_MS);
+});

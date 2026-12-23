@@ -58,6 +58,27 @@ const uploadReference = () => fireEvent.change(screen.getByLabelText('Reference 
   target: { files: [new File(['fixture'], 'reference.png', { type: 'image/png' })] },
 });
 const createRig = () => fireEvent.click(screen.getByRole('button', { name: 'Create SVG character' }));
+
+it('blocks age changes without a painter and explains why', async () => {
+  setup();
+  openForm();
+  await screen.findByRole('option', { name: model.label });
+  uploadReference();
+  fireEvent.change(screen.getByLabelText('Age group'), { target: { value: 'child' } });
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Create SVG character' }).disabled).toBe(true);
+  expect(screen.getByRole('alert').textContent).toMatch(/paint/i);
+});
+
+it('selects Adult for Person and Auto for Robot, with the same choices in the painted form', () => {
+  setup();
+  fireEvent.click(screen.getByRole('button', { name: 'Create vector character' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Person' }));
+  expect(screen.getByLabelText<HTMLSelectElement>('Age group').value).toBe('adult');
+  fireEvent.click(screen.getByRole('button', { name: 'Robot' }));
+  expect(screen.getByLabelText<HTMLSelectElement>('Age group').value).toBe('auto');
+  fireEvent.click(screen.getByRole('button', { name: 'Create with AI' }));
+  expect(screen.getByLabelText<HTMLSelectElement>('Age group').options.length).toBe(6);
+});
 const options = () => within(screen.getByRole('combobox', { name: 'Full-body picture' })).getAllByRole<HTMLOptionElement>('option');
 
 afterEach(() => {
@@ -72,7 +93,7 @@ it('offers the three painting policies and posts the chosen policy and painter',
   const mode = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Full-body picture' });
   expect(mode.value).toBe('auto');
   expect(options().map((option) => option.textContent)).toEqual([
-    "Auto (paint when the picture isn't full-body)", 'Always paint', 'Never',
+    "Auto (paint cropped or posed references)", 'Always paint', 'Never',
   ]);
   expect(options().every((option) => !option.disabled)).toBe(true);
   fireEvent.change(mode, { target: { value: 'always' } });

@@ -4,6 +4,8 @@ import { RIG_PROPORTIONS, SVG_RIG_ACTIONS, SVG_RIG_EXPRESSIONS, SVG_RIG_GESTURES
 import { RIG_RUNNING_STAGES, type RigJob, type RigModel } from '../../shared/svg-rig-job';
 import { CharacterView } from '../../shared/character/CharacterView';
 import type * as api from '../api';
+import { AgeField } from './AgeField';
+import { AGE_GROUPS, type AgeGroup } from '../../shared/age';
 import { Icon } from '../Icon';
 
 // The reference-made SVG character UI (version 2 planning/reference-svg-character-plan.md §1): the create form, a job
@@ -18,6 +20,7 @@ const PAINTER_NAMES: Record<ImageProvider, string> = { gemini: 'Gemini', openai:
 export function RigCreateForm({ busy, models, painters, onCreate, onCancel }: { busy: boolean; models: RigModel[]; painters: ImageProvider[]; onCreate: (input: api.CreateRigInput) => void; onCancel: () => void }) {
   const [picked, setPicked] = useState(0);
   const model = models[picked] ?? models[0];
+  const [ageGroup, setAgeGroup] = useState<AgeGroup>('auto');
   const [description, setDescription] = useState('');
   const [name, setName] = useState('');
   const [reference, setReference] = useState<File | undefined>();
@@ -27,7 +30,8 @@ export function RigCreateForm({ busy, models, painters, onCreate, onCancel }: { 
   const paintFront = noPainters ? 'never' : paintPreference;
   const painter = paintFront === 'never' ? undefined : painters.find((p) => p === pickedPainter) ?? painters[0];
   const paintingHintId = useId();
-  const ready = !!model && !!reference && !busy;
+  const needsPainter = ageGroup !== 'auto' && !painter;
+  const ready = !!model && !!reference && !busy && !needsPainter;
   return (
     <div className="create-form">
       <h3>Create from reference (SVG)</h3>
@@ -37,6 +41,7 @@ export function RigCreateForm({ busy, models, painters, onCreate, onCancel }: { 
         <input type="file" accept="image/png,image/jpeg,image/webp" aria-label="Reference picture" disabled={busy} onChange={(e) => setReference(e.target.files?.[0])} />
       </label>
       <div className="fields">
+        <AgeField value={ageGroup} onChange={setAgeGroup} busy={busy} />
         <label className="field"><span>Name</span>
           <input aria-label="Name" maxLength={40} disabled={busy} placeholder="Optional" value={name} onChange={(e) => setName(e.target.value)} />
         </label>
@@ -48,10 +53,12 @@ export function RigCreateForm({ busy, models, painters, onCreate, onCancel }: { 
           </label>
         )}
       </div>
+      {needsPainter ? <p className="error" role="alert">Choosing an age requires a painted full-body front. Enable painting or choose Auto for age.</p>
+        : <p className="hint">{ageGroup === 'auto' ? 'Auto keeps the age in your reference.' : 'Kitta will paint a full-body front at the selected age.'}</p>}
       <label className="field"><span>Full-body picture</span>
         <select disabled={busy} value={paintFront} aria-describedby={noPainters ? paintingHintId : undefined}
           onChange={(e) => setPaintPreference(e.target.value as api.CreateRigInput['paintFront'])}>
-          <option value="auto" disabled={noPainters}>Auto (paint when the picture isn't full-body)</option>
+          <option value="auto" disabled={noPainters}>Auto (paint cropped or posed references)</option>
           <option value="always" disabled={noPainters}>Always paint</option>
           <option value="never">Never</option>
         </select>
@@ -66,7 +73,7 @@ export function RigCreateForm({ busy, models, painters, onCreate, onCancel }: { 
         placeholder="Optional: anything the picture doesn't show, e.g. 'wears sandals, carries nothing'" value={description} onChange={(e) => setDescription(e.target.value)} />
       <p className="hint"><strong>Supported:</strong> people and two-legged animals. It makes about 6–10 model calls in the background (the cost shows on the card as it runs); you can keep working, close Kitta and resume later.</p>
       <div className="line-actions">
-        <button type="button" className="btn" disabled={!ready} onClick={() => model && reference && onCreate({ description: description.trim(), name: name.trim(), provider: model.provider, model: model.model, reference, paintFront, painter })}><Icon name="spark" /> Create SVG character</button>
+        <button type="button" className="btn" disabled={!ready} onClick={() => model && reference && onCreate({ ageGroup, description: description.trim(), name: name.trim(), provider: model.provider, model: model.model, reference, paintFront, painter })}><Icon name="spark" /> Create SVG character</button>
         <button type="button" className="btn secondary" disabled={busy} onClick={onCancel}>Cancel</button>
       </div>
     </div>
@@ -98,6 +105,8 @@ export function RigJobCard({ job: j, onJob }: { job: RigJob; onJob: (id: string,
   return (
     <div className="create-form vector-job" aria-label={`${live ? 'Creating' : 'Stopped:'} ${j.name}`}>
       <h3>{live ? 'Creating' : 'Stopped:'} {j.name} (SVG)</h3>
+      {j.paintReason === 'age' && j.ageGroup && <p className="hint">Using a new full-body painting for {AGE_GROUPS[j.ageGroup]}.</p>}
+      {j.paintReason === 'posed' && <p className="hint">Posed hands detected. Kitta needs a relaxed front with empty hands for gestures.</p>}
       <ol className="job-steps">
         {steps.map(([s, label]) => (
           <li key={s} className={reached(s) ? 'done' : j.stage === s ? 'active' : ''}>
@@ -148,8 +157,8 @@ export function RigSheet({ character: c, busy, onChange, onDelete }: { character
           </select>
         </label>
         <label className="field"><span>Framing</span>
-          <select value={c.framing ?? 'waist'} onChange={(e) => onChange({ ...c, framing: e.target.value === 'full' ? 'full' : 'waist' })}>
-            <option value="waist">Waist-up</option><option value="full">Full body</option>
+          <select value={c.framing ?? 'auto'} onChange={(e) => onChange({ ...c, framing: e.target.value === 'auto' ? undefined : e.target.value === 'full' ? 'full' : 'waist' })}>
+            <option value="auto">Auto</option><option value="waist">Waist-up</option><option value="full">Full body</option>
           </select>
         </label>
         {RIG_PROPORTIONS.map((k) => (

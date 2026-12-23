@@ -5,6 +5,7 @@ export type VectorJobStage = 'front' | 'face' | 'drawing' | 'done' | 'failed' | 
 export const RUNNING_STAGES: VectorJobStage[] = ['front', 'face', 'drawing'];
 
 export interface VectorJob {
+  ageGroup?: import('./age').AgeGroup;
   /** Also the id of the character it makes. */
   id: string;
   name: string;

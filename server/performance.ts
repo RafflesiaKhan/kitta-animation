@@ -3,7 +3,9 @@ import { readFile, rm } from 'node:fs/promises';
 import { actorMarks, parsePerformance, performanceTracks, recordingSpans, ScriptError,
   type PerformanceInput, type Span } from '../shared/performance';
 import type { Episode, MediaAsset, Project, ProjectScene } from '../shared/projects';
-import { canDraw, legacyExpression, legacyGesture } from '../shared/catalog';
+import { actionFor } from '../shared/actions';
+import { motionFraming } from '../shared/types';
+import { isRigMove, canDraw, legacyExpression, legacyGesture } from '../shared/catalog';
 import { SIT_TRANSITION_MS } from '../shared/types';
 import { TRANSITION_MS } from '../shared/timeline';
 import { concatWithGaps, normalizeAudio, MAX_AUDIO_MS, AudioError } from './audio';
@@ -58,6 +60,8 @@ export async function buildPerformance(input: PerformanceInput, project: Project
         const fallback = legacyGesture(exact.gesture);
         warnings.add(prefix + (fallback && caps.gestures.has(fallback) ? ' uses ' + fallback + '.' : ' is unavailable.'));
       }
+      if ('body' in exact && isRigMove(exact.body.state) && !caps.body.has(exact.body.state))
+        warnings.add(prefix + ' requires a reference SVG character.');
       if ('body' in exact && ['sit', 'stand'].includes(exact.body.state) && !caps.body.has('sit'))
         warnings.add(prefix + ' needs a seated rig.');
     }
@@ -83,14 +87,20 @@ export async function buildPerformance(input: PerformanceInput, project: Project
   const minimum = (timing: Span[]) => Math.max(0, ...cast.map(actor => {
     const marks = actorMarks(actor, lines, timing, Infinity);
     const last = marks.body?.at(-1);
-    const stand = last?.state === 'sit' && Number.isFinite(last.endMs) ? last.endMs + 34 : 0;
+    const stand = last && (last.state === 'sit' || (source !== 'recording' && isRigMove(last.state)))
+      && Number.isFinite(last.endMs) ? last.endMs + 34 : 0;
     // Recordings report trailing cues individually, independently of a clipped stand.
-    if (source === 'recording' || !trailing.some(c => c.target === actor.id)) return stand;
+    if (source === 'recording') return stand;
+    // A saved gesture can outlast the line even when it starts on the first word.
+    const customEnd = Math.max(0, ...marks.actions
+      .filter(m => actionFor(m.gesture)?.supports.includes('svg-rig'))
+      .map(m => m.endMs));
+    if (!trailing.some(c => c.target === actor.id)) return Math.max(stand, customEnd);
     const end = timing.at(-1)!.endMs;
     const movement = last && last.state !== 'sit' ? last.endMs : 0;
     const sitting = last?.state === 'sit' ? last.startMs + SIT_TRANSITION_MS : 0;
     const face = marks.expressions.at(-1)?.startMs === end ? end + TRANSITION_MS + 500 : 0;
-    return Math.max(stand, movement + 34, sitting + 34, face, marks.actions.at(-1)?.endMs ?? 0);
+    return Math.max(stand, customEnd, movement + 34, sitting + 34, face, marks.actions.at(-1)?.endMs ?? 0);
   }));
   try {
     let path: string | undefined;
@@ -113,6 +123,16 @@ export async function buildPerformance(input: PerformanceInput, project: Project
       spans = recordingSpans(lines, durationMs);
       if (lines.slice(1).some(l => l.start === undefined)) warnings.add('Speaker boundaries are estimated. Add [at: seconds] to each line to correct them.');
       for (const cue of trailing) warnings.add('“' + cue.phrase + '” starts at the end of the recording. Move it earlier to fit.');
+      for (const actor of cast) {
+        const marks = actorMarks(actor, lines, spans, Infinity);
+        for (const m of marks.actions) {
+          if (m.endMs > durationMs && actionFor(m.gesture)?.supports.includes('svg-rig'))
+            warnings.add(actor.name + ' · ' + m.gesture + ' is clipped by the end of the recording.');
+        }
+        for (const m of marks.body ?? []) {
+          if (isRigMove(m.state) && m.endMs > durationMs) warnings.add(actor.name+' · '+m.state+' is clipped by the end of the recording.');
+        }
+      }
       if (minimum(spans) > durationMs) warnings.add('Leave time in the recording for the final stand-up.');
     } else if (saved) {
       path = audioPath(saved.id)!;
@@ -160,7 +180,7 @@ export async function buildPerformance(input: PerformanceInput, project: Project
       id: randomUUID(), audioAssetId, title: episode.title, durationMs, shots, backgroundAssetId: draft.backgroundAssetId,
       performance: { ...draft, spans, audioKey, warnings: [...warnings] },
       actors: cast.map(({ id, x, scale, groundY, flip }, i) => ({
-        id, x, scale, groundY, flip, character: character(id).character, anchorY: character(id).anchorY,
+        id, x, scale, groundY, flip, character: motionFraming(character(id).character, tracks[i].marks), anchorY: character(id).anchorY,
         idleOffsetMs: i * 1379, timeline: { ...tracks[i], cues: tracks[i].cues.map(c => ({ ...c, id: randomUUID() })) },
       })),
     };

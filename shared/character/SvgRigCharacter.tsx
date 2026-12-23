@@ -1,3 +1,4 @@
+import { Stool } from './Stool';
 import { useEffect, useState } from 'react';
 import type { FrameState } from '../types';
 import type { RigShape, SvgRigCharacter, SvgRigPack } from '../svg-rig';
@@ -49,7 +50,9 @@ export function SvgRigCharacterView({ character, frame, width = 1000, height = 1
   const view = pack && viewForFrame(pack, character, frame);
   const box = view ? rigViewBox(view, character.framing) : [0, 0, 1000, 1000];
   return (
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox={box.map(fmt).join(' ')} width={width} height={height} data-character="svg-rig">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox={box.map(fmt).join(' ')} width={width} height={height} data-character="svg-rig" overflow={frame.body?.action === 'jump' && character.framing === 'full' ? 'visible' : undefined}>
+      {frame.stool && view && <Stool x={500} ground={view.groundY}
+        height={Math.max(65,(view.parts.find(p=>p.id==='foot-left')?.y ?? 135)*(character.proportions?.legLength ?? 1)+16)} width={330}/>}
       {pack && poseRig(pack, character, frame).map((p) => (
         <g key={p.id} data-part={p.id} transform={`matrix(${p.matrix.map(fmt).join(' ')})`}>
           {p.shapeScale[0] !== 1 || p.shapeScale[1] !== 1

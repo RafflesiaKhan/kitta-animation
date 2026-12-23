@@ -26,18 +26,17 @@ export interface ToolCall { input: unknown; toolUseId: string; message: BetaMess
  * the tool is offered with `auto` and the system prompt must say to call it; an answer without the call is `no_tool`.
  * Streams (long outputs), caches the growing prefix between rounds, and lets a refusal fall back to another model.
  */
-export async function callTool(opts: { system: string; messages: BetaMessageParam[]; tool: BetaTool; kind?: UsageKind; effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max'; model?: string; signal?: AbortSignal }): Promise<ToolCall> {
+export async function callTool(opts: { system: string; messages: BetaMessageParam[]; tool: BetaTool; kind?: UsageKind; effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max'; model?: string; singleAttempt?: boolean; signal?: AbortSignal }): Promise<ToolCall> {
   const apiKey = setting('ANTHROPIC_API_KEY');
   if (!apiKey) throw new AnthropicError('no_key');
-  const client = new Anthropic({ apiKey });
+  const client = new Anthropic({ apiKey, ...(opts.singleAttempt ? { maxRetries: 0 } : {}) });
   const model = opts.model ?? anthropicModel();
   let message: BetaMessage;
   try {
     message = await client.beta.messages.stream({
       model,
       max_tokens: MAX_TOKENS,
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
+      ...(opts.singleAttempt ? {} : { betas: ['server-side-fallback-2026-07-01' as const], fallbacks: 'default' as const }),
       cache_control: { type: 'ephemeral', ttl: '1h' }, // a drawing round takes longer than the default 5 min
       output_config: { effort: opts.effort ?? 'high' },
       system: opts.system,
@@ -66,7 +65,7 @@ export async function callTool(opts: { system: string; messages: BetaMessagePara
 const toBlock = (b: ChatBlock): BetaContentBlockParam => (b.type === 'text' ? { type: 'text', text: b.text } : imageBlock(b.png));
 
 /** A drawing conversation with Claude. The assistant turns are kept whole (thinking blocks must go back unchanged). */
-export function claudeToolChat(system: string, tool: ToolSpec, model = anthropicModel()): ToolChat {
+export function claudeToolChat(system: string, tool: ToolSpec, model = anthropicModel(), options: { singleAttempt?: boolean } = {}): ToolChat {
   const messages: BetaMessageParam[] = [];
   const spec: BetaTool = { name: tool.name, description: tool.description, input_schema: { type: 'object', ...tool.parameters } };
   let lastCall: string | null = null;
@@ -76,7 +75,7 @@ export function claudeToolChat(system: string, tool: ToolSpec, model = anthropic
     async send(blocks, signal) {
       const content = blocks.map(toBlock);
       messages.push({ role: 'user', content: lastCall ? [{ type: 'tool_result', tool_use_id: lastCall, content: content as never }] : content });
-      const call = await callTool({ system, messages: [...messages], tool: spec, model, signal });
+      const call = await callTool({ system, messages: [...messages], tool: spec, model, signal, ...options });
       messages.push({ role: 'assistant', content: call.message.content as BetaContentBlockParam[] });
       lastCall = call.toolUseId;
       return { input: call.input, usage: call.usage };

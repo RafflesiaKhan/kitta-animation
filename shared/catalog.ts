@@ -5,7 +5,10 @@ import { ART_ACTIONS, EXPRESSIONS, isArt, isSvgRig, isVector, type AnyCharacter,
 export type AnyExpression = SvgRigExpression;
 export const ALL_EXPRESSIONS: readonly AnyExpression[] = SVG_RIG_EXPRESSIONS;
 export const ALL_GESTURES: readonly string[] = [...SVG_RIG_GESTURES, 'point', 'lookDown', 'celebrate'];
-export const BODY_STATES = ['walk', 'run', 'tiptoe', 'sit'] as const;
+export const RIG_MOVES = ['turn','reach','crouch','jump','bow','recoil'] as const;
+export type RigMove = typeof RIG_MOVES[number];
+export const isRigMove = (s:string):s is RigMove => RIG_MOVES.some(id=>s===id);
+export const BODY_STATES = ['walk', 'run', 'tiptoe', 'sit', ...RIG_MOVES] as const;
 export type BodyState = typeof BODY_STATES[number];
 
 export function normalizeId(s: string): string {
@@ -38,7 +41,7 @@ export function legacyGesture(id: string): string | null {
 }
 
 export function canDraw(c: AnyCharacter): { expressions: Set<string>; gestures: Set<string>; body: Set<BodyState> } {
-  if (isSvgRig(c)) return { expressions: new Set(ALL_EXPRESSIONS), gestures: new Set(ALL_GESTURES), body: new Set(BODY_STATES) };
+  if (isSvgRig(c)) return { expressions: new Set(ALL_EXPRESSIONS), gestures: new Set([...ALL_GESTURES,...actionsForLibrary().filter(a=>a.supports.includes('svg-rig')).map(a=>a.name)]), body: new Set(BODY_STATES) };
   let drawable: readonly string[] = LEGACY_ACTION_IDS;
   if (isArt(c)) {
     // The painted renderer also nods and hops the whole image without an action picture.
@@ -46,11 +49,11 @@ export function canDraw(c: AnyCharacter): { expressions: Set<string>; gestures: 
   } else if (isVector(c)) {
     const capabilities = new Set(c.capabilities);
     drawable = actionsForLibrary().filter(a => {
-      if (a.name === 'none' || a.name === 'starterWalk') return false;
+      if (!a.supports.includes('vector') || a.name === 'none' || a.name === 'starterWalk') return false;
       const fallback = legacyGesture(a.name);
       if (fallback) return fallback === a.name;
       return a.needs.every(need => capabilities.has(need));
     }).map(a => a.name);
   }
-  return { expressions: new Set(EXPRESSIONS), gestures: new Set(drawable), body: new Set(['walk', 'run', 'tiptoe']) };
+  return { expressions: new Set(EXPRESSIONS), gestures: new Set(drawable), body: new Set(isArt(c) || isVector(c) ? ['walk', 'run', 'tiptoe'] : ['walk','run','tiptoe','sit']) };
 }

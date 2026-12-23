@@ -51,3 +51,21 @@ describe('check sheet', () => {
     expect(new Set(faces).size).toBe(4);
   });
 });
+
+import { checkVector } from '../../shared/vector-avator/check';
+
+it('renders a tall skeleton in body and face checks', async () => {
+  const tall = structuredClone(doc);
+  const transform = (x:number,y:number):[number,number] =>
+    [510 + (x-510)*.45, y < 1020 ? 400+(y-1020)*.45 : 400+(y-1020)*2.55];
+  for (const [id, point] of Object.entries(tall.skeleton)) {
+    tall.skeleton[id] = id === 'head_radius' ? [point[0]*.45,point[1]*.45] : transform(...point);
+  }
+  for(const part of tall.parts) {
+    part.pivot = transform(...part.pivot);
+    for(const shape of part.shapes) shape.d = shape.d.replace(/(-?[\d.]+)\s+(-?[\d.]+)/g, (_,x,y)=>transform(+x,+y).join(' '));
+  }
+  expect(checkVector(tall).errors).toEqual([]);
+  const {width,px} = await pixels(await checkSheet(tall));
+  for (const row of [0,1,2]) expect(drawn(px,width,0,row)).toBeGreaterThan(100);
+});

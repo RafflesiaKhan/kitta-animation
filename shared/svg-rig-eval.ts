@@ -1,3 +1,6 @@
+import { actionFor } from './actions';
+import { actionProgress } from './action-tracks';
+import { legPose } from './gait';
 import { isStride, type FrameState } from './types';
 import type { RigClip, RigKey, RigPart, RigPose, RigProportions, RigShape, RigTransform, SvgRigAction, SvgRigCharacter, SvgRigExpression, SvgRigGesture, SvgRigPack, SvgRigView } from './svg-rig';
 import { SVG_RIG_ACTIONS, SVG_RIG_GESTURES } from './svg-rig';
@@ -81,14 +84,36 @@ const ARM = /^(arm|forearm|hand)-/;
 const clampScale = (v: number | undefined) => Math.min(1.25, Math.max(0.8, v ?? 1));
 
 export function viewForFrame(pack: SvgRigPack, character: Pick<SvgRigCharacter, 'view'>, frame: FrameState): SvgRigView {
+  if (frame.body?.action === 'turn') {
+    const index = Math.min(4, Math.floor(frame.body.progress * 5));
+    const turn = ['front','three-quarter-right','profile-right','three-quarter-right','front'] as const;
+    return pack.views[turn[index]] ?? pack.views.front;
+  }
   if (frame.facing && isStride(frame.body?.action)) return pack.views[`profile-${frame.facing}`] ?? pack.views.front;
   return pack.views[character.view ?? 'front'] ?? pack.views.front;
 }
 
 /** Every part placed for this frame, in draw order. */
-export function poseRig(pack: SvgRigPack, character: Pick<SvgRigCharacter, 'view' | 'proportions'>, frame: FrameState, intensity = 1): PlacedPart[] {
+export function poseRig(pack: SvgRigPack, character: Pick<SvgRigCharacter, 'view' | 'proportions' | 'framing'>, frame: FrameState, intensity = 1): PlacedPart[] {
   const view = viewForFrame(pack, character, frame);
   const pose = performancePose(pack, view, frame, intensity);
+  // Stored clips use fixed offsets regardless of leg length. Keep ground contacts
+  // on the character's own baseline through anticipation, crouch and landing.
+  if (frame.body?.action === 'bow') {
+    const dip = smooth(Math.min(1, frame.body.progress / .35, (1 - frame.body.progress) / .3));
+    pose.body = view.rest?.body ?? {};
+    pose.torso = combine(pose.torso, { scaleY: 1 - .25 * dip });
+    pose.head = combine(pose.head, { y: 76 * dip, scaleY: 1 - .22 * dip });
+    for (const side of ['left', 'right']) {
+      const arm = 'arm-' + side;
+      pose[arm] = combine(pose[arm], { y: 48 * dip });
+    }
+  }
+  if (frame.travel !== undefined || frame.stool !== undefined ||
+      frame.body?.action === 'crouch' || frame.body?.action === 'jump') {
+    const travel = (frame.travel ?? 0) * rigViewBox(view, character.framing)[2];
+    legPose(view, { ...frame, travel }, character.proportions ?? {}, pose);
+  }
   return placeParts(view, pose, character.proportions);
 }
 
@@ -124,6 +149,19 @@ export function performancePose(pack: SvgRigPack, view: SvgRigView, frame: Frame
     if (!name || w <= 0) continue;
     for (const [id, t] of Object.entries(expr(name))) face[id] = combine(face[id], weigh(t, w * intensity));
   }
+  // Enhance stored packs too. Speech still selects the phoneme below.
+  if (frame.stageX !== undefined || frame.timeMs === undefined) for (const [name, weight] of [[frame.fromExpression, 1-blend], [frame.expression, blend]] as const) {
+    if (!name || !weight) continue;
+    const emotion = { happy: [-7,-9,.82,1.3,-4,-7], sad: [-12,2,.8,.82,6,9],
+      angry: [10,5,.78,1.06,3,7], furious: [14,6,.71,1.19,6,9] }[name as 'happy'|'sad'|'angry'|'furious'];
+    if (!emotion) continue;
+    const [angle, y, eyes, mouth, tilt, slump] = emotion;
+    const accent: RigPose = { head: { rotate:tilt, y:slump }, mouth: { scaleX:mouth, scaleY: eyes + .18 },
+      'brow-left': { rotate:angle, y, scaleY:1.55 }, 'brow-right': { rotate:-angle, y, scaleY:1.55 },
+      'eye-left': { scaleY:eyes }, 'eye-right': { scaleY:eyes } };
+    if (!frame.body && !action) accent.body = {rotate:tilt * .32, y:slump * .3};
+    for (const [id,t] of Object.entries(accent)) face[id] = combine(face[id], weigh(t,weight*intensity));
+  }
   add(face);
   if (frame.blink) add(view.blink);
   const gesture = motion.gesture ? pack.gestures[motion.gesture] : undefined;
@@ -135,6 +173,17 @@ export function performancePose(pack: SvgRigPack, view: SvgRigView, frame: Frame
       if (id === 'body' || /^(leg|shin|foot)-/.test(id)) delete channels[id];
     }
     add(channels, true);
+  }
+  const custom = actionFor(frame.gesture);
+  const tracks = frame.draftMotion ?? (custom?.supports.includes('svg-rig') ? custom.json.tracks : undefined);
+  if (tracks) {
+    const p = frame.draftMotion ? frame.gestureProgress : actionProgress(custom!.play,custom!.duration,frame.gestureProgress,frame.gestureDurationMs ?? custom!.duration * 1000);
+    const channels:RigPose = {};
+    for (const {part,keys} of tracks) {
+      if (frame.body && /^(body|leg-|shin-|foot-)/.test(part)) continue;
+      channels[part] = sampleKeys(keys,p);
+    }
+    add(channels,true);
   }
   const talk = frame.talk ?? 0;
   if (frame.stageX !== undefined && frame.gesture === 'none' && talk > 0) {

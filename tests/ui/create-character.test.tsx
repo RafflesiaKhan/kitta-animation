@@ -26,7 +26,7 @@ it('creates a character from a description and selects it', async () => {
   fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Robo' } });
   fireEvent.change(screen.getByLabelText('Style'), { target: { value: 'anime' } });
   await act(async () => { fireEvent.click(create); });
-  expect(api.createCharacter).toHaveBeenCalledWith({ description: 'a robot', name: 'Robo', style: 'anime', provider: 'gemini', reference: undefined });
+  expect(api.createCharacter).toHaveBeenCalledWith({ ageGroup: 'auto', description: 'a robot', name: 'Robo', style: 'anime', provider: 'gemini', reference: undefined });
   expect(screen.queryByLabelText('Drawn by')).toBeNull(); // only one provider configured
   await waitFor(() => expect(screen.getByTestId('stage').getAttribute('data-starter')).toBe(`art:${robo.id}`));
   expect(screen.getByRole('button', { name: /Robo/, pressed: true })).toBeTruthy();

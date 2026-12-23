@@ -33,7 +33,7 @@ it('creates a vector character from a preset, once the bracketed words are repla
   fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Fox' } });
   expect(create.disabled).toBe(false);
   await act(async () => { fireEvent.click(create); });
-  expect(api.startVectorJob).toHaveBeenCalledWith({ description: 'A small fox with orange fur.', name: 'Fox', provider: 'openai', reference: undefined });
+  expect(api.startVectorJob).toHaveBeenCalledWith({ ageGroup: 'auto', description: 'A small fox with orange fur.', name: 'Fox', provider: 'openai', reference: undefined });
   expect(screen.getByRole('heading', { name: 'Creating Fox (vector)' })).toBeTruthy();
 });
 

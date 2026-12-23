@@ -6,6 +6,8 @@ import { Character } from '../../shared/character/Character';
 import { OPTIONS, STARTERS } from '../../shared/character/starters';
 import { ART_STYLES } from '../../shared/character/art';
 import * as api from '../api';
+import { AgeField } from './AgeField';
+import type { AgeGroup } from '../../shared/age';
 import { Icon } from '../Icon';
 import type { ProjectStyle } from '../../shared/projects';
 import { RUNNING_STAGES, type VectorJob } from '../../shared/vector-job';
@@ -158,6 +160,7 @@ function CreateForm({ busy, providers, onCreate, onCancel }: { busy: boolean; pr
   const geminiOk = providers.length > 0;
   const [picked, setPicked] = useState<ImageProvider | null>(null);
   const provider = picked && providers.includes(picked) ? picked : providers[0];
+  const [ageGroup, setAgeGroup] = useState<AgeGroup>('auto');
   const [description, setDescription] = useState('');
   const [name, setName] = useState('');
   const [style, setStyle] = useState<string>(ART_STYLES[0]);
@@ -170,6 +173,7 @@ function CreateForm({ busy, providers, onCreate, onCancel }: { busy: boolean; pr
       <textarea aria-label="Describe your character" rows={3} maxLength={400} disabled={busy}
         placeholder="e.g. a cheerful round robot with a teal scarf and one antenna" value={description} onChange={(e) => setDescription(e.target.value)} />
       <div className="fields">
+        <AgeField value={ageGroup} onChange={setAgeGroup} busy={busy} />
         <label className="field"><span>Name</span>
           <input aria-label="Name" maxLength={40} disabled={busy} placeholder="Optional" value={name} onChange={(e) => setName(e.target.value)} />
         </label>
@@ -192,7 +196,7 @@ function CreateForm({ busy, providers, onCreate, onCancel }: { busy: boolean; pr
       </label>
       <div className="line-actions">
         <button className="btn" disabled={!ready} title={geminiOk ? undefined : NEEDS_KEY}
-          onClick={() => onCreate({ description: description.trim(), name: name.trim(), style, provider, reference })}><Icon name="spark" /> Create character</button>
+          onClick={() => onCreate({ ageGroup, description: description.trim(), name: name.trim(), style, provider, reference })}><Icon name="spark" /> Create character</button>
         <button className="btn secondary" disabled={busy} onClick={onCancel}>Cancel</button>
       </div>
       <p className="hint">{provider ? PROVIDER_NAMES[provider] : 'The AI'} paints the character first. Then you draw its expressions and actions from it, so it stays the same character. Image generation is usually paid (Gemini's free tier may not include it).</p>
@@ -202,7 +206,7 @@ function CreateForm({ busy, providers, onCreate, onCancel }: { busy: boolean; pr
 
 /** Starter descriptions to edit: the words in [brackets] are meant to be replaced. */
 export const VECTOR_PRESETS = {
-  Person: 'A friendly young [woman / man] with short [colour] [curly / straight] hair, wearing a [colour] [sweater / jacket] and [colour] trousers. Calm, warm face.',
+  Person: 'A friendly [woman / man] with short [colour] [curly / straight] hair, wearing a [colour] [sweater / jacket] and [colour] trousers. Calm, warm face.',
   Animal: 'A small [fox / cat / bear / rabbit] with [main colour] fur, a cream chest and a [colour] scarf. Calm, friendly face.',
   Robot: 'A cheerful round robot with a [colour] body, a white face screen with simple dark eyes, one antenna with a [colour] ball on top, and short stubby arms and legs.',
   Mascot: 'A round, cheerful mascot shaped like a [object], [main colour] with simple dark eyes, small rosy cheeks and short arms and legs.',
@@ -215,13 +219,14 @@ function VectorCreateForm({ busy, providers, vectorDraw, vectorDrawBy, onCreate,
   const [picked, setPicked] = useState<ImageProvider | null>(null);
   const provider = picked && providers.includes(picked) ? picked : providers[0];
   const [kind, setKind] = useState<keyof typeof VECTOR_PRESETS | null>(null);
+  const [ageGroup, setAgeGroup] = useState<AgeGroup>('auto');
   const [description, setDescription] = useState('');
   const [name, setName] = useState('');
   const [reference, setReference] = useState<File | undefined>();
   const drawKey = vectorDrawBy === 'anthropic' ? 'ANTHROPIC_API_KEY' : 'OPENAI_API_KEY';
   const unfilled = /\[[^\]]*\]/.test(description);
   const ready = providers.length > 0 && vectorDraw && !busy && !unfilled && (description.trim() !== '' || reference !== undefined);
-  const pick = (k: keyof typeof VECTOR_PRESETS) => { setKind(k); setDescription(VECTOR_PRESETS[k]); };
+  const pick = (k: keyof typeof VECTOR_PRESETS) => { setKind(k); setAgeGroup(k === 'Person' ? 'adult' : 'auto'); setDescription(VECTOR_PRESETS[k]); };
   return (
     <div className="create-form">
       <h3>Create a vector character</h3>
@@ -239,6 +244,7 @@ function VectorCreateForm({ busy, providers, vectorDraw, vectorDrawBy, onCreate,
         placeholder="Pick a starting point above, or describe your character" value={description} onChange={(e) => setDescription(e.target.value)} />
       {unfilled && <p className="hint">Replace the words in [brackets] with your own.</p>}
       <div className="fields">
+        <AgeField value={ageGroup} onChange={setAgeGroup} busy={busy} />
         <label className="field"><span>Name</span>
           <input aria-label="Name" maxLength={40} disabled={busy} placeholder="Optional" value={name} onChange={(e) => setName(e.target.value)} />
         </label>
@@ -256,7 +262,7 @@ function VectorCreateForm({ busy, providers, vectorDraw, vectorDrawBy, onCreate,
       </label>
       <p className="hint"><strong>Before you start:</strong> {provider ? PROVIDER_NAMES[provider] : 'The AI'} paints a front picture and a face sheet, then {DRAW_NAMES[vectorDrawBy]} draws the parts and checks them. It usually takes 5 to 10 minutes and costs about $1.50 to $2.50. It runs in the background: you can keep working or close Kitta, and resume it later.</p>
       <div className="line-actions">
-        <button className="btn" disabled={!ready} onClick={() => onCreate({ description: description.trim(), name: name.trim(), provider, reference })}><Icon name="spark" /> Create vector character</button>
+        <button className="btn" disabled={!ready} onClick={() => onCreate({ ageGroup, description: description.trim(), name: name.trim(), provider, reference })}><Icon name="spark" /> Create vector character</button>
         <button className="btn secondary" disabled={busy} onClick={onCancel}>Cancel</button>
       </div>
     </div>
@@ -385,8 +391,8 @@ function Customize({ character, onChange, showExpressions }: { character: Charac
       <div className="fields">
         
           <label className="field"><span>Framing</span>
-            <select value={character.framing ?? 'waist'} onChange={e => set({ framing: e.target.value === 'full' ? 'full' : 'waist' })}>
-              <option value="waist">Waist-up</option><option value="full">Full body</option>
+            <select value={character.framing ?? 'auto'} onChange={e => set({ framing: e.target.value === 'auto' ? undefined : e.target.value === 'full' ? 'full' : 'waist' })}>
+              <option value="auto">Auto</option><option value="waist">Waist-up</option><option value="full">Full body</option>
             </select>
           </label>
           <label className="field"><span>Entrance</span>

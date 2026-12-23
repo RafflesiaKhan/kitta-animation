@@ -2,7 +2,7 @@
 
 [Purpose and base style]
 
-Draw an original, endearing animal or creature with a large head and a small body.
+Draw the subject specified in the character notes.
 
 A minimal 2D illustration built on a few large, smooth shapes and clean, flat colour areas. Combine cuteness with a convincing structure as a living creature.
 
@@ -10,11 +10,7 @@ The fills are flat, but head, torso and limbs are seen as solids with thickness 
 
 [Head-to-body ratio: top priority]
 
-2 to 2.5 heads tall. Aim for about 2.3 heads; never more than 2.5.
-
-Measure with the head itself, excluding ears, horns, hats and hair volume. The head itself is about 40 to 45% of the full standing height. Fit chin to soles within about 1.2 to 1.5 head heights.
-
-Large head, short neck, compact torso and limbs. Do not lengthen the torso or legs to show a costume or exaggerate a pose.
+Use the proportions in the character notes. Measure with the head itself, excluding ears, horns, hats and hair volume.
 
 [Shapes and body silhouette]
 
@@ -76,11 +72,11 @@ Gather hair and fur into a few large smooth masses; do not add small strands or 
 
 For clothes, prioritize the silhouette, collar, sleeves, hem and main colours. Replace patterns and decorations with a few large shapes.
 
-Leave out fine lace, embroidery, seams, metal fittings and complex patterns. Redesign clothes to fit the small body proportions.
+Leave out fine lace, embroidery, seams, metal fittings and complex patterns. Fit clothes to the chosen build.
 
 [Pose and movement]
 
-Even with a small body, give it a clear, expansive gesture.
+Give it a clear, expansive gesture.
 
 Use the tilt of head, chest and pelvis, opposite slopes of shoulders and hips, twisting of the body, and the difference between the supporting and free leg. Make the centre of gravity and movement readable from the silhouette.
 
@@ -90,7 +86,7 @@ Exaggerate movement with angle, placement, overlap and foreshortening. Do not le
 
 [Priority when rules conflict]
 
-1. A large head and a small body, 2.5 heads tall or less.
+1. The age and proportions in the character notes.
 2. Not cross-eyed when looking ahead; no highlights in the eyes.
 3. Simplicity of a few smooth shapes and flat colour areas.
 4. Readable boundaries where needed.
@@ -104,13 +100,11 @@ When a detail conflicts with a higher rule, leave the detail out.
 
 From the input picture, read the representative colours, hairstyle silhouette, main features of the clothes, held items, expression, face direction, gaze direction and the movement of the pose.
 
-Keep the features needed to recognize the character, and rebuild it in the common style's proportions, shapes and drawing method. Do not carry over the source picture's proportions, realistic bones, small bumps or amount of detail.
-
-Unless told otherwise, reinterpret a person as an animal or creature. Do not just add ears; design head, muzzle, hands and feet as one consistent creature. An existing animal or creature keeps its species and its core features.
+Keep the features needed to recognize the character and its species, adapting its proportions and silhouette to the character notes.
 
 Redraw the eyes in the common style. Remove highlights, reflections and iris gradients even if the source has them. Not having highlights and not being cross-eyed wins over how the source draws its eyes.
 
-Keep the source's centre of gravity, body tilt, twist, arm spread and leg step, and exaggerate the characteristic movement moderately. Do not shrink the pose when reducing the proportions.
+Follow the requested pose.
 
 Organize the body outline into a few smooth masses, leaving out small bulges, constrictions and steps on the face and joints.
 

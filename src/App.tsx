@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isArt, isSvgRig, isVector } from '../shared/types';
 import type { AnyCharacter, ArtCharacter, VectorCharacter, ArtPose, ImageProvider, Line, Marks, ScriptLineInput, Timeline, StudioComposition, ExportFormat } from '../shared/types';
-import { DEFAULT_COMPOSITION } from '../shared/types';
+import { motionFraming, DEFAULT_COMPOSITION } from '../shared/types';
 import { VOICES, type TtsProvider } from '../shared/voices';
 import { STARTERS } from '../shared/character/starters';
 import { marksFromLines, marksOf } from '../shared/marks';
@@ -35,7 +35,18 @@ export function App() {
   const [step, setStep] = useState(0);
   const [aspect, setAspect] = useState<ExportFormat['aspect']>('16:9');
   const audioRef = useRef<HTMLAudioElement>(null); // the preview's audio, shared with the Animate timeline
-  const [state, setState] = useState<State>({ character: KIT, timeline: null, audioId: null, source: null, composition: DEFAULT_COMPOSITION });
+  const [state, setState] = useState<State>(() => {
+    try {
+      const draft = JSON.parse(sessionStorage.getItem('kitta.studio.v1') ?? 'null');
+      if (draft?.character && draft.audioId && Array.isArray(draft.timeline?.lines) && Array.isArray(draft.timeline?.cues)) return draft;
+    } catch { /* Storage can be disabled. */ }
+    return { character: KIT, timeline: null, audioId: null, source: null, composition: DEFAULT_COMPOSITION };
+  });
+  useEffect(() => {
+    if (!state.timeline || !state.audioId) return;
+    try { sessionStorage.setItem('kitta.studio.v1', JSON.stringify(state)); }
+    catch { /* In-memory editing remains available when the tab has no storage. */ }
+  },[state]);
   const [status, setStatus] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null); // how a directed script's directions were matched
@@ -77,6 +88,7 @@ export function App() {
       setStatus('Matching lips…');
       const cues = await api.lipsync(audioId);
       const timeline: Timeline = { durationMs, cues, lines: [{ text: '', startMs: 0, endMs: durationMs, expression: 'neutral', gesture: 'none' }] };
+      if (isSvgRig(state.character)) timeline.expressive = true;
       setState((s) => ({ ...s, audioId, timeline, source: 'upload' }));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -242,6 +254,7 @@ export function App() {
   };
 
   const audioUrl = state.audioId ? `/api/audio/${state.audioId}` : null;
+  const actor = motionFraming(state.character, state.timeline?.marks);
   const composition = state.composition ?? DEFAULT_COMPOSITION;
   return (
     <div className="app">
@@ -262,8 +275,8 @@ export function App() {
       </header>
       {step === 2 ? (
         <main className="animate">
-          <Preview character={state.character} timeline={state.timeline} audioUrl={audioUrl} status={status} audioRef={audioRef} composition={composition} aspect={aspect} onComposition={(next) => setState((s) => ({ ...s, composition: next }))} />
-          <AnimateStep character={state.character} timeline={state.timeline} audioUrl={audioUrl} audioRef={audioRef} onMarks={editMarks} composition={composition} onComposition={(next) => setState((s) => ({ ...s, composition: next }))} />
+          <Preview character={actor} timeline={state.timeline} audioUrl={audioUrl} status={status} audioRef={audioRef} composition={composition} aspect={aspect} onComposition={(next) => setState((s) => ({ ...s, composition: next }))} />
+          <AnimateStep character={actor} timeline={state.timeline} audioUrl={audioUrl} audioRef={audioRef} onMarks={editMarks} composition={composition} onComposition={(next) => setState((s) => ({ ...s, composition: next }))} />
         </main>
       ) : (
         <main className={step === 3 ? 'export' : undefined}>
@@ -273,9 +286,9 @@ export function App() {
               vectorJobs={vectorJobs} vectorDraw={vectorDraw.ok} vectorDrawBy={vectorDraw.by} onCreateVector={createVector} onJob={vectorJob}
               rigs={rigs} onRigAction={(work) => run('Working…', async () => { await work(); })} />}
             {step === 1 && <VoiceoverStep character={state.character} warnings={warnings} geminiOk={geminiOk} ttsProviders={ttsProviders} ttsProvider={ttsProvider} onTtsProvider={setTtsProvider} ttsEngine={ttsEngine} onTtsEngine={setTtsEngine} busy={busy} error={error} onUpload={upload} scriptLines={scriptLines} onScriptLines={setScriptLines} onGenerate={generate} onAutoTag={autoTagScript} onAddExpressions={addExpressions} uploadLines={state.source === 'upload' ? state.timeline?.lines ?? null : null} onEditUploadLine={editUploadLine} handAnimated={!!state.timeline?.marks} notice={notice} />}
-            {step === 3 && <ExportStep character={state.character} timeline={state.timeline} audioId={state.audioId} composition={composition} aspect={aspect} onAspect={setAspect} />}
+            {step === 3 && <ExportStep character={actor} timeline={state.timeline} audioId={state.audioId} composition={composition} aspect={aspect} onAspect={setAspect} />}
           </section>
-          <Preview character={state.character} timeline={state.timeline} audioUrl={audioUrl} status={status} audioRef={audioRef} composition={composition} aspect={aspect} onComposition={(next) => setState((s) => ({ ...s, composition: next }))} />
+          <Preview character={actor} timeline={state.timeline} audioUrl={audioUrl} status={status} audioRef={audioRef} composition={composition} aspect={aspect} onComposition={(next) => setState((s) => ({ ...s, composition: next }))} />
         </main>
       )}
     </div>

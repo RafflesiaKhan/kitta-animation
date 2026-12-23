@@ -11,6 +11,7 @@ import { OpenAIError, drawModel } from './openai';
 import { trackUsage } from './usage';
 import { paintFaceSheet, paintFront, type VectorArtInput } from './vector-art';
 import { drawProvider, drawVector } from './vector-draw';
+import { ageDesign, type AgeGroup } from '../shared/age';
 
 // Creating a vector character in the background (version 2 planning/vector-create-plan.md, step 4): front picture,
 // face sheet, drawing rounds, save. Everything lives in data/characters/<id>/work/ (job.json plus every finished
@@ -64,7 +65,7 @@ export function vectorJobFile(id: string, file: string): string | null {
   return existsSync(p) ? p : null;
 }
 
-export interface StartInput { name: string; description: string; imageProvider: ImageProvider; reference?: { data: Buffer; mimeType: string } }
+export interface StartInput { name: string; description: string; ageGroup?: AgeGroup; imageProvider: ImageProvider; reference?: { data: Buffer; mimeType: string } }
 
 export async function startVectorJob(inp: StartInput): Promise<VectorJob> {
   const id = randomUUID();
@@ -72,7 +73,7 @@ export async function startVectorJob(inp: StartInput): Promise<VectorJob> {
   if (inp.reference) await writeFile(join(workOf(id), 'reference.json'), JSON.stringify({ mimeType: inp.reference.mimeType, data: inp.reference.data.toString('base64') }));
   const now = new Date().toISOString();
   const job: VectorJob = {
-    id, name: inp.name, description: inp.description, imageProvider: inp.imageProvider, drawProvider: drawProvider(), drawModel: drawProvider() === 'anthropic' ? anthropicModel() : drawModel(),
+    id, name: inp.name, description: inp.description, ageGroup: inp.ageGroup, imageProvider: inp.imageProvider, drawProvider: drawProvider(), drawModel: drawProvider() === 'anthropic' ? anthropicModel() : drawModel(),
     stage: 'front', round: 0, maxRounds: MAX_ROUNDS, errors: null, cost: 0, hasFront: false, hasFace: false, hasCheck: false, startedAt: now, updatedAt: now,
   };
   await writeJob(job);
@@ -140,7 +141,7 @@ async function run(id: string, signal: AbortSignal): Promise<void> {
     await trackUsage((e) => { job.cost += e.cost ?? 0; }, async () => {
       const refPath = join(work, 'reference.json');
       const ref = existsSync(refPath) ? JSON.parse(await readFile(refPath, 'utf8')) as { mimeType: string; data: string } : null;
-      const art: VectorArtInput = { description: job.description || `${job.name}, as in the reference picture`, reference: ref ? { mimeType: ref.mimeType, data: Buffer.from(ref.data, 'base64') } : undefined };
+      const art: VectorArtInput = { ageGroup: job.ageGroup, description: job.description || `${job.name}, as in the reference picture`, reference: ref ? { mimeType: ref.mimeType, data: Buffer.from(ref.data, 'base64') } : undefined };
 
       let front: Buffer;
       if (job.hasFront) front = await readFile(join(work, 'front.png'));
@@ -163,7 +164,9 @@ async function run(id: string, signal: AbortSignal): Promise<void> {
 
       await save({ stage: 'drawing', round: 0, errors: null });
       const result = await drawVector({
-        name: job.name, front, faceSheet: face, notes: job.description || undefined, maxRounds: job.maxRounds, provider: job.drawProvider, model: job.drawModel, signal,
+        name: job.name, front, faceSheet: face,
+        notes: job.ageGroup ? [job.description, ageDesign(job.ageGroup)].join('\n') : job.description || undefined,
+        maxRounds: job.maxRounds, provider: job.drawProvider, model: job.drawModel, signal,
         onRound: async (r) => {
           if (r.doc !== undefined) await writeFile(join(work, `round-${r.round}.vector.json`), JSON.stringify(r.doc));
           if (r.sheet) await writeFile(join(work, 'check.png'), r.sheet);

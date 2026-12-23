@@ -1,3 +1,4 @@
+import { actionFor } from './actions';
 import type { AnyExpression, BodyState } from './catalog';
 import type { SvgRigAction, SvgRigCharacter } from './svg-rig';
 export type Expression = 'neutral' | 'happy' | 'sad' | 'surprised' | 'angry' | 'excited' | 'thinking' | 'confused' | 'worried' | 'wink' | 'sleepy';
@@ -15,6 +16,7 @@ export interface BodyMark {
   startMs: number; endMs: number; state: BodyState; fromX: number; toX: number;
   /** Authored relative travel, ±0.3. Reapply it when the composition's starting x changes. */
   by?: number;
+  stool?: boolean;
   /** Only needed for a sit whose stand-up reaches or is cut off by the end of the audio. */
   standStartMs?: number;
 }
@@ -22,7 +24,7 @@ export const clampStageX = (x: number) => Math.max(0.1, Math.min(0.9, x));
 export const SIT_TRANSITION_MS = 1200;
 export interface Marks { expressions: ExpressionMark[]; actions: ActionMark[]; body?: BodyMark[] }
 /** marks: absent = the lines' own expression and gesture drive the animation. */
-export interface Timeline { durationMs: number; cues: MouthCue[]; lines: Line[]; marks?: Marks }
+export interface Timeline { expressive?: boolean; durationMs: number; cues: MouthCue[]; lines: Line[]; marks?: Marks }
 // fromExpression/blend animate the change into `expression` (blend 0 = still fromExpression, 1 = fully expression);
 // glance is an idle side-look between lines, -1 (left) .. 1 (right). All three are optional: absent = settled, looking ahead.
 // Natural motion (optional, absent = still): nod = head dip on stressed syllables (px), tilt = head tilt (deg),
@@ -30,10 +32,16 @@ export interface Timeline { durationMs: number; cues: MouthCue[]; lines: Line[];
 // (0..1), talk = 1 while speaking. The character scales them by its expression's energy.
 export interface FrameState {
   stageX?: number;
+  travelFraction?: number;
+  /** Travel converted from stage width to actor box widths by the composition. */
+  travel?: number;
+  stool?: boolean;
   facing?: 'left' | 'right';
   body?: { action: SvgRigAction; progress: number; durationMs: number };
   /** Exact script tags use the catalog fallback even if a vector library action shares the tag's name. */
   exactGesture?: true;
+  /** Unsaved action preview, never accepted from export requests. */
+  draftMotion?: import('./action-tracks').Tracks;
   timeMs?: number;
   expression: AnyExpression; mouth: MouthShape; gesture: Gesture; gestureProgress: number; gestureDurationMs?: number; blink: boolean; bob: number;
   fromExpression?: AnyExpression; blend?: number; glance?: number;
@@ -83,7 +91,7 @@ export const IMAGE_PROVIDERS: ImageProvider[] = ['gemini', 'openai'];
  * provider: the model family that painted it; its later poses use the same one (absent = gemini, for older characters).
  * mouthsMeasured: its mouths were measured in the pixels (absent for characters made before that, which can be re-measured).
  */
-export interface ArtCharacter { kind: 'art'; id: string; name: string; prompt: string; style: string; provider?: ImageProvider; mouthsMeasured?: boolean; mouthAnchor?: { x: number; y: number }; images: Partial<Record<ArtPose, ArtImage>> }
+export interface ArtCharacter { kind: 'art'; id: string; name: string; prompt: string; style: string; ageGroup?: import('./age').AgeGroup; provider?: ImageProvider; mouthsMeasured?: boolean; mouthAnchor?: { x: number; y: number }; images: Partial<Record<ArtPose, ArtImage>> }
 /**
  * A vector-avator character: one layered vector drawing (vector.json, stored next to meta.json) moved by a skeleton.
  * Unlike an art character it is drawn live (Canvas 2D) from the frame state, so it has no per-pose pictures.
@@ -97,4 +105,12 @@ export const isSvgRig = (c: AnyCharacter): c is SvgRigCharacter => (c as SvgRigC
 /** A customised SVG starter: the only kind without a `kind` (use this, not "not art and not vector"). */
 export const isStarter = (c: AnyCharacter): c is CharacterConfig => !('kind' in c);
 /** A character in the on-disk library (data/characters). */
+/** Resolve only while authoring. Opening an existing export or scene keeps its stored crop. */
+export function motionFraming<T extends AnyCharacter | {artId:string; framing?: 'waist'|'full'}>(character:T, marks?:Marks): T {
+  if (!('walkIn' in character && character.walkIn) && !marks?.body?.length && !marks?.actions.some(a => ['starterWalk','jump','turn','reach','crouch','bow','recoil'].includes(a.gesture) || actionFor(a.gesture)?.json.tracks?.some(t=>/^(leg-|shin-|foot-|body$)/.test(t.part)))) return character;
+  if ('kind' in character && character.kind !== 'svg-rig') return character;
+  if ('framing' in character && character.framing) return character;
+  return { ...character, framing:'full' };
+}
+
 export type LibraryCharacter = ArtCharacter | VectorCharacter | SvgRigCharacter;

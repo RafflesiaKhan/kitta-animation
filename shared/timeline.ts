@@ -1,3 +1,4 @@
+import { isRigMove } from './catalog';
 import { clampStageX, SIT_TRANSITION_MS, type BodyMark, type FrameState, type Timeline } from './types';
 import { analyzeSpeech, beatLevel, blinkAt, drift, talkLevel } from './motion';
 import { expressionAt, lastExpressionChange, marksOf } from './marks';
@@ -48,7 +49,7 @@ function glanceAt(ms: number): number {
   return side * smooth(Math.min(1, into / 300, (GLANCE_MS - into) / 300));
 }
 
-function bodyAt(marks: BodyMark[], ms: number, durationMs: number, startX: number): Pick<FrameState, 'stageX' | 'body' | 'facing'> {
+function bodyAt(marks: BodyMark[], ms: number, durationMs: number, startX: number): Pick<FrameState, 'stageX' | 'body' | 'facing' | 'stool' | 'travelFraction'> {
   const i = lastStartedIndex(marks, ms);
   const mark = marks[i];
   if (!mark) return { stageX: startX };
@@ -58,24 +59,26 @@ function bodyAt(marks: BodyMark[], ms: number, durationMs: number, startX: numbe
   for (let j = 0; j <= i; j++) {
     const move = marks[j];
     fromX = stageX;
-    if (move.state !== 'sit') stageX = move.by === undefined ? move.toX : clampStageX(fromX + move.by);
+    if (move.state !== 'sit' && !isRigMove(move.state)) stageX = move.by === undefined ? move.toX : clampStageX(fromX + move.by);
   }
   if (ms >= mark.endMs) return { stageX };
   if (mark.state !== 'sit') {
     const length = mark.endMs - mark.startMs;
     const progress = (ms - mark.startMs) / length;
+    if (isRigMove(mark.state)) return {stageX,body:{action:mark.state,progress,durationMs:length}};
     return {
       stageX: fromX + (stageX - fromX) * progress,
+      travelFraction: Math.abs(stageX - fromX),
       facing: stageX === fromX ? undefined : stageX < fromX ? 'left' : 'right',
       body: { action: mark.state, progress, durationMs: length },
     };
   }
   const standStart = mark.standStartMs ?? (mark.endMs < durationMs ? mark.endMs - SIT_TRANSITION_MS : Infinity);
-  if (ms >= standStart) return { stageX, body: { action: 'stand-up', progress: (ms - standStart) / SIT_TRANSITION_MS, durationMs: SIT_TRANSITION_MS } };
+  if (ms >= standStart) return { stageX, stool: mark.stool !== false, body: { action: 'stand-up', progress: (ms - standStart) / SIT_TRANSITION_MS, durationMs: SIT_TRANSITION_MS } };
   const elapsed = ms - mark.startMs;
-  if (elapsed < SIT_TRANSITION_MS) return { stageX, body: { action: 'sit-down', progress: elapsed / SIT_TRANSITION_MS, durationMs: SIT_TRANSITION_MS } };
+  if (elapsed < SIT_TRANSITION_MS) return { stageX, stool: mark.stool !== false, body: { action: 'sit-down', progress: elapsed / SIT_TRANSITION_MS, durationMs: SIT_TRANSITION_MS } };
   const seatedMs = Math.min(standStart, mark.endMs) - mark.startMs - SIT_TRANSITION_MS;
-  return { stageX, body: { action: 'seated', progress: (elapsed - SIT_TRANSITION_MS) / seatedMs, durationMs: seatedMs } };
+  return { stageX, stool: mark.stool !== false, body: { action: 'seated', progress: (elapsed - SIT_TRANSITION_MS) / seatedMs, durationMs: seatedMs } };
 }
 
 /** `idleOffsetMs` shifts only the idle motion (bob, sway, tilt drift, glance, regular blinks) so characters differ. */
@@ -104,7 +107,7 @@ export function frameAt(t: Timeline, ms: number, idleOffsetMs = 0, startX = 0.5)
   const talk = talkLevel(speech, ms);
 
   return {
-    ...(marks.body ? bodyAt(marks.body, ms, t.durationMs, startX) : {}),
+    ...(marks.body || t.expressive ? bodyAt(marks.body ?? [], ms, t.durationMs, startX) : {}),
     ...(action?.exact ? { exactGesture: true as const } : {}),
     timeMs: ms,
     expression,

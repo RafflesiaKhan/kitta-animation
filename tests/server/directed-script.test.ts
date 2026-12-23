@@ -202,3 +202,18 @@ it('moves Haru across the first and last encoded frames of a three-second walk',
     expect(center(pixels.subarray(size)) - center(pixels.subarray(0, size))).toBeGreaterThan(45);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }, 60_000);
+
+it('makes room for a trailing SVG body move',async()=>{
+  const {body}=await generate(['Hello [ac: jump]']);
+  expect(body.marks.body[0]).toMatchObject({state:'jump'});
+  expect(body.durationMs).toBeGreaterThan(body.marks.body[0].endMs);
+});
+
+it('makes room for a trailing saved SVG action',async()=>{
+  registerActions([parseAction({name:'signal',label:'Signal',duration:2,keys:[{t:0}],supports:['svg-rig'],
+    tracks:[{part:'head',keys:[{at:0,rotate:0},{at:1,rotate:30}]}]})]);
+  try {
+    const {body}=await generate(['Hello [ac: signal]']);
+    expect(body.marks.actions[0]).toMatchObject({gesture:'signal',startMs:2000,endMs:4000});
+  } finally {replaceActions([])}
+});
