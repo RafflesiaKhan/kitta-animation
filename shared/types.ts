@@ -16,6 +16,8 @@ export interface BodyMark {
   startMs: number; endMs: number; state: BodyState; fromX: number; toX: number;
   /** Authored relative travel, ±0.3. Reapply it when the composition's starting x changes. */
   by?: number;
+  /** Preserve the legacy long-form jump when the actor changes. */
+  fallback?: 'celebrate';
   stool?: boolean;
   /** Only needed for a sit whose stand-up reaches or is cut off by the end of the audio. */
   standStartMs?: number;

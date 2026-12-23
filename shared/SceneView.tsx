@@ -20,7 +20,7 @@ export function SceneView({ scene, ms: playheadMs, width = STAGE_W, height = STA
         <image data-part="set" href={scene.background} width={STAGE_W} height={STAGE_H} />
         {scene.actors.map((a) => {
           const box = Math.round(STAGE_H * 0.8 * a.scale);
-          const source = (ms: number) => frameAt(a.timeline, ms, a.idleOffsetMs, a.x);
+          const source = (ms: number) => frameAt(a.timeline, ms, a.idleOffsetMs, a.x, a.character);
           const frame = stageFrame(source(ms), STAGE_W, box);
           const place = `translate(${(frame.stageX ?? a.x) * STAGE_W - box / 2} ${(a.groundY ?? 1) * STAGE_H - (a.anchorY ?? 1) * box})${a.flip ? ` translate(${box} 0) scale(-1 1)` : ''}`;
           const c = a.character;

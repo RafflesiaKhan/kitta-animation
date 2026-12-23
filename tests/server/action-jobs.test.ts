@@ -79,6 +79,65 @@ it('repairs invalid data, sends images, waits for approval and reuses without fu
   saved.remove(id);
   expect(actionFor('signal')).toBeUndefined();
 });
+it('accepts a rendered draft when done repeats the same tracks', async () => {
+  const { jobs, send } = mockJobs();
+  const repeated = [{ ...tracks[0], keys: tracks[0].keys.map(({ at, rotate }) => ({ rotate, at })) }];
+  send.mockResolvedValueOnce(result({ tracks })).mockResolvedValueOnce(result({ done: true, tracks: repeated }));
+  const { id } = jobs.start(request);
+  await vi.waitFor(() => expect(jobs.get(id).status).not.toBe('running'));
+  expect(jobs.get(id)).toMatchObject({ status: 'preview', tracks });
+  expect(jobs.get(id).error).toBeUndefined();
+  expect(send).toHaveBeenCalledTimes(2);
+});
+it('renders different tracks sent with done before accepting them', async () => {
+  const { jobs, send } = mockJobs();
+  const corrected = [{ ...tracks[0], part: 'arm-right' }];
+  send
+    .mockResolvedValueOnce(result({ tracks }))
+    .mockResolvedValueOnce(result({ done: true, tracks: corrected }))
+    .mockResolvedValueOnce(result({ done: true }));
+  const { id } = jobs.start(request);
+  await vi.waitFor(() => expect(jobs.get(id).status).not.toBe('running'));
+  expect(jobs.get(id)).toMatchObject({ status: 'preview', tracks: corrected });
+  expect(jobs.get(id).error).toBeUndefined();
+  expect(send).toHaveBeenCalledTimes(3);
+  expect(JSON.parse(send.mock.calls[2][0][0].text).previous).toEqual(corrected);
+  expect(send.mock.calls[2][0][1].type).toBe('image');
+});
+it('keeps the previous draft for another rendered check after an invalid reply', async () => {
+  const { jobs, send } = mockJobs();
+  send
+    .mockResolvedValueOnce(result({ tracks }))
+    .mockResolvedValueOnce(result({ done: true, tracks: [] }))
+    .mockResolvedValueOnce(result({ done: true }));
+  const { id } = jobs.start(request);
+  await vi.waitFor(() => expect(jobs.get(id).status).not.toBe('running'));
+  expect(jobs.get(id)).toMatchObject({ status: 'preview', tracks });
+  expect(jobs.get(id).error).toBeUndefined();
+  expect(send).toHaveBeenCalledTimes(3);
+  expect(send.mock.calls[2][0][1].type).toBe('image');
+});
+it('offers a first valid draft on call four for human approval with a warning', async () => {
+  const { jobs, send, restart, root } = mockJobs();
+  for (let i = 0; i < 3; i++) send.mockResolvedValueOnce(result({ tracks: [] }));
+  send.mockResolvedValueOnce(result({ tracks }));
+  const { id } = jobs.start(request);
+  await vi.waitFor(() => expect(jobs.get(id).status).not.toBe('running'));
+  const saved = restart();
+  expect(saved.get(id)).toMatchObject({ status: 'preview', tracks, error: expect.stringMatching(/AI did not finish checking/i) });
+  expect(existsSync(join(root, 'signal.json'))).toBe(false);
+  expect(() => saved.resume(id)).toThrow();
+  expect(saved.approve(id).status).toBe('approved');
+  expect(send).toHaveBeenCalledTimes(4);
+});
+it('offers the last valid draft when the provider stops during the check', async () => {
+  const { jobs, send } = mockJobs();
+  send.mockResolvedValueOnce(result({ tracks })).mockRejectedValueOnce(Error('connection interrupted'));
+  const { id } = jobs.start(request);
+  await vi.waitFor(() => expect(jobs.get(id).status).not.toBe('running'));
+  expect(jobs.get(id)).toMatchObject({ status: 'preview', tracks, error: expect.stringMatching(/AI did not finish checking/i) });
+  expect(send).toHaveBeenCalledTimes(2);
+});
 it('limits rounds and forbids built-in names', async () => {
   const { jobs, send } = mockJobs();
   for (const label of ['Jump', 'Wave', 'look down', 'Sit', 'Walk', 'point left'])
@@ -89,6 +148,28 @@ it('limits rounds and forbids built-in names', async () => {
   expect(send).toHaveBeenCalledTimes(4);
   expect(() => jobs.resume(id)).toThrow();
   expect(() => jobs.approve(id)).toThrow();
+});
+it.each([true, false])('recovers a restart during call four with a valid draft: %s', async (valid) => {
+  const { jobs, send, restart } = mockJobs();
+  send
+    .mockResolvedValueOnce(result({ tracks: [] }))
+    .mockResolvedValueOnce(result({ tracks: [] }))
+    .mockResolvedValueOnce(result({ tracks: valid ? tracks : [] }))
+    .mockImplementationOnce(() => new Promise(() => {}));
+  const { id } = jobs.start(request);
+  await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(4));
+  const saved = restart();
+  expect(() => saved.resume(id)).toThrow();
+  if (valid) {
+    expect(saved.get(id)).toMatchObject({
+      status: 'preview', tracks, error: expect.stringMatching(/AI did not finish checking/i),
+    });
+    expect(saved.approve(id).status).toBe('approved');
+  } else {
+    expect(saved.get(id).status).toBe('failed');
+    expect(() => saved.approve(id)).toThrow();
+  }
+  expect(send).toHaveBeenCalledTimes(4);
 });
 it('cancels, recovers interrupted work and resumes after restart', async () => {
   const { jobs, send, restart } = mockJobs();

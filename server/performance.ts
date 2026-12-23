@@ -61,7 +61,7 @@ export async function buildPerformance(input: PerformanceInput, project: Project
         warnings.add(prefix + (fallback && caps.gestures.has(fallback) ? ' uses ' + fallback + '.' : ' is unavailable.'));
       }
       if ('body' in exact && isRigMove(exact.body.state) && !caps.body.has(exact.body.state))
-        warnings.add(prefix + ' requires a reference SVG character.');
+        warnings.add(prefix + ('fallback' in exact.body ? ' uses celebrate.' : ' requires a reference SVG character.'));
       if ('body' in exact && ['sit', 'stand'].includes(exact.body.state) && !caps.body.has('sit'))
         warnings.add(prefix + ' needs a seated rig.');
     }

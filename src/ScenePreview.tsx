@@ -3,6 +3,7 @@ import { parsePerformance, type Performance } from '../shared/performance';
 import { encodedFrameMs, FPS } from '../shared/timeline';
 import { cameraAt, type Scene } from '../shared/scene';
 import { SceneView } from '../shared/SceneView';
+import { missingActions } from '../shared/actions';
 import { getScene } from './api';
 
 // Plays a saved scene with its sound. As in Preview, the <audio> element is the only clock, read every animation
@@ -59,6 +60,8 @@ export function ScenePlayer({ scene, audioUrl, performance: script }: {
 
   return (
     <div className="preview">
+      {[...new Set(scene.actors.flatMap(a => missingActions(a.timeline)))].map(id =>
+        <p role="alert" key={id}>{id} is unavailable. Preview and export will skip this action.</p>)}
       <div className="preview-head"><span>{scene.title}</span><span className="ready">{cameraAt(scene, frame).name}</span></div>
       <SceneView scene={scene} ms={ms} width={960} height={540} />
       {audioUrl ? <audio ref={audioRef} src={audioUrl} controls onPlay={() => setPlaying(true)}
