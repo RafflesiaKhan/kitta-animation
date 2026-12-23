@@ -1,5 +1,6 @@
+import { isDeletedAction } from './actions';
 import { isRigMove } from './catalog';
-import { clampStageX, SIT_TRANSITION_MS, type BodyMark, type FrameState, type Timeline } from './types';
+import { isStride, isSvgRig, type AnyCharacter, clampStageX, SIT_TRANSITION_MS, type BodyMark, type FrameState, type Timeline } from './types';
 import { analyzeSpeech, beatLevel, blinkAt, drift, talkLevel } from './motion';
 import { expressionAt, lastExpressionChange, marksOf } from './marks';
 
@@ -64,8 +65,14 @@ function bodyAt(marks: BodyMark[], ms: number, durationMs: number, startX: numbe
   if (ms >= mark.endMs) return { stageX };
   if (mark.state !== 'sit') {
     const length = mark.endMs - mark.startMs;
-    const progress = (ms - mark.startMs) / length;
+    let progress = (ms - mark.startMs) / length;
     if (isRigMove(mark.state)) return {stageX,body:{action:mark.state,progress,durationMs:length}};
+    // At the end of the video there is no idle frame at endMs. Land on the
+    // last encoded tick while preserving the authored midpoint and earlier steps.
+    if (mark.endMs === durationMs && progress > .5) {
+      const last = encodedFrameMs(durationMs, durationMs) - mark.startMs;
+      progress = last <= length / 2 ? 1 : Math.min(1, .5 + (progress - .5) * length / (2 * last - length));
+    }
     return {
       stageX: fromX + (stageX - fromX) * progress,
       travelFraction: Math.abs(stageX - fromX),
@@ -82,7 +89,7 @@ function bodyAt(marks: BodyMark[], ms: number, durationMs: number, startX: numbe
 }
 
 /** `idleOffsetMs` shifts only the idle motion (bob, sway, tilt drift, glance, regular blinks) so characters differ. */
-export function frameAt(t: Timeline, ms: number, idleOffsetMs = 0, startX = 0.5): FrameState {
+export function frameAt(t: Timeline, ms: number, idleOffsetMs = 0, startX = 0.5, actor?: AnyCharacter): FrameState {
   const idle = ms + idleOffsetMs;
   const ci = lastStartedIndex(t.cues, ms);
   const cue = ci >= 0 && ms < t.cues[ci].endMs ? t.cues[ci] : undefined;
@@ -100,14 +107,29 @@ export function frameAt(t: Timeline, ms: number, idleOffsetMs = 0, startX = 0.5)
   const fromExpression = changed > 0 ? expressionAt(marks, changed - 1) : marks.body ? expression : 'neutral';
   const blend = fromExpression !== expression ? smooth(Math.min(1, (ms - changed) / TRANSITION_MS)) : 1;
   const ai = lastStartedIndex(marks.actions, ms);
-  const action = ai >= 0 && ms < marks.actions[ai].endMs ? marks.actions[ai] : undefined;
+  let action = ai >= 0 && ms < marks.actions[ai].endMs ? marks.actions[ai] : undefined;
+
+  if (action && isDeletedAction(action.gesture)) action = undefined;
+  const movement = marks.body || t.expressive ? bodyAt(marks.body ?? [], ms, t.durationMs, startX) : undefined;
+  // Resolve long-form jump on each replay so changing the actor never rewrites the script.
+  if (movement?.body?.action === 'jump' && actor && !isSvgRig(actor) && marks.body) {
+    const mark = marks.body[lastStartedIndex(marks.body, ms)];
+    if (mark.fallback) {
+      action = { startMs: mark.startMs, endMs: mark.endMs, gesture: mark.fallback };
+      delete movement.body;
+    }
+  }
 
   // Speech-driven motion: nods and hand beats on stressed syllables, brow lifts on phrase openers, sway while talking.
   const speech = analyzeSpeech(t);
   const talk = talkLevel(speech, ms);
+  // Resume idle sway gradually after a planted finish.
+  const last = marks.body?.[lastStartedIndex(marks.body, ms)];
+  const settle = last && last.state !== 'sit' && isStride(last.state) && ms >= last.endMs
+    ? smooth(Math.min(1, (ms - last.endMs) / 180)) : 1;
 
   return {
-    ...(marks.body || t.expressive ? bodyAt(marks.body ?? [], ms, t.durationMs, startX) : {}),
+    ...movement,
     ...(action?.exact ? { exactGesture: true as const } : {}),
     timeMs: ms,
     expression,
@@ -125,6 +147,6 @@ export function frameAt(t: Timeline, ms: number, idleOffsetMs = 0, startX = 0.5)
     beat: talk > 0 ? beatLevel(speech, ms, 420) : 0,
     browLift: beatLevel(speech, ms, 450, 0.9),
     tilt: drift(idle, 2300, 3700, 1.3) * (0.8 + 1.6 * talk), // degrees
-    sway: drift(idle, 4100, 6700, 0.7) * 4, // px
+    sway: settle * drift(idle, 4100, 6700, 0.7) * 4, // px
   };
 }

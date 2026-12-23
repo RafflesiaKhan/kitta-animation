@@ -210,7 +210,7 @@ export function BodyLane({ palette, character, body, total, startX, onMarks, see
             </button>
           </>
         )}
-        {body.some((m) => !allowed.has(m.state)) && (
+        {body.some((m) => !allowed.has(m.state) && !m.fallback) && (
           <strong role="alert">Some body moves are unavailable for this character.</strong>
         )}
         {current &&

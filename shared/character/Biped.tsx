@@ -31,8 +31,9 @@ export function Legs({ pose, upperY, fur, turned, seat = 0 }: { turned?: boolean
   return <g data-part="legs" strokeLinejoin="round">
     {(['left', 'right'] as const).map(side => {
       const dir = side === 'left' ? -1 : 1;
-      const hip = 500 + dir * (turned ? 20 : 70);
-      const ankle = hip + dir * (turned ? 0 : 24 + seat*180) + pose[side].x;
+      const stance = (pose[side] as { stance?: number }).stance ?? 0;
+      const hip = 500 + dir * (turned ? 20 + 50 * stance : 70);
+      const ankle = hip + dir * (turned ? 24 * stance : 24 + seat*180) + pose[side].x;
       const y = 1460 - pose[side].lift;
       const hipY = 997 + upperY;
       const dx = ankle - hip, dy = y - hipY;

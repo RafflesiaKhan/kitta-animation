@@ -238,6 +238,11 @@ async function saveJob(job: RigJob): Promise<void> {
   await checkpoint(join(workOf(job.id), 'rig-job.json'), JSON.stringify(job, null, 2));
 }
 
+// Keep rejected paintings out of the checkpoint Resume reuses.
+async function archiveCroppedPainting(work: string) {
+  await rename(join(work, 'painted.png'), join(work, 'cropped-' + randomUUID() + '.png'));
+}
+
 export async function resumeRigJob(rawId: string): Promise<RigJob> {
   const id = jobId(rawId);
   return launch(id, async () => {
@@ -249,8 +254,14 @@ export async function resumeRigJob(rawId: string): Promise<RigJob> {
     if (await rigPackFile(id)) stage = 'done';
     else if (has('view-front.json')) stage = 'views';
     else if (has('measure.json')) stage = 'front';
-    else if (has('painted.png')) stage = 'paint';
-    else if (has('design.json')) stage = 'measure';
+    else if (has('painted.png')) {
+      // Older jobs kept the rejected image. Other measurement failures can reuse it.
+      if (job.stage === 'failed' && job.message === 'The painting was cropped. Retry with a full-body reference.') {
+        await archiveCroppedPainting(workOf(id));
+        rest.painted = false;
+      }
+      stage = 'paint';
+    } else if (has('design.json')) stage = 'measure';
     const resumed = { ...rest, stage, updatedAt: new Date().toISOString() };
     await saveJob(resumed);
     return resumed;
@@ -406,7 +417,11 @@ async function run(id: string, signal: AbortSignal): Promise<void> {
         if (existsSync(measurePath)) drawing = JSON.parse(await readFile(measurePath, 'utf8'));
         else {
           drawing = painted || !original ? await measure(picture, 'paint') : original;
-          if (repaint && drawing.visible !== 'full') throw new StopError('The painting was cropped. Retry with a full-body reference.');
+          if (repaint && drawing.visible !== 'full') {
+            await archiveCroppedPainting(work);
+            await save({ painted: false });
+            throw new StopError('The painting was cropped. Choose Resume to paint again using the saved design.');
+          }
           await checkpoint(measurePath, JSON.stringify(drawing));
         }
         if (repaint) await save({visible:drawing.visible});

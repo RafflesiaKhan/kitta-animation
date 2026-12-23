@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { ACTION_CLIPS } from '../../shared/svg-rig-motion';
 import { createApp } from '../../server/index';
 import { validateExport } from '../../server/validate';
 import { renderVideo } from '../../server/render';
@@ -206,6 +207,7 @@ it('moves Haru across the first and last encoded frames of a three-second walk',
 it('makes room for a trailing SVG body move',async()=>{
   const {body}=await generate(['Hello [ac: jump]']);
   expect(body.marks.body[0]).toMatchObject({state:'jump'});
+  expect(body.marks.body[0].endMs-body.marks.body[0].startMs).toBe(ACTION_CLIPS.jump.durationMs);
   expect(body.durationMs).toBeGreaterThan(body.marks.body[0].endMs);
 });
 

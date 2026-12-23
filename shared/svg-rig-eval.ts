@@ -112,7 +112,9 @@ export function poseRig(pack: SvgRigPack, character: Pick<SvgRigCharacter, 'view
   if (frame.travel !== undefined || frame.stool !== undefined ||
       frame.body?.action === 'crouch' || frame.body?.action === 'jump') {
     const travel = (frame.travel ?? 0) * rigViewBox(view, character.framing)[2];
-    legPose(view, { ...frame, travel }, character.proportions ?? {}, pose);
+    const viewId = view === pack.views['profile-left'] ? 'profile-left'
+      : view === pack.views['profile-right'] ? 'profile-right' : 'front';
+    legPose(view, { ...frame, travel }, character.proportions ?? {}, pose, viewId, pack.views[character.view ?? 'front'] ?? pack.views.front);
   }
   return placeParts(view, pose, character.proportions);
 }

@@ -149,7 +149,7 @@ function ScriptTags({ character, texts, warnings }: { character: AnyCharacter; t
       return [`${name} can't draw ${exact.gesture}; it will ${fallback && gestures.has(fallback) ? `use ${fallback}` : 'skip the gesture'}`];
     }
     if ('body' in exact && isRigMove(exact.body.state) && !body.has(exact.body.state))
-      return [name + ' cannot perform ' + exact.body.state + '. Choose a reference SVG character.'];
+      return ['fallback' in exact.body ? name + ' will celebrate instead of jumping.' : name + ' cannot perform ' + exact.body.state + '. Choose a reference SVG character.'];
     if ('body' in exact && exact.body.state === 'sit' && !body.has('sit')) {
       return [`${name} can't sit; it will stay standing`];
     }

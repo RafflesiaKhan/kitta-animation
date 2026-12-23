@@ -1,3 +1,4 @@
+import { ACTION_CLIPS } from '../../shared/svg-rig-motion';
 import express from 'express';
 import { writeFile } from 'node:fs/promises';
 import { buildPerformance } from '../../server/performance';
@@ -249,6 +250,16 @@ it('routes only dialogue to cast voices and reuses the saved audio for a new cam
   expect(preview.body.scene.shots).toHaveLength(1);
   expect(preview.body.audioUrl).toContain(record.audioAssetId);
 }, 30000);
+
+it('pads a final scripted jump through its entire clip', async () => {
+  const {api,path,input}=await setup();
+  input.script='[Mina] Hello [ac: jump]';
+  const saved=await api.put(path+'/performance').send({input,revision:null}).expect(200);
+  const scene=saved.body.episodes[0].projectScene;
+  const jump=scene.actors[0].timeline.marks.body[0];
+  expect(jump.endMs-jump.startMs).toBe(ACTION_CLIPS.jump.durationMs);
+  expect(scene.durationMs).toBeGreaterThan(jump.endMs);
+});
 
 it('allows a full trailing gesture after a jump',async()=>{
   const {api,path,input}=await setup();
