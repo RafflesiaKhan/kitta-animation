@@ -53,6 +53,19 @@ Without any key you can still pick a starter, upload audio, lip-sync, animate an
 
 Upload, lip sync and export work without any key. Voice generation needs one of the voice providers (see [Voices](#voices)). Gemini can tag lines automatically. With VoiceStudio running, Add expressions can transcribe an upload locally and leave the lines ready for manual tagging. Gemini has a free tier with rate limits; if it is hit, the app shows "Free Gemini limit reached, try again later".
 
+## Matching rooms
+
+Open **Animate → Picture** or **Projects → Assets**. Use **Upload picture** for an existing PNG, JPEG or SVG. To draw rooms, choose OpenAI or Claude and add that provider’s API key in Settings.
+
+1. Choose **New theme**, describe a place such as “Modern office, warm and bright”, check the estimate and click **Draft theme**. This sends your description to the provider once. Edit the named colours, style, light, camera height, floor line and recurring objects before saving. A colour named Floor sets the clear strip under the character.
+2. Select the theme and enter **Meeting room**. Add details if needed, then choose **Create room**. For a standalone picture, choose **No theme**. Each draft can use up to four calls. Estimates vary with model usage. Cancel stops further work, though calls already sent may cost money.
+3. Check the preview and recorded cost. Kitta sends a render with a starter to the drawing provider for scale and contrast. The starter stays out of the saved artwork. Kitta maps stray colours to the nearest palette entry. Check the crop and look for unwanted figures or lettering, especially if review stopped early. Approve, discard, or describe a change to start a separately priced draft.
+4. Create **Personal desk**. Kitta sends the first approved room as a visual reference alongside the theme. Choose **Use as reference** on another room to switch it. Editing the theme leaves existing pictures unchanged.
+
+Pick a picture to use it in Studio. Full-body characters align to the room floor when selected. Drag to adjust placement. In Projects, choose a default theme and use **Add to project** to copy a PNG into Assets. Choose that copy as the episode set. Deleting a library image can affect Studio work, but project copies survive.
+
+Use distinct names without brackets or line breaks. Extra spaces, capitalisation and a final image extension do not distinguish names. For example, “Meeting Room.png” and “meeting room” refer to the same name.
+
 ## Voices
 
 The "Write script" tab can speak with four providers ("Voice by" appears when more than one is set up):
