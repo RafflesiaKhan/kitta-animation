@@ -1,0 +1,10 @@
+# Scene tags in Character Studio and Projects
+
+One integrated task on `feat/scene-tag`. Write failing tests for each section before changing its implementation. Mock AI and paid voices throughout.
+
+1. In `shared/direction.ts` and `shared/performance.ts`, parse leading scene tags independently of spoken directions. Share a name resolver such as `resolveBackground(name, assets)` returning a unique ID or a diagnostic. Check both parsers, misplaced and empty tags, ambiguous filenames, punctuation, previews, auto-tagging, lip sync and paste grouping beyond 50 sentences.
+2. Extend timelines and project scenes with optional cuts containing start time, ID and display name. In `server/index.ts`, `server/validate.ts`, `server/performance.ts` and `server/projects.ts`, bind cuts to spans, validate order, bounds and scoped assets, and hydrate by ID. Test first and later lines, deleted and renamed assets, legacy saves and unchanged voice call counts after scene edits. Test wide shots, explicit camera, follow speaker, walking and sitting in `performanceTracks`.
+3. Use a shared lookup such as `backgroundAt(cuts, encodedMs, fallback)` in Studio preview and render and in `shared/SceneView.tsx`. Include the resolved room in render keys in `server/render.ts`. Check repeated poses and adjacent frames around cuts, stable cast placement, preloading, all aspect ratios, Circle and opaque MP4 enforcement.
+4. Add reusable menu and lane components for `VoiceoverStep`, `PerformanceEditor` and `AnimateStep`. Check warnings versus blocked saves, pointer and keyboard edits, same-tab reload in `App`, and transparency guidance in `ExportStep`.
+
+Run TypeScript and full Vitest before commits. Verify this checkout on 5182 and 5192, upload Meeting room and Personal desk, watch both exports, and save screenshots and GIFs under `docs/review/scene-tag/`. Update README, guide and report. Review the diff independently, fix significant findings and recheck before opening one PR. Check themed backgrounds merge order. Defer entrances and exits.
