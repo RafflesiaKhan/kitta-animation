@@ -27,6 +27,7 @@ export interface RoomJob {
   error?: string;
   corrected?: string[];
   hasImage?: boolean;
+  resumeOffer?: RoomLibrary['offer'];
 }
 export interface RoomLibrary {
   themes: Theme[];

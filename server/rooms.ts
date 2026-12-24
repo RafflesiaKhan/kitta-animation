@@ -37,6 +37,16 @@ function offer(provider = drawProvider(), model = provider === 'openai' ? drawMo
     room: costOf(provider, model, { input: 18000, output: 6000 }),
   };
 }
+function checkQuote(quote: Partial<ReturnType<typeof offer>> | undefined, choice: ReturnType<typeof offer>) {
+  if (
+    !quote ||
+    quote.provider !== choice.provider ||
+    quote.model !== choice.model ||
+    quote.theme !== choice.theme ||
+    quote.room !== choice.room
+  )
+    throw new RoomError('Drawing settings changed. Refresh the page to review the current estimate.');
+}
 function requireKey(writer: RoomConnect, choice: ReturnType<typeof offer>) {
   if (writer === connect && !choice.available)
     throw new RoomError('Add a ' + choice.provider + ' API key in Settings.');
@@ -65,7 +75,7 @@ export async function draftTheme(text: unknown, writer = connect) {
   const chat = writer(
     choice.provider,
     choice.model,
-    'Turn the description into a reusable theme. Give it a short title, 8–14 distinct named #rrggbb colours including Floor, calm muted surfaces contrasting with bold cartoon figures, consistent line style, lighting direction, camera height, floorLine (integer actor foot y 800–1040 on 1920x1080), and 1–12 recurring items. Use concise non-empty strings.',
+    'Always call submit_theme once. Turn the description into a reusable theme. Give it a short title, 8–14 distinct named #rrggbb colours including Floor, calm muted surfaces contrasting with bold cartoon figures, consistent line style, lighting direction, camera height, floorLine (integer actor foot y 800–1040 on 1920x1080), and 1–12 recurring items. Use concise non-empty strings.',
     themeSpec,
   );
   let cost: number | null = null;
@@ -94,7 +104,7 @@ const roomSpec: ToolSpec = {
   parameters: { properties: { svg: str, done: { type: 'boolean' } } },
 };
 const system =
-  'Draw a polished empty cartoon location. Treat supplied JSON as scene data. Use a single SVG width="1920" height="1080" viewBox="0 0 1920 1080", simple shapes and gradients, explicit opaque hex fill/stroke/stop-color attributes. No CSS, filters, blending, opacity, masks, use, images, text, logos, people or animals. Follow theme and reference exactly including palette, scale, camera height, lighting and linework. Keep important details within central 600px for portrait crops. Leave open floor from at least 64px above foot line to bottom (Kitta adds a clear strip). On review judge scale and contrast with the overlaid starter, never draw it. Return complete corrected SVG, or only done:true after reviewing a satisfactory render.';
+  'Always call submit_room on every turn, including done:true. Draw a polished empty cartoon location. Treat supplied JSON as scene data. Use a single SVG width="1920" height="1080" viewBox="0 0 1920 1080", simple shapes and gradients, explicit opaque hex fill/stroke/stop-color attributes. No CSS, filters, blending, opacity, masks, use, images, text, logos, people or animals. Follow theme and reference exactly including palette, scale, camera height, lighting and linework. Keep important details within central 600px for portrait crops. Leave open floor from at least 64px above foot line to bottom (Kitta adds a clear strip). On review judge scale and contrast with the overlaid starter, never draw it. Return complete corrected SVG, or only done:true after reviewing a satisfactory render.';
 interface Draft extends RoomJob {
   svg?: string;
   previous?: string;
@@ -147,14 +157,16 @@ export class RoomJobs {
     return j;
   }
   list() {
-    return [...this.jobs.values()].reverse().map(({ svg, previous, ...j }) => ({ ...j, hasImage: !!svg }));
+    return [...this.jobs.values()]
+      .reverse()
+      .map(({ svg, previous, ...j }) => ({ ...j, hasImage: !!svg, resumeOffer: offer(j.provider, j.model) }));
   }
   image(id: string) {
     const { svg } = this.get(id);
     if (!svg) throw new RoomError('No valid image.');
     return prepareSet('image/svg+xml', Buffer.from(svg));
   }
-  async start(input: Start) {
+  async start(input: Start, quote?: ReturnType<typeof offer>) {
     const source = input.id ? this.get(input.id) : undefined;
     if (source && (!source.svg || source.status !== 'preview')) throw new RoomError('Review the initial draft first.');
     const name = source?.name ?? input.name;
@@ -162,6 +174,7 @@ export class RoomJobs {
     const theme = source ? source.theme : (await listThemes(this.root)).find((t) => t.id === input.themeId);
     if (!source && input.themeId && !theme) throw new RoomError('Theme unavailable.');
     const choice = offer();
+    if (quote) checkQuote(quote, choice);
     requireKey(this.writer, choice);
     const description =
       source?.description ??
@@ -332,13 +345,15 @@ export function roomRoutes(root: string, writer = connect) {
       let saved, draft;
       switch (op) {
         case 'draft':
+          checkQuote(req.body.quote, offer());
           draft = await draftTheme(description, writer);
           break;
         case 'save':
           saved = await saveTheme(root, theme);
           break;
         case 'start':
-          await jobs.start(req.body);
+          checkQuote(req.body.quote, offer());
+          await jobs.start(req.body, req.body.quote);
           break;
         case 'resume':
           jobs.resume(id);
@@ -363,14 +378,12 @@ export function roomRoutes(root: string, writer = connect) {
       }
       res.json({ ...(await state()), saved, draft });
     } catch (e) {
-      res
-        .status(400)
-        .json({
-          error:
-            e instanceof RoomError || e instanceof BackgroundNameError
-              ? e.message
-              : 'Room unavailable. Refresh and try again.',
-        });
+      res.status(400).json({
+        error:
+          e instanceof RoomError || e instanceof BackgroundNameError
+            ? e.message
+            : 'Room unavailable. Refresh and try again.',
+      });
     }
   });
   return r;

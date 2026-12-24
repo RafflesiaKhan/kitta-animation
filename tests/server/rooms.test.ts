@@ -176,3 +176,49 @@ it('copies a library picture into a project independent of the original', async 
   await deleteBackground(a.id, root);
   await api.get('/' + p.id + '/assets/' + body.assets[0].id).expect(200);
 }, 10000);
+
+it.each(['openai', 'anthropic'] as const)(
+  'uses only the selected %s drawing model and rejects stale estimates',
+  async (provider) => {
+    const settings = await import('../../server/settings');
+    const openai = await import('../../server/openai');
+    const anthropic = await import('../../server/anthropic');
+    const { roomRoutes } = await import('../../server/rooms');
+    const model = provider === 'openai' ? 'gpt-6.2-astra' : 'claude-opus-5-5';
+    const connection = mocks([design, { svg }, { done: true }]);
+    const mock = (system: string, spec: import('../../server/tool-chat').ToolSpec) =>
+      connection(provider, model, system, spec);
+    const o = vi.spyOn(openai, 'openaiToolChat').mockImplementation(mock);
+    const a = vi.spyOn(anthropic, 'claudeToolChat').mockImplementation(mock);
+    vi.spyOn(settings, 'setting').mockImplementation((key) =>
+      key === 'VECTOR_DRAW_PROVIDER' ? provider : key.endsWith('_MODEL') ? model : 'mock',
+    );
+    try {
+      const api = request(express().use(express.json()).use(roomRoutes(root)));
+      const {
+        body: { offer },
+      } = await api.get('/');
+      expect(offer).toMatchObject({ model, provider, available: true });
+      await api
+        .post('/')
+        .send({ op: 'draft', description: 'Office', quote: { ...offer, model: 'other' } })
+        .expect(400);
+      await api.post('/').send({ op: 'draft', description: 'Office', quote: offer }).expect(200);
+      await api.post('/').send({ op: 'start', name: 'Room', quote: offer }).expect(200);
+      await vi.waitFor(async () => expect((await api.get('/')).body.jobs[0].status).toBe('preview'), {
+        timeout: 10000,
+      });
+      expect(provider === 'openai' ? a : o).not.toHaveBeenCalled();
+      const calls = (provider === 'openai' ? o : a).mock.calls;
+      expect(calls).toHaveLength(2);
+      for (const [system, spec, selected, options] of calls) {
+        expect(system).toContain(spec.name);
+        expect(selected).toBe(model);
+        expect(options?.singleAttempt).toBe(true);
+      }
+    } finally {
+      vi.restoreAllMocks();
+    }
+  },
+  15000,
+);
