@@ -41,8 +41,6 @@ function validMarks(marks: unknown, durationMs: number): boolean {
   });
 }
 
-/** Returns the typed export request, or null when the body is malformed. */
-// An AI character only needs its id here; the route loads the rest from the library.
 export function validScenes(value: unknown, durationMs: number) {
   return Array.isArray(value) && value.length <= 50 && value.every((cut, i) =>
     isObj(cut) && typeof cut.id === 'string' && UUID_RE.test(cut.id) &&
@@ -51,6 +49,8 @@ export function validScenes(value: unknown, durationMs: number) {
     (!i || value[i - 1].startMs < cut.startMs));
 }
 
+/** Returns the typed export request, or null when the body is malformed. */
+// An AI character only needs its id here; the route loads the rest from the library.
 export function validateExport(body: unknown): { character: AnyCharacter; timeline: Timeline; format: ExportFormat; composition: StudioComposition } | null {
   if (!isObj(body)) return null;
   const { character, timeline, format } = body;

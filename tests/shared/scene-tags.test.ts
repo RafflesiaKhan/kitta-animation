@@ -36,3 +36,15 @@ it.each(['walk right', 'sit'])('preserves movement and forces wide while startin
   expect(tracks[0].marks?.body?.[0].startMs).toBe(1000);
   expect(shots.at(-1)?.name).toBe('Wide');
 });
+
+it('preserves punctuation in room names and never speaks nested or escaped brackets', () => {
+  const rooms = [{ id: 'one', name: 'Room__ [1].png' }];
+  for (const token of ['[scene: Room__ [1].png]', '[scene: Room__ \\[1\\].png]']) {
+    const text = token + ' Hello.';
+    expect(splitScript(text)).toEqual([text]);
+    expect(prepareLine(text).spoken).toBe('Hello.');
+    expect(withoutShortDirections(text)).toBe('Hello.');
+    expect(studioScenes([text], rooms, spans).scenes[0].id).toBe('one');
+    expect(parsePerformance(text, cast, rooms)[0].text).toBe('Hello.');
+  }
+});

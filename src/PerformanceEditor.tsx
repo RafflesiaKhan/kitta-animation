@@ -3,6 +3,7 @@ import { actionsForLibrary } from '../shared/actions';
 import { RIG_MOVES, ALL_EXPRESSIONS, ALL_GESTURES } from '../shared/catalog';
 import { parsePerformance, type CastMember, type Performance, type PerformanceInput } from '../shared/performance';
 import type { Project, ProjectScenePreview } from '../shared/projects';
+import { SceneMenu } from './SceneMenu';
 import { ScenePlayer } from './ScenePreview';
 import './performance.css';
 
@@ -63,7 +64,7 @@ export function PerformanceEditor({ project, saved, preview, busy, onDirty, onSa
   let lines: ReturnType<typeof parsePerformance> = [];
   let problem = '';
   try {
-    lines = parsePerformance(script, cast);
+    lines = parsePerformance(script, cast, sets);
     if (source !== 'recording' && lines.some(l => l.start !== undefined)) problem = 'Only recordings use [at: seconds].';
     if (source === 'voices' && lines.some(l => !l.actor) && !draft.narratorId) problem = 'Select a narrator voice below.';
     if (source === 'recording' && !draft.recordingId) problem = 'Choose an audio file from Assets.';
@@ -126,6 +127,13 @@ export function PerformanceEditor({ project, saved, preview, busy, onDirty, onSa
         <select aria-label="Insert reaction" value="" onChange={e => insert('react: ' + e.target.value)}><option disabled value="">+ Reaction</option>
           {cast.map(c => <optgroup key={c.id} label={c.name}>{[...new Set([...ALL_EXPRESSIONS, ...actions])].map(a =>
             <option key={a} value={c.name + ', ' + a}>{a}</option>)}</optgroup>)}</select>
+        <SceneMenu pictures={sets} insert={name => {
+          const area = editor.current!;
+          const start = script.slice(0, area.selectionStart).lastIndexOf('\n') + 1;
+          const before = script.slice(0, start) + '[scene: ' + name + '] ';
+          update({ script: before + script.slice(start) });
+          requestAnimationFrame(() => { area.focus(); area.setSelectionRange(before.length, before.length); });
+        }}/>
         <select aria-label="Insert shot" value="" onChange={e => insert('camera: ' + e.target.value)}><option disabled value="">+ Shot</option>
           <option>wide</option>{cast.map(c => <option key={c.id}>{c.name}</option>)}</select>
       </div>

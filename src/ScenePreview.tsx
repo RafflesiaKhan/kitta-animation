@@ -4,6 +4,7 @@ import { encodedFrameMs, FPS } from '../shared/timeline';
 import { cameraAt, type Scene } from '../shared/scene';
 import { SceneView } from '../shared/SceneView';
 import { missingActions } from '../shared/actions';
+import { useRoomImages } from './SceneMenu';
 import { getScene } from './api';
 
 // Plays a saved scene with its sound. As in Preview, the <audio> element is the only clock, read every animation
@@ -27,7 +28,9 @@ export function ScenePlayer({ scene, audioUrl, performance: script }: {
   const audioRef = useRef<HTMLAudioElement>(null);
   const [ms, setMs] = useState(0);
   const [playing, setPlaying] = useState(false);
-  const lines = useMemo(() => script ? parsePerformance(script.script, script.cast) : [], [script]);
+  const loading = useRoomImages(scene.scenes, scene.pictures);
+  const lines = useMemo(() => script ? parsePerformance(script.script, script.cast,
+    [...new Map(scene.scenes?.map(c => [c.id, c])).values()]) : [], [script, scene.scenes]);
   const frame = script ? encodedFrameMs(ms, scene.durationMs) : ms;
   const active = script?.spans.findIndex(s => s.startMs <= frame && s.endMs > frame) ?? -1;
   const name = (id: string | null) => script?.cast.find(c => c.id === id)?.name ?? 'Narrator';
@@ -41,7 +44,7 @@ export function ScenePlayer({ scene, audioUrl, performance: script }: {
     seek(Math.ceil(firstFrame * 1000 / FPS) + 1);
   }
   useEffect(() => {
-    if (!playing && !audioUrl) return;
+    if (loading || (!playing && !audioUrl)) return;
     let raf = 0;
     let last = window.performance.now();
     const tick = (now: number) => {
@@ -53,7 +56,7 @@ export function ScenePlayer({ scene, audioUrl, performance: script }: {
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [scene, playing, audioUrl]);
+  }, [scene, playing, audioUrl, loading]);
   useEffect(() => {
     if (!audioUrl && ms >= scene.durationMs - 1) setPlaying(false);
   }, [ms, audioUrl, scene.durationMs]);
@@ -64,7 +67,7 @@ export function ScenePlayer({ scene, audioUrl, performance: script }: {
         <p role="alert" key={id}>{id} is unavailable. Preview and export will skip this action.</p>)}
       <div className="preview-head"><span>{scene.title}</span><span className="ready">{cameraAt(scene, frame).name}</span></div>
       <SceneView scene={scene} ms={ms} width={960} height={540} />
-      {audioUrl ? <audio ref={audioRef} src={audioUrl} controls onPlay={() => setPlaying(true)}
+      {loading ? <p role="status">{loading}</p> : audioUrl ? <audio ref={audioRef} src={audioUrl} controls onPlay={() => setPlaying(true)}
         onPause={e => { setPlaying(false); setMs(e.currentTarget.currentTime * 1000); }}
         onSeeked={e => setMs(e.currentTarget.currentTime * 1000)} /> : <>
         {script && <button className="pill" onClick={() => {
@@ -77,7 +80,7 @@ export function ScenePlayer({ scene, audioUrl, performance: script }: {
       </label></>}
       {script && <>
         <div className="perf-track" aria-label="Dialogue timeline">
-          {script.spans.map(({ startMs, endMs }, i) => <button key={i} style={{ flexGrow: endMs - startMs }}
+          {script.spans.map(({ startMs, endMs }, i) => <button key={i} disabled={!!loading} style={{ flexGrow: endMs - startMs }}
             title={lines[i].text} aria-current={i === active} onClick={() => seekLine(startMs)}>
             <span>{(startMs / 1000).toFixed(3)}s</span>{name(lines[i].actor)}</button>)}
         </div>

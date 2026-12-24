@@ -233,7 +233,7 @@ export function App() {
       setNotice(null);
       setWarnings([]);
       const startX = (state.composition ?? DEFAULT_COMPOSITION).placement.x;
-      const { audioId, durationMs, cues, lines, marks, warnings = [], directedBy } = await api.tts(
+      const { audioId, durationMs, cues, lines, marks, scenes, warnings = [], directedBy } = await api.tts(
         scriptLines.map((l) => (l.note?.trim() ? l : { ...l, note: undefined })),
         ttsProvider,
         ttsProvider === 'voicestudio' ? ttsEngine : undefined,
@@ -241,7 +241,7 @@ export function App() {
         ...(startX === DEFAULT_COMPOSITION.placement.x ? [] : [startX]),
       );
       const animation = marks ?? (isSvgRig(state.character) ? { ...marksFromLines(lines), body: [] } : undefined);
-      setState((s) => ({ ...s, audioId, timeline: { durationMs, cues, lines, ...(animation && { marks: animation }) }, source: 'script' }));
+      setState((s) => ({ ...s, audioId, timeline: { durationMs, cues, lines, ...(scenes && { scenes }), ...(animation && { marks: animation }) }, source: 'script' }));
       setWarnings(warnings);
       if (directedBy) setNotice(directedBy === 'keywords'
         ? 'Animated from the directions, matched with the built-in word list (no AI available). Fine-tune them in the Animate step.'
@@ -276,7 +276,7 @@ export function App() {
       {step === 2 ? (
         <main className="animate">
           <Preview character={actor} timeline={state.timeline} audioUrl={audioUrl} status={status} audioRef={audioRef} composition={composition} aspect={aspect} onComposition={(next) => setState((s) => ({ ...s, composition: next }))} />
-          <AnimateStep character={actor} timeline={state.timeline} audioUrl={audioUrl} audioRef={audioRef} onMarks={editMarks} composition={composition} onComposition={(next) => setState((s) => ({ ...s, composition: next }))} />
+          <AnimateStep character={actor} timeline={state.timeline} audioUrl={audioUrl} audioRef={audioRef} onMarks={editMarks} onScenes={scenes => setState(s => s.timeline ? { ...s, timeline: { ...s.timeline, scenes } } : s)} composition={composition} onComposition={(next) => setState((s) => ({ ...s, composition: next }))} />
         </main>
       ) : (
         <main className={step === 3 ? 'export' : undefined}>

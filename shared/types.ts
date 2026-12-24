@@ -67,7 +67,7 @@ export type ExportFormat = { aspect: '16:9' | '9:16' | '1:1' | 'circle'; transpa
 export type StudioBackground =
   | { kind: 'transparent' }
   | { kind: 'color'; color: string }
-  | { kind: 'picture'; id: string };
+  | { kind: 'picture'; id: string; name?: string };
 export interface CharacterPlacement { x: number; bottom: number; scale: number; flip: boolean }
 export interface StudioComposition { background: StudioBackground; placement: CharacterPlacement }
 export const DEFAULT_COMPOSITION: StudioComposition = {

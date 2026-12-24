@@ -312,6 +312,11 @@ export function projectRoutes(root = resolve('data/projects'), {
     const record = episode.projectScene;
     if (!record) return;
     const set = backgroundFor(project, record.backgroundAssetId);
+    if (!set && 'scenes' in record && record.scenes?.length) {
+      const room = record.scenes.find(cut => cut.id === record.backgroundAssetId)
+        ?? project.assets.find(asset => asset.id === record.backgroundAssetId);
+      throw new ScriptError('Background “' + (room?.name ?? record.backgroundAssetId) + '” is missing. Choose another picture.');
+    }
     if (!set) return;
     if ('characterId' in record) {
       const cast = project.characters?.find(item => item.id === record.characterId);

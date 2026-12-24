@@ -1,4 +1,4 @@
-import { matchScene, type Picture } from './scenes';
+import { matchScene, SCENE_TAG, unquoteSceneName, type Picture } from './scenes';
 import { exactOf, marksFromDirections, type Placed } from './direction';
 import type { Shot } from './scene';
 import type { MouthCue, Timeline } from './types';
@@ -39,7 +39,7 @@ interface ScriptLine {
 }
 export class ScriptError extends Error {}
 const key = (name: string) => name.trim().normalize().toLowerCase();
-const token = /\[([^\[\]\n]*)\]/gu;
+const token = new RegExp(SCENE_TAG.source + '|' + /\[[^\[\]\n]*\]/.source, 'giu');
 
 /** Parse once for both the live editor and server. Only ordinary text reaches speech providers. */
 export function parsePerformance(script: string, cast: CastMember[], pictures: Picture[] = []): ScriptLine[] {
@@ -73,7 +73,7 @@ export function parsePerformance(script: string, cast: CastMember[], pictures: P
     for (const match of raw.matchAll(token)) {
       line.text += raw.slice(last, match.index);
       last = match.index + match[0].length;
-      const label = match[1].trim();
+      const label = match[0].slice(1, -1).trim();
       const colon = label.indexOf(':');
       if (colon < 0) {
         if (assigned || text()) fail('Put each speaker on a new line.');
@@ -87,7 +87,7 @@ export function parsePerformance(script: string, cast: CastMember[], pictures: P
       let value = label.slice(colon + 1).trim();
       if (command === 'scene') {
         if (text() || line.scene) fail('Put one scene tag before the spoken words.');
-        const picture = matchScene(value, pictures);
+        const picture = matchScene(unquoteSceneName(value), pictures);
         line.scene = typeof picture === 'string' ? fail(picture) : picture;
       } else if (command === 'camera') {
         line.camera = key(value) === 'wide' ? 'wide' : lookup(value);

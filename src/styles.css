@@ -354,3 +354,8 @@ main.animate .timeline { grid-column: 1 / -1; }
 .motion-compare { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
 .motion-compare figure { margin:0; text-align:center; }
 .motion-compare svg { width:100%; height:auto; background:var(--cream); }
+
+.mark.scene-cut { background: #d3ebe4; border-left: 3px solid #287766; }
+.scene-cut:focus-within { outline: 2px solid #287766; }
+.scene-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding-left: 96px; font-size: 13px; }
+.scene-tools select { max-width: 100%; }

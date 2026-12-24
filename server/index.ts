@@ -708,7 +708,10 @@ export function createApp(options: { backgroundsDir?: string } = {}) {
     let background: string | undefined;
     if (input.composition.background.kind === 'picture') {
       try { background = 'data:image/png;base64,' + (await readBackground(input.composition.background.id, backgroundsDir)).png.toString('base64'); }
-      catch { return res.status(400).json({ error: 'Background not found' }); }
+      catch {
+        const name = input.timeline.scenes?.length && input.composition.background.name;
+        return res.status(400).json({ error: name ? 'Background “' + name + '” is missing. Choose another picture.' : 'Background not found' });
+      }
     }
     // An AI character is always drawn from the library on disk, never from images named by the client.
     let images: Record<string, string> | undefined;

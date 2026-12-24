@@ -1,3 +1,4 @@
+import { sceneAt } from '../../shared/scenes';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { execFileSync } from 'node:child_process';
@@ -243,3 +244,22 @@ it('validates cut order, IDs, bounds and opaque exports including Circle', () =>
   expect(valid([scene, scene])).toBeNull();
   expect(valid([scene, { ...scene, startMs: 0 }])).toBeNull();
 });
+
+it.each(['16:9', '9:16', '1:1', 'circle'] as const)('matches the first encoded cut and opaque white matte in %s', async aspect => {
+  const dir = mkdtempSync(join(tmpdir(), 'kitta-scenes-'));
+  const outPath = join(dir, 'cut.mp4');
+  const scenes = [{ startMs: 65, id: character.id, name: 'Red' }];
+  const png = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=red:s=32x32', '-frames:v', '1', '-c:v', 'png', '-f', 'image2pipe', '-']);
+  try {
+    await renderVideo({ character, format: { aspect, transparent: false }, audioPath: join(__dirname, '../fixtures/hello.wav'), outPath,
+      pictures: { [character.id]: 'data:image/png;base64,' + png.toString('base64') },
+      timeline: { durationMs: 130, cues: [], lines: [], scenes } });
+    const rgb = execFileSync('ffmpeg', ['-v', 'error', '-i', outPath, '-vf', 'scale=100:100', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
+    for (const frame of [1, 2, 3]) {
+      const room = sceneAt(scenes, frame * 1000 / FPS, 130);
+      const green = (x: number, y: number) => rgb[3 * (frame * 10000 + y * 100 + x) + 1];
+      expect(green(50, 7) < 30).toBe(!!room);
+      expect(green(1, 1) > 225).toBe(!room || aspect === 'circle');
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}, 30000);
