@@ -60,9 +60,13 @@ Open **Animate → Picture** or **Projects → Assets**. Use **Upload picture** 
 1. Choose **New theme**, describe a place such as “Modern office, warm and bright”, check the estimate and click **Draft theme**. This sends your description to the provider once. Edit the named colours, style, light, camera height, floor line and recurring objects before saving. A colour named Floor sets the clear strip under the character.
 2. Select the theme and enter **Meeting room**. Add details if needed, then choose **Create room**. For a standalone picture, choose **No theme**. Each draft can use up to four calls. Estimates vary with model usage. Cancel stops further work, though calls already sent may cost money.
 3. Check the preview and recorded cost. Kitta sends a render with a starter to the drawing provider for scale and contrast. The starter stays out of the saved artwork. Kitta maps stray colours to the nearest palette entry. Check the crop and look for unwanted figures or lettering, especially if review stopped early. Approve, discard, or describe a change to start a separately priced draft.
-4. Create **Personal desk**. Kitta sends the first approved room as a visual reference alongside the theme. Choose **Use as reference** on another room to switch it. Editing the theme leaves existing pictures unchanged.
+4. Approve or discard the first drawing before starting another room in that theme. Create **Personal desk**. Kitta sends the first approved room as a visual reference alongside the theme. Choose **Use as reference** on another room to switch it. Editing the theme leaves existing pictures unchanged.
 
-Pick a picture to use it in Studio. Full-body characters align to the room floor when selected. Drag to adjust placement. In Projects, choose a default theme and use **Add to project** to copy a PNG into Assets. Choose that copy as the episode set. Deleting a library image can affect Studio work, but project copies survive.
+Studio remembers the last theme in this browser tab, including **No theme**. Projects use their own default. If a review stops after a drawing is saved, inspect the unchecked preview. You can approve or discard it right away, request a separately priced change, or resume if calls remain.
+
+Approving a room fills an empty picture selection in Studio and leaves an existing selection alone. Full-body characters align to the room floor when selected. Drag to adjust placement. In Projects, choose a default theme and use **Add to project** to copy a PNG into Assets. Choose that copy as the episode set. Deleting a library image can affect Studio work, but project copies survive.
+
+Adding the same library picture again reuses the project copy. For older duplicates, choose **Rename** on the image or SVG under **Project assets**. Update any script tags using the old name before saving edits. Previously saved scenes can still play and export.
 
 Use distinct names without brackets or line breaks. Extra spaces, capitalisation and a final image extension do not distinguish names. For example, “Meeting Room.png” and “meeting room” refer to the same name.
 
@@ -100,7 +104,7 @@ In Character Studio, upload pictures in **Animate → Background**, then open **
 [Rafi] [scene: Personal desk] [ac: sit] Here’s where I work.
 ```
 
-The first line cuts at the start of the video. A later tag cuts when its line starts. Until the first cut you see the selected background. Characters keep their positions and poses across cuts. Projects starts each room wide unless you specify a camera or enable follow speaker. Movement can still force a wide shot.
+The first line cuts at the start of the video. A later tag cuts when its line starts. A first cut at zero needs no separate starting picture. For a later cut, choose a starting picture or colour for the opening. If you delete a room in use, the preview identifies the missing room immediately. Characters keep their positions and poses across cuts. Projects starts each room wide unless you specify a camera or enable follow speaker. Movement can still force a wide shot.
 
 `Meeting Room.png` matches `[scene: meeting room]`. Capitalization, extra spaces and a final PNG, JPG, JPEG, WebP or SVG extension are ignored. If two pictures match, give them distinct names. Studio warns before voice generation and keeps the previous background for an invalid tag. Projects requires a correction before saving. Changing only a room in Projects reuses generated dialogue.
 
