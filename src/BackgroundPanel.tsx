@@ -26,12 +26,15 @@ export function BackgroundPanel({
   character,
   composition,
   onComposition,
+  onPictures,
 }: {
+  onPictures?: (pictures: BackgroundRecord[]) => void;
   character: AnyCharacter;
   composition: StudioComposition;
   onComposition: (c: StudioComposition) => void;
 }) {
   const { records: backgrounds, refresh, message } = usePictures();
+  useEffect(() => { onPictures?.(backgrounds); }, [backgrounds, onPictures]);
   const color = useRef('#ffffff');
   function choose(b?: BackgroundRecord) {
     const placement = { ...composition.placement };

@@ -77,6 +77,15 @@ Use **Render scene** in Projects. In the single-character editor, choose **Expor
 
 ## Script tags
 
+Use **+ Scene** in Character Studio or Projects to change the background when a line starts. Upload the pictures first, then put the tag before the spoken words.
+
+```text
+[scene: Meeting room] [ex: happy] [ac: wave] Good morning, everyone!
+[scene: Personal desk] [ac: sit] Now, back to work.
+```
+
+The room stays until the next cut. Videos with scene changes use opaque MP4. See [changing rooms](docs/guide.md#changing-rooms) for timing and camera controls.
+
 Use `[ex: happy]` or `[expression: happy]` for a face and `[ac: wave]` or `[action: wave]` for movement. Available poses depend on the character. The tag menu shows the options for your actor.
 
 <details>

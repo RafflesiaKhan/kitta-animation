@@ -1,8 +1,9 @@
+import { ScenesLane } from './ScenesLane';
 import { NewAction } from './NewAction';
 import { BodyLane, placeBody } from './BodyLane';
 import { useEffect, useMemo, useRef, useState, type DragEvent, type PointerEvent, type RefObject } from 'react';
 import { EXPRESSIONS, isArt, isSvgRig, isVector } from '../../shared/types';
-import { DEFAULT_COMPOSITION, type ActionMark, type AnyCharacter, type FrameState, type Marks, type StudioComposition, type Timeline } from '../../shared/types';
+import { DEFAULT_COMPOSITION, type BackgroundRecord, type ActionMark, type AnyCharacter, type FrameState, type Marks, type StudioComposition, type Timeline } from '../../shared/types';
 import { ALL_EXPRESSIONS, ALL_GESTURES, type AnyExpression } from '../../shared/catalog';
 import { isDeletedAction, missingActions, actionsForLibrary, LEGACY_ACTION_IDS, parseActions, replaceActions, type Action as LibraryAction } from '../../shared/actions';
 import { CharacterView } from '../../shared/character/CharacterView';
@@ -17,6 +18,7 @@ interface Props {
   timeline: Timeline | null;
   audioUrl: string | null;
   audioRef: RefObject<HTMLAudioElement>; // the preview's audio: the one clock, read for the playhead and set to seek
+  onScenes?: (scenes: NonNullable<Timeline["scenes"]>) => void;
   onMarks: (edit: (m: Marks) => Marks) => void; // applied to the marks as they are then, so quick edits never undo each other
   composition?: StudioComposition;
   onComposition?: (composition: StudioComposition) => void;
@@ -50,7 +52,7 @@ export function Tile({ character, kind, value, label, disabled, reason, onAdd }:
   );
 }
 
-export function AnimateStep({ character, timeline, audioUrl, audioRef, onMarks, composition = DEFAULT_COMPOSITION, onComposition = () => {} }: Props) {
+export function AnimateStep({ character, timeline, audioUrl, audioRef, onMarks, onScenes, composition = DEFAULT_COMPOSITION, onComposition = () => {} }: Props) {
   const [palette,setPalette] = useState<HTMLDivElement|null>(null);
   const [now, setNow] = useState(0);
   const [wave, setWave] = useState<number[] | null>(null);
@@ -60,6 +62,14 @@ export function AnimateStep({ character, timeline, audioUrl, audioRef, onMarks, 
   const drag = useRef<Drag | null>(null);
   const marks = timeline ? marksOf(timeline) : null;
   const total = timeline?.durationMs ?? 1;
+  const [backgrounds, setBackgrounds] = useState<BackgroundRecord[]>([]);
+  // Keep the display name for diagnostics even if the picture is deleted between sessions.
+  useEffect(() => {
+    const base = composition.background;
+    if (base.kind !== 'picture' || base.name) return;
+    const picture = backgrounds.find(p => p.id === base.id);
+    if (picture) onComposition({ ...composition, background: { ...base, name: picture.name } });
+  }, [backgrounds, composition, onComposition]);
   const refresh = () => {
     fetch('/api/actions').then((response) => response.ok ? response.json() : Promise.reject()).then((body: { actions?: unknown[]; removed?: string[]; errors?: string[] }) => {
       const actions = parseActions(body.actions ?? []);
@@ -77,7 +87,7 @@ export function AnimateStep({ character, timeline, audioUrl, audioRef, onMarks, 
   const startX = composition.placement.x;
   const body = useMemo(() => placeBody(marks?.body ?? [], startX), [marks?.body, startX]);
 
-  const backgroundPanel = <BackgroundPanel character={character} composition={composition} onComposition={onComposition} />;
+  const backgroundPanel = <BackgroundPanel onPictures={setBackgrounds} character={character} composition={composition} onComposition={onComposition} />;
 
   // The playhead follows the audio clock.
   useEffect(() => {
@@ -230,6 +240,7 @@ export function AnimateStep({ character, timeline, audioUrl, audioRef, onMarks, 
               {marks.actions.map((a, i) => block('action', i, a.startMs, a.endMs, isDeletedAction(a.gesture) ? a.gesture + ' (unavailable)' : name(a.gesture)))}
             </div>
           </div>
+          {!!timeline.scenes?.length && onScenes && <ScenesLane cuts={timeline.scenes} pictures={backgrounds} total={total} change={onScenes}/>}
           <BodyLane palette={palette} character={character} body={body} startX={startX} total={total} onMarks={onMarks} at={at} seek={seek}/>
           <div className="playhead-area" aria-hidden><div className="playhead" style={{ left: pct(Math.min(now, total), total) }} /></div>
         </div>

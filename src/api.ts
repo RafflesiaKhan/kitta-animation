@@ -67,7 +67,7 @@ export async function health(): Promise<{ rhubarb: boolean; gemini: boolean; ima
 }
 
 /** Script directions can return marks and a match source, or warnings on their own. */
-export function tts(lines: ScriptLineInput[], provider?: TtsProvider, engine?: string, startX?: number): Promise<{ audioId: string; durationMs: number; lines: Line[]; cues: MouthCue[]; marks?: Marks; warnings?: string[]; directedBy?: 'exact' | 'gemini' | 'openai' | 'keywords' }> {
+export function tts(lines: ScriptLineInput[], provider?: TtsProvider, engine?: string, startX?: number): Promise<{ audioId: string; durationMs: number; lines: Line[]; cues: MouthCue[]; marks?: Marks; scenes?: Timeline["scenes"]; warnings?: string[]; directedBy?: 'exact' | 'gemini' | 'openai' | 'keywords' }> {
   return post('/api/tts', { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lines, provider, engine: engine || undefined, startX }) });
 }
 

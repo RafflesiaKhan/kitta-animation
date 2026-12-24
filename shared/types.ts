@@ -26,7 +26,7 @@ export const clampStageX = (x: number) => Math.max(0.1, Math.min(0.9, x));
 export const SIT_TRANSITION_MS = 1200;
 export interface Marks { expressions: ExpressionMark[]; actions: ActionMark[]; body?: BodyMark[] }
 /** marks: absent = the lines' own expression and gesture drive the animation. */
-export interface Timeline { expressive?: boolean; durationMs: number; cues: MouthCue[]; lines: Line[]; marks?: Marks }
+export interface Timeline { scenes?: import("./scenes").SceneCut[]; expressive?: boolean; durationMs: number; cues: MouthCue[]; lines: Line[]; marks?: Marks }
 // fromExpression/blend animate the change into `expression` (blend 0 = still fromExpression, 1 = fully expression);
 // glance is an idle side-look between lines, -1 (left) .. 1 (right). All three are optional: absent = settled, looking ahead.
 // Natural motion (optional, absent = still): nod = head dip on stressed syllables (px), tilt = head tilt (deg),
@@ -67,7 +67,7 @@ export type ExportFormat = { aspect: '16:9' | '9:16' | '1:1' | 'circle'; transpa
 export type StudioBackground =
   | { kind: 'transparent' }
   | { kind: 'color'; color: string }
-  | { kind: 'picture'; id: string };
+  | { kind: 'picture'; id: string; name?: string };
 export interface CharacterPlacement { x: number; bottom: number; scale: number; flip: boolean }
 export interface StudioComposition { background: StudioBackground; placement: CharacterPlacement }
 export const DEFAULT_COMPOSITION: StudioComposition = {

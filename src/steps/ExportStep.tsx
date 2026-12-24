@@ -21,7 +21,8 @@ export function ExportStep({ character, timeline, audioId, composition: supplied
   const exporting = progress !== null;
   const missingPicture = composition.background.kind === 'picture' && !composition.background.id;
   const ready = timeline !== null && audioId !== null && !missingPicture;
-  const effectiveTransparent = aspect === 'circle' || (composition.background.kind === 'transparent' && transparent);
+  const cuts = !!timeline?.scenes?.length;
+  const effectiveTransparent = !cuts && (aspect === 'circle' || (composition.background.kind === 'transparent' && transparent));
 
   const start = async () => {
     if (!timeline || !audioId) return;
@@ -54,17 +55,18 @@ export function ExportStep({ character, timeline, audioId, composition: supplied
           <span className="shape square" /><span><strong>Square</strong> <span className="hint">1:1</span></span>
         </button>
         <button className={`format${aspect === 'circle' ? ' active' : ''}`} aria-pressed={aspect === 'circle'} onClick={() => setAspect('circle')}>
-          <span className="shape circle" /><span><strong>Circle</strong> <span className="hint">1:1 alpha</span></span>
+          <span className="shape circle" /><span><strong>Circle</strong> <span className="hint">{cuts ? '1:1' : '1:1 alpha'}</span></span>
         </button>
       </div>
       <label className="check-card">
-        <input type="checkbox" disabled={composition.background.kind !== 'transparent' || aspect === 'circle'} checked={effectiveTransparent} onChange={(e) => setTransparent(e.target.checked)} /> Transparent background
+        <input type="checkbox" disabled={cuts || composition.background.kind !== 'transparent' || aspect === 'circle'} checked={effectiveTransparent} onChange={(e) => setTransparent(e.target.checked)} /> Transparent background
       </label>
       {effectiveTransparent && <div className="formats" role="group" aria-label="Transparent container">
         <button className={`format${container === 'webm' ? ' active' : ''}`} onClick={() => setContainer('webm')}><span><strong>WebM</strong><span className="hint"> Browsers, CapCut, DaVinci Resolve</span></span></button>
         <button className={`format${container === 'mov' ? ' active' : ''}`} onClick={() => setContainer('mov')}><span><strong>MOV, ProRes 4444</strong><span className="hint"> Premiere, Final Cut, After Effects</span></span></button>
       </div>}
-      {composition.background.kind !== 'transparent' && aspect !== 'circle' && <p className="hint">Transparent export is unavailable while a colour or picture is selected.</p>}
+      {cuts && <p className="hint">Scene changes require an opaque MP4. Circle keeps its round crop on white.</p>}
+      {!cuts && composition.background.kind !== 'transparent' && aspect !== 'circle' && <p className="hint">Transparent export is unavailable while a colour or picture is selected.</p>}
       <dl className="facts">
         <div><dt>Character</dt><dd>{isStarter(character) ? STARTERS[character.starter].name : character.name}</dd></div>
         <div><dt>Length</dt><dd>{timeline ? `${Math.round(timeline.durationMs / 1000)} s` : 'No voiceover yet'}</dd></div>

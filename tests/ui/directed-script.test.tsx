@@ -89,3 +89,59 @@ it('restores a saved studio timeline on remount',async()=>{
     expect(screen.getByLabelText('Selected body move')).toBeTruthy();
   } finally {sessionStorage.clear()}
 });
+
+it('warns before speech, inserts a scene, restores it after reload and edits it by keyboard', async () => {
+  const room = { id: 'room', name: 'Meeting room.png', mime: 'image/png', size: 12, added: '' };
+  const desk = { ...room, id: 'desk', name: 'Desk.svg' };
+  const saved = () => JSON.parse(sessionStorage.getItem('kitta.studio.v1')!).timeline.scenes;
+  vi.mocked(api.listBackgrounds).mockResolvedValue([room, desk]);
+  vi.mocked(api.tts).mockResolvedValue({ audioId: 'test', durationMs: 3000, cues: [], lines: [],
+    scenes: [{ id: room.id, name: room.name, startMs: 0 }] });
+  try {
+    await openScript();
+    const area = screen.getByLabelText('Line text') as HTMLTextAreaElement;
+    fireEvent.change(area, { target: { value: '[scene: attic] Hello' } });
+    expect(screen.getByText(/Unknown background.*attic/)).toBeTruthy();
+    expect(api.tts).not.toHaveBeenCalled();
+    fireEvent.change(area, { target: { value: 'Hello' } });
+    fireEvent.change(screen.getByLabelText('Insert scene'), { target: { value: room.name } });
+    expect(area.value).toBe('[scene: Meeting room.png] Hello');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Generate voice' })); });
+    cleanup();
+    render(<App/>);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '3 Animate' })); });
+    const button = within(screen.getByTestId('row-scenes')).getByRole('button');
+    fireEvent.keyDown(button, { key: 'ArrowRight' });
+    expect(saved()[0].startMs).toBeGreaterThan(0);
+    fireEvent.change(screen.getByLabelText('Change scene'), { target: { value: desk.id } });
+    expect(saved()[0].id).toBe(desk.id);
+    fireEvent.keyDown(button, { key: 'Delete' });
+    expect(saved()).toHaveLength(0);
+  } finally { sessionStorage.clear(); }
+});
+
+it('names a missing selected background before the first scene cut', async () => {
+  const base = { kind: 'picture', id: 'missing', name: 'Lost room.png' };
+  const rooms = [{ startMs: 2000, id: 'desk', name: 'Desk.png' }];
+  vi.stubGlobal('Image', class {
+    onload?: () => void;
+    onerror?: () => void;
+    set src(url: string) { if (url.endsWith('missing')) this.onerror?.(); else this.onload?.(); }
+  });
+  try {
+    sessionStorage.setItem('kitta.studio.v1', JSON.stringify({ character: haru, audioId: 'saved', source: 'script',
+      composition: { ...DEFAULT_COMPOSITION, background: base }, timeline: { durationMs: 4000, lines: [], cues: [], scenes: rooms } }));
+    render(<App/>);
+    expect(await screen.findByText(/Lost room.png.*missing/)).toBeTruthy();
+  } finally { sessionStorage.clear(); }
+});
+
+it('explains why a pasted script with 51 distinct scene lines cannot fit', async () => {
+  await openScript();
+  fireEvent.click(screen.getByText('Paste script'));
+  fireEvent.change(screen.getByLabelText('Whole script'), {
+    target: { value: Array.from({ length: 51 }, (_, i) => '[scene: Room ' + i + '] Hello.').join('\n') },
+  });
+  expect(screen.getByText(/limit of 50 lines/)).toBeTruthy();
+  expect((screen.getByText('Use this script') as HTMLButtonElement).disabled).toBe(true);
+});

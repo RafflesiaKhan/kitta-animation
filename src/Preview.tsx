@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type PointerEvent, type RefObject } from 'react';
 import { isArt, isSvgRig, isVector } from '../shared/types';
 import type { AnyCharacter, FrameState, StudioComposition, Timeline } from '../shared/types';
+import { useRoomImages } from './SceneMenu';
+import { sceneAt } from '../shared/scenes';
 import { StudioFrame, studioDimensions } from '../shared/StudioFrame';
 import { encodedFrameMs, frameAt } from '../shared/timeline';
 import type { FrameSource } from '../shared/vector-avator/stage';
@@ -22,6 +24,10 @@ export interface PreviewProps {
 // currentTime, so the drawing can never drift from the sound. With no audio the
 // character idles (blink/bob) on performance.now().
 export function Preview({ character, timeline, audioUrl, status, audioRef: shared, composition = { background: { kind: 'transparent' }, placement: { x: .5, bottom: 0, scale: 1, flip: false } }, onComposition, aspect = '16:9' }: PreviewProps) {
+  const base = composition.background;
+  const cuts = timeline?.scenes;
+  const loading = useRoomImages(cuts?.[0]?.startMs && base.kind === 'picture' && base.id
+    ? [{ startMs: 0, id: base.id, name: base.name ?? base.id }, ...cuts] : cuts);
   const own = useRef<HTMLAudioElement>(null);
   const audioRef = shared ?? own;
   const [frame, setFrame] = useState<FrameState>(() => frameAt(IDLE, 0));
@@ -43,7 +49,7 @@ export function Preview({ character, timeline, audioUrl, status, audioRef: share
   useEffect(() => {
     let raf = 0;
     const startX = composition.placement.x;
-    const directed = timeline?.marks?.body !== undefined;
+    const directed = timeline?.marks?.body !== undefined || !!timeline?.scenes?.length;
     const source = (ms: number) => frameAt(timeline ?? IDLE, ms, 0, startX, character);
     const tick = () => {
       const audio = audioRef.current;
@@ -51,7 +57,7 @@ export function Preview({ character, timeline, audioUrl, status, audioRef: share
         const playhead = (audio?.currentTime ?? 0) * 1000;
         const ms = encodedFrameMs(audio?.ended ? timeline.durationMs : playhead, timeline.durationMs);
         setFrame(source(ms));
-        if (isVector(character)) setClock({ ms, source });
+        if (timeline.scenes?.length || isVector(character)) setClock({ ms, source });
       } else if (!timeline || !audio) {
         setFrame(frameAt(IDLE, performance.now()));
         if (isVector(character)) setClock({ ms: performance.now(), source: (ms) => frameAt(IDLE, ms) });
@@ -76,17 +82,20 @@ export function Preview({ character, timeline, audioUrl, status, audioRef: share
     for (const im of Object.values(character.images)) if (im) new Image().src = `/api/characters/${character.id}/${im.file}`;
   }, [character]);
 
-  const [width, height] = timeline?.marks?.body !== undefined ? studioDimensions(aspect)
+  const cut = timeline && sceneAt(timeline.scenes, clock.ms, timeline.durationMs);
+  const background = cut ? { kind: 'picture' as const, id: cut.id } : composition.background;
+  const [width, height] = timeline?.marks?.body !== undefined || timeline?.scenes?.length ? studioDimensions(aspect)
     : aspect === '16:9' ? [16, 9] : aspect === '9:16' ? [9, 16] : [1, 1];
   return (
     <div className="preview">
       <div className="preview-head"><span>Preview</span>{timeline && <span className="ready">Lip sync ready</span>}</div>
       <div ref={stageRef} className={`stage${aspect === '9:16' ? ' portrait' : ''}${aspect === 'circle' ? ' circle' : ''}`} style={{ aspectRatio: aspect === '16:9' ? '16 / 9' : aspect === '9:16' ? '9 / 16' : '1 / 1' }} data-testid="stage" data-starter={isArt(character) ? `art:${character.id}` : isVector(character) ? `vector:${character.id}` : isSvgRig(character) ? `svg-rig:${character.id}` : character.starter} onPointerDown={(e: PointerEvent<HTMLDivElement>) => { const r = e.currentTarget.getBoundingClientRect(); dragging.current = { x: (e.clientX - r.left) / r.width - composition.placement.x, bottom: (r.bottom - e.clientY) / r.height - composition.placement.bottom }; place(e.nativeEvent); }}>
-        <StudioFrame character={character} frame={frame} width={width} height={height} placement={composition.placement} background={composition.background} shape={aspect === 'circle' ? 'circle' : 'rect'}
-          picture={composition.background.kind === 'picture' ? `/api/backgrounds/${composition.background.id}` : undefined} clockMs={clock.ms} frameSource={clock.source} />
+        <StudioFrame character={character} frame={frame} width={width} height={height} placement={composition.placement} background={background} shape={aspect === 'circle' ? 'circle' : 'rect'}
+          picture={background.kind === 'picture' ? `/api/backgrounds/${background.id}` : undefined} clockMs={clock.ms} frameSource={clock.source} />
         {status && <div className="status">{status}</div>}
       </div>
-      {audioUrl && <audio ref={audioRef} src={audioUrl} controls />}
+      {loading && <p role="status">{loading}</p>}
+      {audioUrl && <audio ref={audioRef} src={audioUrl} controls={!loading} />}
     </div>
   );
 }

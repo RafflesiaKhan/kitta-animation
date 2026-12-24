@@ -268,3 +268,23 @@ it('allows a full trailing gesture after a jump',async()=>{
   const scene=saved.body.episodes[0].projectScene;
   expect(scene.durationMs).toBeGreaterThanOrEqual(scene.performance.spans[0].endMs+ACTION_MS);
 });
+
+it('reuses cast voices across a scene edit and reports a deleted room in preview and export', async () => {
+  const { api, path, input, base } = await setup();
+  const project = (await api.post(base + '/assets').attach('media', 'samples/first-scene/set.svg',
+    { filename: 'My desk.svg', contentType: 'image/svg+xml' }).expect(201)).body;
+  const desk = project.assets.at(-1);
+  input.source = 'voices';
+  const save = (revision: string | null) => api.put(path + '/performance').send({ input, revision }).expect(200);
+  const first = (await save(null)).body.episodes[0].projectScene;
+  vi.clearAllMocks();
+  input.script = input.script.replace('[Rafi]', '[Rafi] [scene: my desk]');
+  const next = (await save(first.id)).body.episodes[0].projectScene;
+  expect(speakLine).not.toHaveBeenCalled();
+  expect(next.audioAssetId).toBe(first.audioAssetId);
+  expect(next.scenes).toEqual([{ name: desk.name, id: desk.id, startMs: first.performance.spans[1].startMs }]);
+  expect((await api.get(path + '/scene').expect(200)).body.scene.pictures[desk.id]).toMatch(/^data:/);
+  await rm(join(root, '.checkout', 'projects', base, desk.location));
+  expect((await api.get(path + '/scene').expect(400)).body.error).toContain(desk.name);
+  expect((await api.post(path + '/render').expect(400)).body.error).toContain(desk.name);
+}, 30000);

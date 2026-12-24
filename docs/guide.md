@@ -18,7 +18,7 @@ Choose the actors and set. Type or import a UTF-8 text file with one speech per 
 - **Silent rehearsal** estimates line lengths without generating speech. **Project recording** uses one audio track. Add a start in seconds such as `[Rafi] [at: 2.505] Hello!` for precise speaker changes. Unmarked boundaries use text length. Only the active actor lip-syncs. Narration leaves the cast silent.
 - **Cast voices** sends the spoken lines to the characters’ configured providers and may incur costs. Visual edits can reuse the previous generated dialogue. A change to spoken text or voice settings regenerates the dialogue.
 - Directions follow relative text position, not measured word times. **Adjust cue timing** overrides a cue with a percentage of the line. **Auto** restores its text position. A cue after the last word or at 100% of the final line extends the rehearsal or generated audio. Recordings have a fixed length, so move that cue earlier. Use `[ac: walk right]` for movement. The camera widens when the actor in close-up crosses the stage. Available poses depend on the character.
-- Save to see the scene, click a line to jump to it, then **Render scene → Download MP4**. Each episode currently supports one set, up to 12 actors, 50 spoken lines and three minutes.
+- Save to see the scene, click a line to jump to it, then **Render scene → Download MP4**. Each episode currently supports up to 12 actors, 50 spoken lines and three minutes.
 
 ## Setup
 
@@ -49,7 +49,7 @@ Without any key you can still pick a starter, upload audio, lip-sync, animate an
 2. **Voiceover**: either upload audio (up to 3 minutes), or write a script and click "Generate voice". "Add expressions" (after an upload) and "Auto-tag expressions" (in the script) let Gemini pick the expression and gesture per line; you can change any of them afterwards, for uploads too (each line of an uploaded clip is listed under the upload button).
    Expressions: neutral, happy, sad, surprised, angry, excited, thinking, confused, worried, wink, sleepy. Gestures: wave, nod, look down, celebrate, shrug. The Character step shows your character's whole expression set.
 3. **Animate**: fine-tune the performance on a timeline under the voiceover. Drag an expression or action from the palette onto the timeline (or click it to add it at the playhead). An expression lasts until the next one, unless you drag its right edge to end it sooner: then the expression before it shows again. An action plays once, loops or holds according to its playback setting. Drag blocks to move them, drag a clip's right edge to make it longer or shorter, and select a block and press Delete (or ×) to remove it. The timeline starts from the expressions and gestures chosen in the Voiceover step. Once you edit it here, it drives the video, and the per-line pickers in the Voiceover step no longer do. New audio, or "Add expressions" again, starts it over.
-4. **Export**: choose Landscape, Vertical, Square or Circle. A colour or picture background produces MP4. Circle always uses transparency. Transparent videos can be WebM or ProRes 4444 MOV for Premiere, Final Cut and After Effects.
+4. **Export**: choose Landscape, Vertical, Square or Circle. A colour or picture background produces MP4. Circle uses transparency unless the timeline has scene changes. Transparent videos can be WebM or ProRes 4444 MOV for Premiere, Final Cut and After Effects.
 
 Upload, lip sync and export work without any key. Voice generation needs one of the voice providers (see [Voices](#voices)). Gemini can tag lines automatically. With VoiceStudio running, Add expressions can transcribe an upload locally and leave the lines ready for manual tagging. Gemini has a free tier with rate limits; if it is hit, the app shows "Free Gemini limit reached, try again later".
 
@@ -90,6 +90,21 @@ Each line has its own voice controls, like Murf's blocks:
 **Add pause** puts `[pause 0.5s]`, `[pause 1s]` or `[pause 2s]` at the cursor (any `[pause Ns]` / `[pause Nms]` up to 10 s works, as do Gemini-style `<short pause>` / `<long pause>`). The app splits the line there and inserts real silence, because VoiceStudio's speech endpoint reads timed pause tags out loud. **Cue** adds a delivery cue at the cursor, or around the selected words: `[whisper]`, `[excited]`, `[happy]`, `[surprised]`, `[sad]`, `[calm]`, `[angry]`. A cue lasts until its closing tag (`[/excited]`), the next cue or the end of the line. OpenAI and Gemini perform cues as direction. VoiceStudio's default engine has no emotions (only whisper), so it *approximates* the others with a small speed and pitch change on those words. On OmniVoice the menu also offers its reaction sounds: `[laughter]`, `[sigh]`, `[surprise-oh]`, `[surprise-wa]`, `[question-en]`, `[confirmation-en]`, `[dissatisfaction-hnn]`. Other engines would read these out loud, so the app drops them there. A delivery note containing "whisper" still whispers.
 
 Not possible with the VoiceStudio engines installed by default: real emotional styles (Conversational, Promo, Angry…), emphasis on a word, and breaths. VoiceStudio's opt-in engines can do some of this (IndexTTS2 for emotion, CosyVoice 3 for `[breath]` and emphasis), but the app doesn't use them yet. Each pause or cue means one more call to the voice provider for that line.
+
+## Changing rooms
+
+In Character Studio, upload pictures in **Animate → Background**, then open **Voiceover → Write script**. In Projects, import pictures into that project’s **Assets**. Use **+ Scene** to insert a name before the spoken words. In a conversation, keep the speaker first.
+
+```text
+[Mina] [scene: Meeting room] [camera: Mina] Ready for the tour?
+[Rafi] [scene: Personal desk] [ac: sit] Here’s where I work.
+```
+
+The first line cuts at the start of the video. A later tag cuts when its line starts. Until the first cut you see the selected background. Characters keep their positions and poses across cuts. Projects starts each room wide unless you specify a camera or enable follow speaker. Movement can still force a wide shot.
+
+`Meeting Room.png` matches `[scene: meeting room]`. Capitalization, extra spaces and a final PNG, JPG, JPEG, WebP or SVG extension are ignored. If two pictures match, give them distinct names. Studio warns before voice generation and keeps the previous background for an invalid tag. Projects requires a correction before saving. Changing only a room in Projects reuses generated dialogue.
+
+In **Animate → Scenes**, move a cut by dragging or using the arrow keys. Select a different picture to replace it, or remove the cut to keep the preceding background. Saved cuts refer to pictures by ID. If a picture is missing, replace its cut before exporting. A timeline with cuts exports as an opaque MP4, including Circle.
 
 ## Directed scripts
 

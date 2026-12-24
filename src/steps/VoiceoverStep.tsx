@@ -3,6 +3,8 @@ import { EXPRESSIONS, GESTURES } from '../../shared/types';
 import type { AnyCharacter, Expression, Gesture, Line, ScriptLineInput } from '../../shared/types';
 import { CUES, DEFAULT_SPEAKER, LANGUAGES, OPENAI_VOICES, PAUSES, PITCH_RANGE, SOUND_TAGS, SPEAKERS, SPEED_RANGE, TTS_PROVIDER_NAMES, VOICES, type TtsProvider, type VoiceStudioInfo } from '../../shared/voices';
 import * as api from '../api';
+import { SceneMenu } from '../SceneMenu';
+import { studioScenes, type Picture } from '../../shared/scenes';
 import { prepareLine, splitScript, tagWarnings } from '../../shared/direction';
 import { isRigMove, canDraw, legacyExpression, legacyGesture } from '../../shared/catalog';
 import { STARTERS } from '../../shared/character/starters';
@@ -176,6 +178,12 @@ function ScriptTags({ character, texts, warnings }: { character: AnyCharacter; t
 
 function ScriptTab({ character, busy, error, scriptLines: lines, onScriptLines: setLines, onGenerate, onAutoTag, geminiOk, ttsProviders, ttsProvider, onTtsProvider, ttsEngine, onTtsEngine, notice, warnings = [] }: TabProps) {
   const [pasted, setPasted] = useState<string | null>(null); // the Paste-script box, open while not null
+  const [pictures, setPictures] = useState<Picture[] | null>(null);
+  useEffect(() => {
+    Promise.resolve(api.listBackgrounds?.() ?? []).then(setPictures, () => setPictures([]));
+  }, []);
+  const texts = pasted === null ? lines.map(l => l.text) : splitScript(pasted);
+  const waitingForPictures = !pictures && lines.some(l => /\[\s*scene\s*:/i.test(l.text));
   const voiceOk = ttsProviders.length > 0;
   const studioOn = ttsProvider === 'voicestudio';
   const [studio, refreshStudio] = useVoiceStudio(studioOn);
@@ -282,7 +290,8 @@ function ScriptTab({ character, busy, error, scriptLines: lines, onScriptLines: 
             placeholder="Paste a whole script. Stage directions like [expression: warm smile] or [action: waves hand gently] animate the character; they are not spoken." />
           <p className="hint">Replaces the lines below with one line per sentence, each in the voice above.</p>
           <div className="line-actions">
-            <button className="btn" disabled={!pasted.trim()} onClick={() => {
+            {texts.length > 50 && <p role="alert">This script exceeds the limit of 50 lines. Shorten it or remove some scene changes so adjacent sentences can share a line.</p>}
+            <button className="btn" disabled={!pasted.trim() || texts.length > 50} onClick={() => {
               setLines(splitScript(pasted).map((text) => ({ text, voice, expression: 'neutral', gesture: 'none', ...carried(lines[0]) })));
               setPasted(null);
             }}>Use this script</button>
@@ -290,7 +299,7 @@ function ScriptTab({ character, busy, error, scriptLines: lines, onScriptLines: 
           </div>
         </div>
       )}
-      <ScriptTags character={character} texts={pasted === null ? lines.map((l) => l.text) : splitScript(pasted)} warnings={warnings} />
+      <ScriptTags character={character} texts={texts} warnings={[...(pictures ? studioScenes(texts, pictures).warnings : []), ...warnings]} />
       {lines.map((l, i) => (
         <div key={i} className="line-card" data-testid="script-line">
           <div className="line-chips">
@@ -318,6 +327,7 @@ function ScriptTab({ character, busy, error, scriptLines: lines, onScriptLines: 
             </select>
             <label className="chip">Pitch <input type="number" aria-label="Pitch %" disabled={busy} min={-PITCH_RANGE} max={PITCH_RANGE} step={5} value={l.pitch ?? 0} onChange={(e) => update(i, { pitch: clamp(Number(e.target.value), PITCH_RANGE) })} />%</label>
             <label className="chip">Speed <input type="number" aria-label="Speed %" disabled={busy} min={-SPEED_RANGE} max={SPEED_RANGE} step={5} value={l.speed ?? 0} onChange={(e) => update(i, { speed: clamp(Number(e.target.value), SPEED_RANGE) })} />%</label>
+            <SceneMenu pictures={pictures ?? []} disabled={busy} insert={name => update(i, { text: '[scene: ' + name + '] ' + l.text })}/>
             <select aria-label="Add pause" disabled={busy} value="" onChange={(e) => insert(i, e.target.value)}>
               <option value="">Add pause</option>
               {PAUSES.map((p) => <option key={p} value={p}>{p.slice(7, -1)}</option>)}
@@ -338,7 +348,7 @@ function ScriptTab({ character, busy, error, scriptLines: lines, onScriptLines: 
       ))}
       <div className="line-actions">
         <button className="btn secondary" disabled={busy || lines.length >= 50} onClick={() => setLines([...lines, { text: '', voice, expression: 'neutral', gesture: 'none', ...carried(lines[lines.length - 1]) }])}>+ Line</button>
-        <button className="btn" disabled={busy || !voiceOk || !ids.length || (studioOn && studio?.running === false)} title={voiceOk ? undefined : NEEDS_VOICE} onClick={onGenerate}><Icon name="play" size={14} /> Generate voice</button>
+        <button className="btn" disabled={busy || waitingForPictures || !voiceOk || !ids.length || (studioOn && studio?.running === false)} title={voiceOk ? undefined : NEEDS_VOICE} onClick={onGenerate}><Icon name="play" size={14} /> Generate voice</button>
         <button className="btn secondary" disabled={busy || !geminiOk} title={geminiOk ? undefined : NEEDS_KEY} onClick={onAutoTag}><Icon name="spark" /> Auto-tag expressions</button>
       </div>
       <p className="hint">

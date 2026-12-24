@@ -41,6 +41,14 @@ function validMarks(marks: unknown, durationMs: number): boolean {
   });
 }
 
+export function validScenes(value: unknown, durationMs: number) {
+  return Array.isArray(value) && value.length <= 50 && value.every((cut, i) =>
+    isObj(cut) && typeof cut.id === 'string' && UUID_RE.test(cut.id) &&
+    typeof cut.name === 'string' && cut.name.length > 0 && cut.name.length <= 500 &&
+    num(cut.startMs) && cut.startMs >= 0 && cut.startMs < durationMs &&
+    (!i || value[i - 1].startMs < cut.startMs));
+}
+
 /** Returns the typed export request, or null when the body is malformed. */
 // An AI character only needs its id here; the route loads the rest from the library.
 export function validateExport(body: unknown): { character: AnyCharacter; timeline: Timeline; format: ExportFormat; composition: StudioComposition } | null {
@@ -48,7 +56,11 @@ export function validateExport(body: unknown): { character: AnyCharacter; timeli
   const { character, timeline, format } = body;
   const art = isObj(character) && (character.kind === 'art' || character.kind === 'vector' || character.kind === 'svg-rig');
   if (!isObj(character) || (art ? typeof character.id !== 'string' || !UUID_RE.test(character.id) : !CHARACTER_KEYS.every((k) => typeof character[k] === 'string'))) return null;
-  if (!isObj(format) || !['16:9', '9:16', '1:1', 'circle'].includes(format.aspect as string) || typeof format.transparent !== 'boolean' || (format.aspect === 'circle' && !format.transparent) || (format.container !== undefined && format.container !== 'webm' && format.container !== 'mov') || (format.container !== undefined && !format.transparent) || (format.container === 'mov' && !format.transparent)) return null;
+  if (!isObj(format) || !['16:9', '9:16', '1:1', 'circle'].includes(format.aspect as string) || typeof format.transparent !== 'boolean' || (format.container !== undefined && format.container !== 'webm' && format.container !== 'mov') || (format.container !== undefined && !format.transparent) || (format.container === 'mov' && !format.transparent)) return null;
+  if (!isObj(timeline) || !num(timeline.durationMs) || timeline.durationMs <= 0 || timeline.durationMs > MAX_AUDIO_MS) return null;
+  if (timeline.scenes !== undefined && !validScenes(timeline.scenes, timeline.durationMs)) return null;
+  const cuts = Array.isArray(timeline.scenes) && timeline.scenes.length > 0;
+  if (cuts ? format.transparent : format.aspect === 'circle' && !format.transparent) return null;
   const raw = body.composition;
   const composition = raw === undefined ? DEFAULT_COMPOSITION : raw;
   if (!isObj(composition) || !isObj(composition.placement) || !isObj(composition.background)) return null;
@@ -60,7 +72,6 @@ export function validateExport(body: unknown): { character: AnyCharacter; timeli
   else if (b.kind === 'color') { if (!/^#[0-9a-f]{6}$/i.test(String(b.color)) || (format.transparent && format.aspect !== 'circle')) return null; }
   else if (b.kind === 'picture') { if (typeof b.id !== 'string' || !UUID_RE.test(b.id) || (format.transparent && format.aspect !== 'circle')) return null; }
   else return null;
-  if (!isObj(timeline) || !num(timeline.durationMs) || timeline.durationMs <= 0 || timeline.durationMs > MAX_AUDIO_MS) return null;
   const { cues, lines } = timeline;
   if (!Array.isArray(cues) || !Array.isArray(lines)) return null;
   const sorted = (a: { startMs: number }[]) => a.every((x, i) => i === 0 || a[i - 1].startMs <= x.startMs);

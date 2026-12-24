@@ -1,3 +1,4 @@
+import { SCENE_TAG } from './scenes';
 import { ACTION_CLIPS } from './svg-rig-motion';
 import { actionFor, isDeletedAction } from './actions';
 import { isRigMove, type RigMove, ALL_EXPRESSIONS, ALL_GESTURES, normalizeId, type AnyExpression } from './catalog';
@@ -24,12 +25,12 @@ export interface Placed extends Direction { at: number; line: number; exact?: Ex
 /** What a direction's wording maps to; null when nothing the character has fits it. */
 export type Match = Expression | ActionMark['gesture'] | null;
 
-const TAG = /\[\s*(expression|action|ex|ac)\s*:\s*([^\]]*)\]/gi;
+const TAG = new RegExp(SCENE_TAG.source + '|' + /\[\s*(expression|action|ex|ac)\s*:\s*([^\]]*)\]/.source, 'gi');
 const isShortLabel = (label: string) => label.toLowerCase() === 'ex' || label.toLowerCase() === 'ac';
 
 /** Auto-tag can use the dialogue and free wording; short directions are interpreted locally. */
 export function withoutShortDirections(text: string): string {
-  return text.replace(TAG, (token, label: string) => isShortLabel(label) ? ' ' : token).trim();
+  return text.replace(TAG, (token, room, label: string) => room !== undefined || isShortLabel(label) ? ' ' : token).trim();
 }
 
 const MAX_PAUSE_MS = 10_000;
@@ -39,7 +40,7 @@ const WORDS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, f
 
 export const directionKey = (d: Direction) => `${d.kind}:${d.phrase.trim().toLowerCase()}`;
 /** Characters actually spoken (same rule as the lip-sync text): brackets and <tags> out, whitespace collapsed. */
-const spokenLength = (text: string) => text.replace(/\[[^\]]*\]|<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().length;
+const spokenLength = (text: string) => text.replace(SCENE_TAG, ' ').replace(/\[[^\]]*\]|<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().length;
 
 const PAUSE_DURATION = /(\d+(?:\.\d+)?|\b(?:an?|one|two|three|four|five|six|seven|eight|nine|ten)\b)\s*-?\s*(ms|milliseconds?|s|secs?|seconds?)\b/i;
 const SHORT_PAUSE = new RegExp(
@@ -96,10 +97,11 @@ export function prepareLine(text: string, line = 0): { spoken: string; tags: Pla
   for (const m of text.matchAll(TAG)) {
     spoken += text.slice(at, m.index);
     at = m.index! + m[0].length;
-    const label = m[1].toLowerCase();
+    if (m[1] !== undefined) { spoken += ' '; continue; }
+    const label = m[2].toLowerCase();
     const d: Direction = {
       kind: label === 'ex' || label === 'expression' ? 'expression' : 'action',
-      phrase: m[2].trim(),
+      phrase: m[3].trim(),
       short: isShortLabel(label),
     };
     const pause = d.kind === 'action' && (!d.short || SHORT_PAUSE.test(d.phrase))
@@ -133,7 +135,7 @@ function splitSentences(text: string): string[] {
   const sentences: string[] = [];
   let start = 0;
   for (const token of text.matchAll(SENTENCE_TOKEN)) {
-    if (token[1]) continue;
+    if (token[0].startsWith('[')) continue;
     sentences.push(text.slice(start, token.index));
     start = token.index + token[0].length;
   }
@@ -142,7 +144,7 @@ function splitSentences(text: string): string[] {
 }
 
 // Treat directions and voice cues as whole tokens while looking for word breaks.
-const WRAP_TOKEN = /\[[^\]]*\]|<[^>]*>|\s+/g;
+const WRAP_TOKEN = new RegExp(SCENE_TAG.source + '|' + /\[[^\]]*\]|<[^>]*>|\s+/.source, 'gi');
 
 function wrap(s: string): string[] {
   const out: string[] = [];
@@ -177,7 +179,8 @@ function wrap(s: string): string[] {
 export function splitScript(text: string): string[] {
   const unwrapped: string[] = [];
   const pendingTags: string[] = [];
-  for (const para of text.replace(/\*\*|__/g, '').split(/\n+/)) {
+  const markdown = new RegExp(SCENE_TAG.source + '|' + /\*\*|__/.source, 'gi');
+  for (const para of text.replace(markdown, s => s.startsWith('[') ? s : '').split(/\n+/)) {
     const clean = para.replace(/^\s*#+\s*/, '').trim();
     if (!clean) continue;
     for (const s of splitSentences(clean)) {
@@ -193,6 +196,7 @@ export function splitScript(text: string): string[] {
   while (sentences.length > MAX_LINES) {
     let best = -1;
     for (let i = 0; i + 1 < sentences.length; i++) {
+      if (/\[\s*scene\s*:/i.test(sentences[i + 1])) continue;
       const len = sentences[i].length + 1 + sentences[i + 1].length;
       if (len <= MAX_LINE && (best < 0 || len < sentences[best].length + 1 + sentences[best + 1].length)) best = i;
     }
