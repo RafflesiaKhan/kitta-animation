@@ -350,3 +350,8 @@ export function startRigJob({ ageGroup = 'auto', description, name, provider, mo
   if (painter) form.append('painter', painter);
   return post<{ job: RigJob }>('/api/rig-jobs', { body: form }).then((b) => b.job);
 }
+
+export const roomLibrary = () => getJson<import('../shared/rooms').RoomLibrary>('/api/rooms');
+export const roomUpdate = (body: object) => post<import('../shared/rooms').RoomLibrary>('/api/rooms', projectJson(body));
+export const projectRoom = (id: string, operation: 'theme' | 'background', body: object) =>
+  post<Project>(projectUrl(id) + '/' + operation, projectJson(body));

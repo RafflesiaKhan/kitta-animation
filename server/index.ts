@@ -1,3 +1,4 @@
+import { roomRoutes, type RoomConnect } from './rooms';
 import { actionFor } from '../shared/actions';
 import { isRigMove } from '../shared/catalog';
 import { isAgeGroup } from '../shared/age';
@@ -39,7 +40,7 @@ import { cancelRigJob, discardRigJob, getRigJob, listRigJobs, resumeRigJob, rigJ
 import { setting } from './settings';
 import { clearSession, createAdminPasswordIfAbsent, createSession, hasAdminPassword, initializeAdminResetState, readSession, requireAdmin, requireSameOrigin, setSessionCookie, verifyWithDelay } from './auth';
 import { publicSettings, setSettings, SettingsFileError } from './settings';
-import { BACKGROUNDS_DIR, BackgroundError, deleteBackground, listBackgrounds, readBackground, saveBackground, validBackgroundName, MAX_BACKGROUND_BYTES } from './backgrounds';
+import { BACKGROUNDS_DIR, BackgroundNameError, BackgroundError, deleteBackground, listBackgrounds, readBackground, saveBackground, validBackgroundName, MAX_BACKGROUND_BYTES } from './backgrounds';
 
 /** The final stand can finish after the speech. Measure its release using the same body scheduler as export. */
 function finalStandDuration(spans: { startMs: number; endMs: number }[], tags: Placed[][]): number {
@@ -102,16 +103,17 @@ function sendGeminiError(res: express.Response, e: unknown, failed: string): boo
   return true;
 }
 
-export function createApp(options: { backgroundsDir?: string } = {}) {
+export function createApp(options: { backgroundsDir?: string; roomConnect?: RoomConnect } = {}) {
   const app = express();
   app.use(express.json({ limit: '1mb' }));
-  app.use('/api/projects', projectRoutes());
+  app.use('/api/projects', projectRoutes(undefined, { backgroundsDir: options.backgroundsDir }));
   app.get('/api/actions', actionRoutes());
   app.use('/api/action-jobs', requireSameOrigin, newActionRoutes());
   const upload = multer({ dest: UPLOAD_DIR, limits: { fileSize: 100 * 1024 * 1024 } });
   const imageUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
   const backgroundUpload = multer({ storage: multer.memoryStorage(), preservePath: true, limits: { fileSize: MAX_BACKGROUND_BYTES, files: 1 } });
   const backgroundsDir = options.backgroundsDir ?? BACKGROUNDS_DIR;
+  app.use('/api/rooms', requireSameOrigin, roomRoutes(backgroundsDir,options.roomConnect));
 
   /** Standard replies for character-library failures; false when e is something else. */
   const sendCharacterError = (res: express.Response, e: unknown, failed: string) => {
@@ -145,6 +147,7 @@ export function createApp(options: { backgroundsDir?: string } = {}) {
         const background = await saveBackground(file.mimetype, file.buffer, file.originalname, backgroundsDir);
         res.status(201).json({ background });
       } catch (error) {
+        if (error instanceof BackgroundNameError) return res.status(400).json({ error: error.message });
         if (error instanceof BackgroundError) return res.status(error.code === 'corrupt' ? 500 : 400).json({ error: error.code === 'corrupt' ? 'Background metadata is unreadable.' : 'Invalid background upload.' });
         res.status(500).json({ error: 'Background upload failed.' });
       }

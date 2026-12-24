@@ -81,6 +81,7 @@ export interface Episode {
 }
 
 export interface Project {
+  themeId?: string;
   id: string;
   name: string;
   premise: string;

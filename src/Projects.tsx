@@ -1,3 +1,4 @@
+import { ProjectBackgrounds } from './BackgroundPanel';
 import { useEffect, useState, type FormEvent } from 'react';
 import type { Episode, EpisodeScene, EpisodeSceneInput, Project, ProjectScenePreview, ProjectStyle } from '../shared/projects';
 import { EXPRESSIONS, GESTURES, type ArtCharacter } from '../shared/types';
@@ -194,6 +195,7 @@ export function Projects() {
                 return saved;
               })} />}
             {tab === 'Assets' && <>
+              <ProjectBackgrounds key={project.id} project={project} onProject={updated=>setProject(current=>current?.id===updated.id?updated:current)} />
               <h3>Project assets</h3>
               <form className="project-form" onSubmit={event => submit(event, async data => {
                 setProject(await importProjectAsset(project.id, data));
