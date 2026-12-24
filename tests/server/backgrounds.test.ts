@@ -18,7 +18,7 @@ describe('studio backgrounds', () => {
     try {
       const first = request(createApp({ backgroundsDir: root }));
       const created: Array<{ id: string; name: string }> = [];
-      for (const [name, mime, bytes] of [['room.png', 'image/png', png], ['room.jpg', 'image/jpeg', jpeg], ['set.svg', 'image/svg+xml', svg]] as const) {
+      for (const [name, mime, bytes] of [['room.png', 'image/png', png], ['office.jpg', 'image/jpeg', jpeg], ['set.svg', 'image/svg+xml', svg]] as const) {
         const response = await first.post('/api/backgrounds').attach('file', bytes, { filename: name, contentType: mime }).expect(201);
         expect(response.body.background).toMatchObject({ name, mime });
         expect(response.body.background.id).toMatch(/^[0-9a-f-]{36}$/);
@@ -27,7 +27,7 @@ describe('studio backgrounds', () => {
         expect(image.headers['content-type']).toMatch(/^image\/png/);
         expect(image.body.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
       }
-      expect((await first.get('/api/backgrounds')).body.backgrounds.map((item: { name: string }) => item.name).sort()).toEqual(['room.jpg', 'room.png', 'set.svg']);
+      expect((await first.get('/api/backgrounds')).body.backgrounds.map((item: { name: string }) => item.name).sort()).toEqual(['office.jpg', 'room.png', 'set.svg']);
       const reopened = request(createApp({ backgroundsDir: root }));
       expect((await reopened.get('/api/backgrounds')).body.backgrounds).toHaveLength(3);
       for (const item of created) await stat(join(root, item.id + '.png'));

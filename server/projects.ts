@@ -1,3 +1,5 @@
+import { readBackground } from './backgrounds';
+import { listThemes } from './themes';
 import { randomUUID } from 'node:crypto';
 import { closeSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -135,8 +137,8 @@ function episodeSceneInput(body: unknown): EpisodeSceneInput | undefined {
 }
 
 export function projectRoutes(root = resolve('data/projects'), {
-  loadSample = () => loadScene('first-scene'), audioDir = AUDIO_DIR,
-}: { loadSample?: () => Promise<Scene | null>; audioDir?: string } = {}) {
+  backgroundsDir = 'data/backgrounds', loadSample = () => loadScene('first-scene'), audioDir = AUDIO_DIR,
+}: { backgroundsDir?: string; loadSample?: () => Promise<Scene | null>; audioDir?: string } = {}) {
   const router = Router();
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 100 * 1024 * 1024, files: 1 } });
   const dir = (id: string) => join(root, id);
@@ -217,6 +219,28 @@ export function projectRoutes(root = resolve('data/projects'), {
     const project = read(req.params.id);
     if (!project) return res.status(404).json({ error: 'Project not found.' });
     res.json(project);
+  });
+  router.post('/:id/theme', async (req,res)=>{
+    const themeId=req.body?.themeId;
+    if(themeId!=='' && !(await listThemes(backgroundsDir)).some(t=>t.id===themeId))
+      return res.status(400).json({error:'Choose a saved theme.'});
+    const project=read(req.params.id);
+    if(!project) return res.status(404).json({error:'Project not found.'});
+    project.themeId=themeId || undefined;
+    save(project);
+    res.json(project);
+  });
+  router.post('/:id/background',async(req,res)=>{
+    const picture=await readBackground(req.body?.id,backgroundsDir).catch(()=>undefined);
+    if(!picture) return res.status(404).json({error:'Background not found.'});
+    const project=read(req.params.id);
+    if(!project) return res.status(404).json({error:'Project not found.'});
+    const id=randomUUID(), name=picture.record.name.replace(/\.(png|jpe?g|webp|svg)$/i,'')+'.png';
+    const asset:MediaAsset={id,name,kind:'image',mime:'image/png',location:'media/'+id,provenance:'imported'};
+    const path=writeMedia(project,asset,picture.png);
+    project.assets.push(asset);
+    try { save(project); } catch(error) { rmSync(path,{force:true}); throw error; }
+    res.status(201).json(project);
   });
   router.post('/:id/assets', (req, res, next) => {
     if (!read(req.params.id)) return res.status(404).json({ error: 'Project not found.' });

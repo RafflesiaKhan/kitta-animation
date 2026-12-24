@@ -66,7 +66,7 @@ function stylesheet(source: string): string {
   return result.join('');
 }
 
-function staticSvg(bytes: Buffer): string {
+export function staticSvg(bytes: Buffer): string {
   if (bytes.length > 1024 * 1024) throw new SvgError('SVG sets must be 1 MB or smaller.');
   // Discard external DTD identifiers before passing the document to the XML parser.
   const source = new TextDecoder('utf-8', { fatal: true }).decode(bytes).replace(

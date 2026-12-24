@@ -22,12 +22,12 @@ function checkId(id: string): void {
 }
 
 export function validBackgroundName(name: string): boolean {
-  return name.length > 0 && name.length <= 200 && !/[\u0000-\u001f\u007f\\/]/.test(name);
+  return typeof name === "string" && name.length > 0 && name.length <= 200 && !/[\u0000-\u001f\u007f\\/]/.test(name);
 }
 
 const metadataLocks = new Map<string, Promise<unknown>>();
 
-function withMetadataLock<T>(root: string, job: () => Promise<T>): Promise<T> {
+export function withMetadataLock<T>(root: string, job: () => Promise<T>): Promise<T> {
   const previous = metadataLocks.get(root) ?? Promise.resolve();
   const next = previous.catch(() => {}).then(job);
   metadataLocks.set(root, next);
@@ -70,7 +70,48 @@ async function writeMetadata(root: string, records: BackgroundRecord[]): Promise
   } finally { await rm(temp, { force: true }); }
 }
 
-export async function saveBackground(mime: string, bytes: Buffer, name: string, root = BACKGROUNDS_DIR): Promise<BackgroundRecord> {
+
+function nameKey(name: string) {
+  return name.trim().replace(/\s+/g,' ').replace(/\.(png|jpe?g|webp|svg)$/i,'').trim().toLowerCase();
+}
+
+export class BackgroundNameError extends BackgroundError {
+  constructor(message: string) { super('invalid'); this.message = message; }
+}
+
+export function checkName(name: string, records: BackgroundRecord[]) {
+  if (!validBackgroundName(name) || /[\[\]\u0085\u2028\u2029]/.test(name) || !nameKey(name))
+    throw new BackgroundNameError('Choose a name without brackets, slashes or line breaks.');
+  const taken = new Set(records.map(r => nameKey(r.name)));
+  if (!taken.has(nameKey(name))) return;
+  const base = name.trim().replace(/\.(png|jpe?g|webp|svg)$/i,'').slice(0,188).trim();
+  let n = 2;
+  while (taken.has(nameKey(base+' '+n))) n++;
+  throw new BackgroundNameError('Name already used. Try “'+base+' '+n+'”.');
+}
+
+export function renameBackground(root: string, id: string, name: string) {
+  return withMetadataLock(root,async()=>{
+    const records=await readMetadata(root);
+    const record=records.find(r=>r.id===id);
+    if(!record) throw new BackgroundError('not_found');
+    checkName(name,records.filter(r=>r!==record));
+    record.name=name.trim();
+    await writeMetadata(root,records);
+  });
+}
+
+export function setReference(root:string,id:string) {
+  return withMetadataLock(root,async()=>{
+    const records=await readMetadata(root);
+    const record=records.find(r=>r.id===id);
+    if(!record?.themeId) throw new BackgroundError('not_found');
+    for(const r of records) if(r.themeId===record.themeId) r.reference=r===record;
+    await writeMetadata(root,records);
+  });
+}
+
+export async function saveBackground(mime: string, bytes: Buffer, name: string, root = BACKGROUNDS_DIR, room?: {floorLine:number;themeId?:string}): Promise<BackgroundRecord> {
   if (!ALLOWED_MIME.has(mime) || bytes.length > MAX_BACKGROUND_BYTES || !validBackgroundName(name)) throw new BackgroundError('invalid');
   const png = await prepareSet(mime, bytes).catch(() => { throw new BackgroundError('unsafe'); });
   const id = randomUUID();
@@ -79,11 +120,16 @@ export async function saveBackground(mime: string, bytes: Buffer, name: string, 
   try {
     await writeFile(path, png, { flag: 'wx' });
     return await withMetadataLock(root, async () => {
-      const record: BackgroundRecord = { id, name, mime, size: png.length, added: new Date().toISOString() };
-      await writeMetadata(root, [...await readMetadata(root), record]);
+      const records=await readMetadata(root);
+      checkName(name,records);
+      if(room) await writeFile(join(root,id+'.svg'),bytes,{flag:'wx'});
+      const reference=room?.themeId && !records.some(r=>r.themeId===room.themeId && r.reference);
+      const record: BackgroundRecord = { ...room, ...(reference ? {reference:true} : {}), id, name:name.trim(), mime, size: png.length, added: new Date().toISOString() };
+      await writeMetadata(root, [...records, record]);
       return record;
     });
   } catch (error) {
+    if(room) await rm(join(root,id+'.svg'),{force:true});
     await rm(path, { force: true });
     throw error;
   }
@@ -106,9 +152,15 @@ export async function deleteBackground(id: string, root = BACKGROUNDS_DIR): Prom
   await withMetadataLock(root, async () => {
     const records = await readMetadata(root);
     if (!records.some((item) => item.id === id)) throw new BackgroundError('not_found');
-    await rm(imagePath(root, id), { force: true });
+    const removed = records.find(r=>r.id===id)!;
     const remaining = records.filter((item) => item.id !== id);
+    if(removed.reference) {
+      const replacement=remaining.find(r=>r.themeId===removed.themeId);
+      if(replacement) replacement.reference=true;
+    }
     if (remaining.length) await writeMetadata(root, remaining);
     else await rm(metadataPath(root), { force: true });
+    await rm(imagePath(root, id), { force: true });
+    if(removed.floorLine!==undefined) await rm(join(root,id+'.svg'),{force:true});
   });
 }
