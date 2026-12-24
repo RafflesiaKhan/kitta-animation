@@ -106,3 +106,11 @@ it('renders a plain stage without requesting an empty picture URL',async()=>{
     composition={{...DEFAULT_COMPOSITION,background:{kind:'picture',id:''}}}/>);
   expect(view.container.querySelector('image[href="/api/backgrounds/"]')).toBeNull();
 });
+
+it('reports a deleted cut without remounting Preview', async () => {
+  const {Preview} = await import('../../src/Preview');
+  render(<Preview character={STARTERS.kit} timeline={{durationMs:1000, cues:[], lines:[],
+    scenes:[{startMs:0, id:'desk', name:'Personal desk'}]}} audioUrl={null}/>);
+  fireEvent(window, new CustomEvent('kitta:background-deleted', {detail:'desk'}));
+  expect(await screen.findByText(/Personal desk.*is missing/)).toBeTruthy();
+});

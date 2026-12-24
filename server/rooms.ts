@@ -159,7 +159,9 @@ export class RoomJobs {
   list() {
     return [...this.jobs.values()]
       .reverse()
-      .map(({ svg, previous, ...j }) => ({ ...j, hasImage: !!svg, resumeOffer: offer(j.provider, j.model) }));
+      .map(({ svg, previous, ...j }) => ({ ...j, hasImage: !!svg,
+        error: svg && j.status !== 'running' && j.status !== 'preview'
+          ? 'AI did not finish checking this draft. Inspect it before approval.' : j.error, resumeOffer: offer(j.provider, j.model) }));
   }
   image(id: string) {
     const { svg } = this.get(id);
@@ -168,11 +170,18 @@ export class RoomJobs {
   }
   async start(input: Start, quote?: ReturnType<typeof offer>) {
     const source = input.id ? this.get(input.id) : undefined;
-    if (source && (!source.svg || source.status !== 'preview')) throw new RoomError('Review the initial draft first.');
+    if (source && (!source.svg || source.status === 'running')) throw new RoomError('Review the initial draft first.');
     const name = source?.name ?? input.name;
     checkName(name, await listBackgrounds(this.root));
     const theme = source ? source.theme : (await listThemes(this.root)).find((t) => t.id === input.themeId);
     if (!source && input.themeId && !theme) throw new RoomError('Theme unavailable.');
+    // Check the live jobs after the final await. Reserve the first slot synchronously below.
+    if (theme && !source) {
+      const records = await listBackgrounds(this.root);
+      if (!records.some(r => r.themeId === theme.id && r.reference) &&
+          [...this.jobs.values()].some(j => j.theme?.id === theme.id && (j.status === 'running' || j.svg)))
+        throw new RoomError('Approve or discard the first room so the next one can match it.');
+    }
     const choice = offer();
     if (quote) checkQuote(quote, choice);
     requireKey(this.writer, choice);
@@ -222,7 +231,7 @@ export class RoomJobs {
   }
   async approve(id: string, name?: string) {
     const j = this.get(id);
-    if (!j.svg || j.status !== 'preview') throw new RoomError('Review a completed draft first.');
+    if (!j.svg || j.status === 'running') throw new RoomError('Review a completed draft first.');
     this.approving.add(id);
     try {
       const record = await saveBackground('image/svg+xml', Buffer.from(j.svg), name ?? j.name, this.root, {
@@ -308,7 +317,7 @@ export class RoomJobs {
       this.unchecked(j);
     } catch {
       if (ac.signal.aborted) return;
-      if (j.svg) this.unchecked(j);
+      if (j.svg && j.rounds >= 4) this.unchecked(j);
       else {
         j.status = 'failed';
         j.error = 'Drawing stopped. Check the connection in Settings.';
@@ -342,7 +351,7 @@ export function roomRoutes(root: string, writer = connect) {
   r.post('/', async (req, res) => {
     try {
       const { op, id, name, theme, description } = req.body;
-      let saved, draft;
+      let saved, draft, approved;
       switch (op) {
         case 'draft':
           checkQuote(req.body.quote, offer());
@@ -365,7 +374,7 @@ export function roomRoutes(root: string, writer = connect) {
           jobs.discard(id);
           break;
         case 'approve':
-          await jobs.approve(id, name);
+          approved = await jobs.approve(id, name);
           break;
         case 'rename':
           await renameBackground(root, id, name);
@@ -376,7 +385,7 @@ export function roomRoutes(root: string, writer = connect) {
         default:
           throw new RoomError('Unknown room operation.');
       }
-      res.json({ ...(await state()), saved, draft });
+      res.json({ ...(await state()), saved, draft, approved });
     } catch (e) {
       res.status(400).json({
         error:

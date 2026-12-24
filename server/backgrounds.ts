@@ -79,7 +79,7 @@ export class BackgroundNameError extends BackgroundError {
   constructor(message: string) { super('invalid'); this.message = message; }
 }
 
-export function checkName(name: string, records: BackgroundRecord[]) {
+export function checkName(name: string, records: { name: string }[]) {
   if (!validBackgroundName(name) || /[\[\]\u0085\u2028\u2029]/.test(name) || !nameKey(name))
     throw new BackgroundNameError('Choose a name without brackets, slashes or line breaks.');
   const taken = new Set(records.map(r => nameKey(r.name)));
