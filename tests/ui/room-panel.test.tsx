@@ -99,3 +99,10 @@ it('requires the final preview image to load before approval', async () => {
   expect(approve.disabled).toBe(false);
   vi.restoreAllMocks();
 });
+
+it('renders a plain stage without requesting an empty picture URL',async()=>{
+  const {Preview}=await import('../../src/Preview');
+  const view=render(<Preview character={STARTERS.kit} timeline={null} audioUrl={null}
+    composition={{...DEFAULT_COMPOSITION,background:{kind:'picture',id:''}}}/>);
+  expect(view.container.querySelector('image[href="/api/backgrounds/"]')).toBeNull();
+});

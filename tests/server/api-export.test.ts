@@ -72,3 +72,26 @@ describe('export API', () => {
     await request(app).get('/api/exports/11111111-1111-4111-8111-111111111111.mp4').expect(404);
   });
 });
+
+it('ignores an empty or deleted base only when a room covers frame zero', async () => {
+  const {validateExport} = await import('../../server/validate');
+  const {readBackground} = await import('../../server/backgrounds');
+  const module = await import('../../server/backgrounds');
+  const read = vi.spyOn(module,'readBackground').mockImplementation(async key=>{
+    if(key!==id) throw Error();
+    return {png:Buffer.from('stub')} as Awaited<ReturnType<typeof readBackground>>;
+  });
+  const app = createApp();
+  try {
+    for(const base of ['', '22222222-2222-4222-8222-222222222222']){
+      const input = {...body,timeline:{...timeline,scenes:[{startMs:0,id,name:'Room'}]},
+        composition:{background:{kind:'picture',id:base},placement:{x:.5,bottom:0,scale:1,flip:false}}};
+      expect(validateExport(input)).toBeTruthy();
+      vi.mocked(render.renderVideo).mockResolvedValueOnce(undefined);
+      await request(app).post('/api/export').send(input).expect(200);
+      input.timeline.scenes[0].startMs=100;
+      const response=await request(app).post('/api/export').send(input).expect(400);
+      expect(response.body.error).toMatch(/start of the video/i);
+    }
+  } finally { read.mockRestore(); }
+});

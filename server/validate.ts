@@ -70,7 +70,7 @@ export function validateExport(body: unknown): { character: AnyCharacter; timeli
   const b = composition.background;
   if (b.kind === 'transparent') { /* both opaque white and alpha exports are valid */ }
   else if (b.kind === 'color') { if (!/^#[0-9a-f]{6}$/i.test(String(b.color)) || (format.transparent && format.aspect !== 'circle')) return null; }
-  else if (b.kind === 'picture') { if (typeof b.id !== 'string' || !UUID_RE.test(b.id) || (format.transparent && format.aspect !== 'circle')) return null; }
+  else if (b.kind === 'picture') { if (typeof b.id !== 'string' || (!UUID_RE.test(b.id) && !(b.id === '' && Array.isArray(timeline.scenes) && timeline.scenes[0]?.startMs === 0)) || (format.transparent && format.aspect !== 'circle')) return null; }
   else return null;
   const { cues, lines } = timeline;
   if (!Array.isArray(cues) || !Array.isArray(lines)) return null;

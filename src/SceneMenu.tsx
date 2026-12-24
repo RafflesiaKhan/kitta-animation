@@ -19,6 +19,14 @@ export function useRoomImages(cuts?: SceneCut[], pictures?: Record<string, strin
     if (key === '[]') return;
     let live = true;
     const rooms: [string, string][] = JSON.parse(key);
+    const deleted = (event: Event) => {
+      const room = rooms.find(([id]) => id === (event as CustomEvent<string>).detail);
+      if (room) {
+        live = false;
+        setLoaded({ key, pictures, missing: room[1] });
+      }
+    };
+    if (!pictures) window.addEventListener('kitta:background-deleted', deleted);
     const images = rooms.map(([id, name]) => {
       const image = new Image();
       const ready = new Promise<void>((resolve, reject) => {
@@ -34,6 +42,7 @@ export function useRoomImages(cuts?: SceneCut[], pictures?: Record<string, strin
     );
     return () => {
       live = false;
+      window.removeEventListener('kitta:background-deleted', deleted);
       for (const { image } of images) image.onload = image.onerror = null;
     };
   }, [key, pictures]);

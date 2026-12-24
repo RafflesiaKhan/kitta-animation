@@ -19,7 +19,7 @@ export function ExportStep({ character, timeline, audioId, composition: supplied
   const [url, setUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const exporting = progress !== null;
-  const missingPicture = composition.background.kind === 'picture' && !composition.background.id;
+  const missingPicture = timeline?.scenes?.[0]?.startMs !== 0 && composition.background.kind === 'picture' && !composition.background.id;
   const ready = timeline !== null && audioId !== null && !missingPicture;
   const cuts = !!timeline?.scenes?.length;
   const effectiveTransparent = !cuts && (aspect === 'circle' || (composition.background.kind === 'transparent' && transparent));
@@ -75,7 +75,7 @@ export function ExportStep({ character, timeline, audioId, composition: supplied
       </dl>
       <p>
         <button className="btn" disabled={!ready || exporting} onClick={start}>Export video</button>
-        {!ready && (missingPicture ? <span className="hint"> Upload a picture first</span> : <span className="hint"> Add a voiceover first</span>)}
+        {!ready && (missingPicture ? <span className="hint">{cuts ? ' Choose a background for the start of the video.' : ' Upload a picture first'}</span> : <span className="hint"> Add a voiceover first</span>)}
       </p>
       {exporting && (
         <div className="progress-card">

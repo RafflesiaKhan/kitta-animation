@@ -83,7 +83,8 @@ export function Preview({ character, timeline, audioUrl, status, audioRef: share
   }, [character]);
 
   const cut = timeline && sceneAt(timeline.scenes, clock.ms, timeline.durationMs);
-  const background = cut ? { kind: 'picture' as const, id: cut.id } : composition.background;
+  const background = cut ? { kind: 'picture' as const, id: cut.id }
+    : base.kind === 'picture' && !base.id ? { kind: 'color' as const, color: '#ffffff' } : base;
   const [width, height] = timeline?.marks?.body !== undefined || timeline?.scenes?.length ? studioDimensions(aspect)
     : aspect === '16:9' ? [16, 9] : aspect === '9:16' ? [9, 16] : [1, 1];
   return (

@@ -701,6 +701,10 @@ export function createApp(options: { backgroundsDir?: string; roomConnect?: Room
   app.post('/api/export', async (req, res) => {
     const p = audioPath(req.body?.audioId);
     if (!p || !existsSync(p)) return res.status(404).json({ error: 'Audio not found' });
+    const first = req.body?.timeline?.scenes?.[0];
+    const startError = 'Choose a background for the start of the video.';
+    const base = req.body?.composition?.background;
+    if (first?.startMs > 0 && base?.kind === 'picture' && !base.id) return res.status(400).json({ error: startError });
     const input = validateExport(req.body);
     if (!input) return res.status(400).json({ error: 'Invalid request' });
     const pictures: Record<string, string> = {};
@@ -709,11 +713,12 @@ export function createApp(options: { backgroundsDir?: string; roomConnect?: Room
       catch { return res.status(400).json({ error: 'Background “' + cut.name + '” is missing. Choose another picture.' }); }
     }
     let background: string | undefined;
-    if (input.composition.background.kind === 'picture') {
+    if (input.timeline.scenes?.[0]?.startMs !== 0 && input.composition.background.kind === 'picture') {
       try { background = 'data:image/png;base64,' + (await readBackground(input.composition.background.id, backgroundsDir)).png.toString('base64'); }
       catch {
-        const name = input.timeline.scenes?.length && input.composition.background.name;
-        return res.status(400).json({ error: name ? 'Background “' + name + '” is missing. Choose another picture.' : 'Background not found' });
+        const name = input.composition.background.name;
+        if (input.timeline.scenes?.length) return res.status(400).json({ error: (name ? 'Background “' + name + '” is missing. ' : '') + startError });
+        return res.status(400).json({ error: 'Background not found' });
       }
     }
     // An AI character is always drawn from the library on disk, never from images named by the client.
