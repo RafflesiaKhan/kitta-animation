@@ -16,6 +16,7 @@ import { ElevenLabsError, listElevenVoices } from './elevenlabs';
 import { directAll, type DirectedBy } from './director';
 import { canLaunchVoiceStudio, ensureVoiceStudio } from './launch';
 import { exactOf, marksFromDirections, prepareLine, tagWarnings, type Placed } from '../shared/direction';
+import { studioScenes } from '../shared/scenes';
 import { FPS } from '../shared/timeline';
 import { resetUsage, usageHistory, usageReport } from './usage';
 import { TTS_PROVIDERS, TTS_PROVIDER_NAMES, type TtsProvider } from '../shared/voices';
@@ -364,6 +365,8 @@ export function createApp(options: { backgroundsDir?: string } = {}) {
     const emptyAt = lines.findIndex((l) => !hasSpeech(l.text));
     if (emptyAt >= 0) return res.status(400).json({ error: `Line ${emptyAt + 1} is empty` });
     try {
+      const texts = (raw as ScriptLineInput[]).map(l => l.text);
+      const pictures = texts.some(t => /\[\s*scene\s*:/i.test(t)) ? await listBackgrounds(backgroundsDir) : [];
       if (provider === 'voicestudio') await ensureVoiceStudio(); // opens the app if it's installed but not running
       const wavs: Buffer[] = [];
       for (const l of lines) wavs.push(await speakLine(provider, l, engine)); // sequential: kinder to free-tier limits
@@ -375,8 +378,9 @@ export function createApp(options: { backgroundsDir?: string } = {}) {
       const cues = await runRhubarb(path, dialog || undefined);
       const out: Line[] = lines.map((l, i) => ({ text: l.text, expression: l.expression, gesture: l.gesture, ...spans[i] }));
       // A directed script animates itself: its directions, matched to what the character can do, become the marks.
-      const warnings = tagWarnings(tags);
-      const result = { audioId: basename(path, '.wav'), durationMs, lines: out, cues, ...(warnings.length ? { warnings } : {}) };
+      const { scenes, warnings } = studioScenes(texts, pictures, spans);
+      warnings.push(...tagWarnings(tags));
+      const result = { audioId: basename(path, '.wav'), durationMs, lines: out, cues, ...(scenes.length ? { scenes } : {}), ...(warnings.length ? { warnings } : {}) };
       const directions = tags.flat().filter(tag => !(tag.exact && 'unknown' in tag.exact));
       if (!directions.length) return res.json(result);
       const freeWording = directions.filter(tag => exactOf(tag) === null);
@@ -696,6 +700,11 @@ export function createApp(options: { backgroundsDir?: string } = {}) {
     if (!p || !existsSync(p)) return res.status(404).json({ error: 'Audio not found' });
     const input = validateExport(req.body);
     if (!input) return res.status(400).json({ error: 'Invalid request' });
+    const pictures: Record<string, string> = {};
+    for (const cut of input.timeline.scenes ?? []) {
+      try { pictures[cut.id] ??= 'data:image/png;base64,' + (await readBackground(cut.id, backgroundsDir)).png.toString('base64'); }
+      catch { return res.status(400).json({ error: 'Background “' + cut.name + '” is missing. Choose another picture.' }); }
+    }
     let background: string | undefined;
     if (input.composition.background.kind === 'picture') {
       try { background = 'data:image/png;base64,' + (await readBackground(input.composition.background.id, backgroundsDir)).png.toString('base64'); }
@@ -734,7 +743,7 @@ export function createApp(options: { backgroundsDir?: string } = {}) {
         ...input,
         images,
         composition: input.composition,
-        background,
+        background, pictures,
         audioPath: p,
         outPath: join(EXPORT_DIR, file),
         onProgress: (frame, total) => {

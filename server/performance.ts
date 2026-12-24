@@ -40,10 +40,12 @@ function validate(input: PerformanceInput, project: Project): PerformanceInput {
 
 /** Resolve only server-owned assets. Do not write to the project until every stage succeeds. */
 export async function buildPerformance(input: PerformanceInput, project: Project, episode: Episode,
-  audioPath: (id: string) => string | undefined) {
+  audioPath: (id: string) => string | undefined, checkScene?: (picture: import("../shared/scenes").Picture) => Promise<void>) {
   const draft = validate(input, project);
   const { cast, source, recordingId } = draft;
-  const lines = parsePerformance(draft.script, cast);
+  const lines = parsePerformance(draft.script, cast, project.assets.filter(a => a.kind === 'image' || a.kind === 'svg'));
+  const rooms = new Map(lines.flatMap(l => l.scene ? [[l.scene.id, l.scene] as const] : []));
+  for (const room of rooms.values()) await checkScene?.(room);
   const character = (id: string) => project.characters!.find(c => c.id === id)!;
   const previous = episode.projectScene && 'performance' in episode.projectScene ? episode.projectScene : undefined;
   const warnings = new Set<string>();
@@ -176,7 +178,9 @@ export async function buildPerformance(input: PerformanceInput, project: Project
     }
     const cues = path && lines.some(l => l.actor) ? await runRhubarb(path, lines.map(l => l.text).join(' ')) : [];
     const { tracks, shots } = performanceTracks(cast, lines, spans, durationMs, cues, draft.followSpeaker);
+    const scenes = lines.flatMap((line, i) => line.scene ? [{ ...line.scene, startMs: i ? spans[i].startMs : 0 }] : []);
     const record: ProjectScene = {
+      ...(scenes.length ? { scenes } : {}),
       id: randomUUID(), audioAssetId, title: episode.title, durationMs, shots, backgroundAssetId: draft.backgroundAssetId,
       performance: { ...draft, spans, audioKey, warnings: [...warnings] },
       actors: cast.map(({ id, x, scale, groundY, flip }, i) => ({

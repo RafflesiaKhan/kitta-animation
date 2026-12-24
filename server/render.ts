@@ -6,6 +6,7 @@ import { StudioFrame, studioDimensions } from '../shared/StudioFrame';
 import { CharacterView } from '../shared/character/CharacterView';
 import { SceneView } from '../shared/SceneView';
 import { STAGE_W, STAGE_H, cameraAt, type Scene } from '../shared/scene';
+import { sceneAt } from '../shared/scenes';
 import { FPS, frameAt, frameCount } from '../shared/timeline';
 import { isVector, type AnyCharacter, type ExportFormat, type StudioComposition, type Timeline } from '../shared/types';
 import { openStage, openSceneStages, stageDataUri } from './vector';
@@ -19,6 +20,7 @@ export interface RenderOptions {
   format: ExportFormat;
   composition?: StudioComposition;
   background?: string;
+  pictures?: Record<string, string>;
   outPath: string;
   onProgress?: (frame: number, total: number) => void;
 }
@@ -91,7 +93,7 @@ async function encodeFrames(
   await closed;
 }
 
-export async function renderVideo({ character, images = {}, timeline, audioPath, format, composition = { background: { kind: 'transparent' }, placement: { x: .5, bottom: 0, scale: 1, flip: false } }, background, outPath, onProgress }: RenderOptions): Promise<void> {
+export async function renderVideo({ character, images = {}, timeline, audioPath, format, composition = { background: { kind: 'transparent' }, placement: { x: .5, bottom: 0, scale: 1, flip: false } }, background, pictures = {}, outPath, onProgress }: RenderOptions): Promise<void> {
   const size = studioDimensions(format.aspect);
   const source = (ms: number) => frameAt(timeline, ms, 0, composition.placement.x, character);
   const frameAtI = (i: number) => source((i * 1000) / FPS);
@@ -102,9 +104,14 @@ export async function renderVideo({ character, images = {}, timeline, audioPath,
     stage.draw(source, (i * 1000) / FPS);
     return stageDataUri(stage);
   };
+  const cutAt = (i: number) => sceneAt(timeline.scenes, i * 1000 / FPS, timeline.durationMs);
   return encodeFrames(size, format, audioPath, outPath, frameCount(timeline.durationMs),
-    (i) => (stage ? JSON.stringify([i, composition, composition.background.kind === 'picture' ? composition.background.id : '']) : JSON.stringify([frameAtI(i), composition, composition.background.kind === 'picture' ? composition.background.id : ''])),
-    (i) => frameSvg(character, frameAtI(i), size[0], size[1], images, composition, background, picture(i), format.aspect === 'circle'),
+    (i) => JSON.stringify([stage ? i : frameAtI(i), cutAt(i)?.id]),
+    (i) => {
+      const cut = cutAt(i);
+      const current: StudioComposition = cut ? { ...composition, background: { kind: 'picture', id: cut.id } } : composition;
+      return frameSvg(character, frameAtI(i), size[0], size[1], images, current, cut ? pictures[cut.id] : background, picture(i), format.aspect === 'circle');
+    },
     onProgress);
 }
 
@@ -133,7 +140,7 @@ export async function renderScene({ scene, images = {}, audioPath, outPath, onPr
     return out;
   };
   return encodeFrames([STAGE_W, STAGE_H], { aspect: '16:9', transparent: false }, audioPath, outPath, frameCount(scene.durationMs),
-    (i) => (vector ? String(i) : JSON.stringify([scene.actors.map((a) => frameAt(a.timeline, msAt(i), a.idleOffsetMs, a.x, a.character)), cameraAt(scene, msAt(i))])),
+    (i) => (vector ? String(i) : JSON.stringify([scene.actors.map((a) => frameAt(a.timeline, msAt(i), a.idleOffsetMs, a.x, a.character)), cameraAt(scene, msAt(i)), sceneAt(scene.scenes, msAt(i), scene.durationMs)?.id])),
     (i) => renderToStaticMarkup(createElement(SceneView, { scene, ms: msAt(i), resolve: (id: string, file: string) => images[id]?.[file] ?? '', vectorPictures: vector ? pictures(i) : undefined })),
     onProgress);
 }

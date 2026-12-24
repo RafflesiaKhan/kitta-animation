@@ -219,3 +219,27 @@ it('makes room for a trailing saved SVG action',async()=>{
     expect(body.marks.actions[0]).toMatchObject({gesture:'signal',startMs:2000,endMs:4000});
   } finally {replaceActions([])}
 });
+
+it('keeps invalid room tags out of speech, preview and lip sync', async () => {
+  const line = { text: '[scene: ] Hello', expression: 'sad', gesture: 'nod', voice: 'Kore' };
+  const { body } = await generate([line.text]);
+  expect(body.warnings).toHaveLength(1);
+  expect(runRhubarb).toHaveBeenCalledWith(expect.any(String), 'Hello');
+  await request(app).post('/api/tts/preview').send({ line }).expect(200);
+  expect(vi.mocked(speakLine).mock.calls.map(([, l]) => l.text)).toEqual(['Hello', 'Hello']);
+});
+
+it('validates cut order, IDs, bounds and opaque exports including Circle', () => {
+  const scene = { id: character.id, name: 'Room', startMs: 100 };
+  const valid = (scenes: unknown[], aspect = '16:9', transparent = false) => validateExport({
+    character, timeline: { durationMs: 200, lines: [], cues: [], scenes }, format: { aspect, transparent },
+  });
+  for (const aspect of ['16:9', '9:16', '1:1', 'circle']) {
+    expect(valid([scene], aspect)).toBeTruthy();
+    expect(valid([scene], aspect, true)).toBeNull();
+  }
+  for (const patch of [{ id: 'bad' }, { startMs: -1 }, { startMs: 200 }, { startMs: NaN }])
+    expect(valid([{ ...scene, ...patch }])).toBeNull();
+  expect(valid([scene, scene])).toBeNull();
+  expect(valid([scene, { ...scene, startMs: 0 }])).toBeNull();
+});

@@ -24,12 +24,12 @@ export interface Placed extends Direction { at: number; line: number; exact?: Ex
 /** What a direction's wording maps to; null when nothing the character has fits it. */
 export type Match = Expression | ActionMark['gesture'] | null;
 
-const TAG = /\[\s*(expression|action|ex|ac)\s*:\s*([^\]]*)\]/gi;
+const TAG = /\[\s*(expression|action|ex|ac|scene)\s*:\s*([^\]]*)\]/gi;
 const isShortLabel = (label: string) => label.toLowerCase() === 'ex' || label.toLowerCase() === 'ac';
 
 /** Auto-tag can use the dialogue and free wording; short directions are interpreted locally. */
 export function withoutShortDirections(text: string): string {
-  return text.replace(TAG, (token, label: string) => isShortLabel(label) ? ' ' : token).trim();
+  return text.replace(TAG, (token, label: string) => label.toLowerCase() === 'scene' || isShortLabel(label) ? ' ' : token).trim();
 }
 
 const MAX_PAUSE_MS = 10_000;
@@ -97,6 +97,7 @@ export function prepareLine(text: string, line = 0): { spoken: string; tags: Pla
     spoken += text.slice(at, m.index);
     at = m.index! + m[0].length;
     const label = m[1].toLowerCase();
+    if (label === 'scene') { spoken += ' '; continue; }
     const d: Direction = {
       kind: label === 'ex' || label === 'expression' ? 'expression' : 'action',
       phrase: m[2].trim(),
@@ -193,6 +194,7 @@ export function splitScript(text: string): string[] {
   while (sentences.length > MAX_LINES) {
     let best = -1;
     for (let i = 0; i + 1 < sentences.length; i++) {
+      if (/\[\s*scene\s*:/i.test(sentences[i + 1])) continue;
       const len = sentences[i].length + 1 + sentences[i + 1].length;
       if (len <= MAX_LINE && (best < 0 || len < sentences[best].length + 1 + sentences[best + 1].length)) best = i;
     }

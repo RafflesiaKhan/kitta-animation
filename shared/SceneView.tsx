@@ -1,3 +1,4 @@
+import { sceneAt } from './scenes';
 import { stageFrame } from './StudioFrame';
 import { STAGE_W, STAGE_H, cameraAt, type Scene } from './scene';
 import { encodedFrameMs, frameAt } from './timeline';
@@ -12,12 +13,13 @@ export interface SceneViewProps { scene: Scene; ms: number; width?: number; heig
 export function SceneView({ scene, ms: playheadMs, width = STAGE_W, height = STAGE_H, resolve, vectorPictures }: SceneViewProps) {
   const directed = scene.actors.some(actor => actor.timeline.marks?.body !== undefined);
   const ms = directed ? encodedFrameMs(playheadMs, scene.durationMs) : playheadMs;
+  const cut = sceneAt(scene.scenes, ms, scene.durationMs);
   const cam = cameraAt(scene, ms);
   return (
     <svg xmlns="http://www.w3.org/2000/svg" viewBox={`0 0 ${STAGE_W} ${STAGE_H}`} width={width} height={height}>
       <rect width={STAGE_W} height={STAGE_H} fill="#ffffff" />
       <g data-part="camera" transform={`translate(${cam.x} ${cam.y}) scale(${cam.zoom})`}>
-        <image data-part="set" href={scene.background} width={STAGE_W} height={STAGE_H} />
+        <image data-part="set" href={cut ? scene.pictures?.[cut.id] : scene.background} width={STAGE_W} height={STAGE_H} />
         {scene.actors.map((a) => {
           const box = Math.round(STAGE_H * 0.8 * a.scale);
           const source = (ms: number) => frameAt(a.timeline, ms, a.idleOffsetMs, a.x, a.character);

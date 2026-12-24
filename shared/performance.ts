@@ -1,3 +1,4 @@
+import { matchScene, type Picture } from './scenes';
 import { exactOf, marksFromDirections, type Placed } from './direction';
 import type { Shot } from './scene';
 import type { MouthCue, Timeline } from './types';
@@ -33,6 +34,7 @@ interface ScriptLine {
   text: string;
   cues: Cue[];
   camera?: string;
+  scene?: Picture;
   start?: number;
 }
 export class ScriptError extends Error {}
@@ -40,7 +42,7 @@ const key = (name: string) => name.trim().normalize().toLowerCase();
 const token = /\[([^\[\]\n]*)\]/gu;
 
 /** Parse once for both the live editor and server. Only ordinary text reaches speech providers. */
-export function parsePerformance(script: string, cast: CastMember[]): ScriptLine[] {
+export function parsePerformance(script: string, cast: CastMember[], pictures: Picture[] = []): ScriptLine[] {
   if (!cast.length || cast.length > 12) throw new ScriptError('Choose between 1 and 12 cast members.');
   if (script.length > 30000) throw new ScriptError('Keep the script under 30,000 characters.');
   const names = new Map<string, string>();
@@ -83,7 +85,11 @@ export function parsePerformance(script: string, cast: CastMember[]): ScriptLine
       }
       const command = key(label.slice(0, colon));
       let value = label.slice(colon + 1).trim();
-      if (command === 'camera') {
+      if (command === 'scene') {
+        if (text() || line.scene) fail('Put one scene tag before the spoken words.');
+        const picture = matchScene(value, pictures);
+        line.scene = typeof picture === 'string' ? fail(picture) : picture;
+      } else if (command === 'camera') {
         line.camera = key(value) === 'wide' ? 'wide' : lookup(value);
       } else if (command === 'at') {
         if (!/^\d{1,3}(\.\d{1,3})?$/.test(value)) fail('Use a recording start in seconds, e.g. [at: 2.5].');
@@ -125,7 +131,7 @@ export function parsePerformance(script: string, cast: CastMember[]): ScriptLine
     lines.push(line);
     pending = { actor: null, text: '', cues: [] };
   }
-  if (pending.cues.length || pending.camera || pending.start !== undefined || pending.actor) fail('Add words after the last direction.');
+  if (pending.scene || pending.cues.length || pending.camera || pending.start !== undefined || pending.actor) fail('Add words after the last direction.');
   if (!lines.length || lines.length > 50) throw new ScriptError('Write between 1 and 50 spoken lines.');
   return lines;
 }
@@ -172,7 +178,7 @@ export function performanceTracks(cast: CastMember[], lines: ScriptLine[], spans
   const shots: Shot[] = [{ ...wide, startMs: 0 }];
   let focused: string | undefined;
   lines.forEach((line, i) => {
-    const target = line.camera ?? (followSpeaker ? line.actor ?? 'wide' : undefined);
+    const target = line.camera ?? (followSpeaker ? line.actor ?? 'wide' : line.scene ? 'wide' : undefined);
     focused = target ?? focused;
     const index = cast.findIndex(a => a.id === focused);
     const startMs = spans[i].startMs;

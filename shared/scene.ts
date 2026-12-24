@@ -20,7 +20,7 @@ export interface SceneSource { title: string; background: string; actors: SceneA
 
 export interface SceneActor { id: string; character: AnyCharacter; anchorY?: number; groundY?: number; x: number; scale: number; flip?: boolean; idleOffsetMs: number; timeline: Timeline }
 export interface Shot { startMs: number; name: string; zoom: number; focusX: number; focusY: number }
-export interface Scene { title: string; audioId: string; durationMs: number; background: string; actors: SceneActor[]; shots: Shot[] } // background is a data URI
+export interface Scene { scenes?: import("./scenes").SceneCut[]; pictures?: Record<string, string>; title: string; audioId: string; durationMs: number; background: string; actors: SceneActor[]; shots: Shot[] } // background is a data URI
 
 export type SavedActor = Omit<SceneActor, 'character'> & { character: CharacterConfig | CharacterRef };
 export type SavedScene = Omit<Scene, 'actors'> & { actors: SavedActor[] };

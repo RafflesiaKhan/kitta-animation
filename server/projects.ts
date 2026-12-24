@@ -10,6 +10,8 @@ import { BODY_STYLES, EXPRESSIONS, isArt, type CharacterConfig } from '../shared
 import { OPTIONS, STARTERS } from '../shared/character/starters';
 import { TTS_PROVIDERS } from '../shared/voices';
 import { addAction } from '../shared/marks';
+import { validScenes } from './validate';
+import type { Picture } from '../shared/scenes';
 import { preparedSet, SetError } from './sets';
 import { AUDIO_DIR } from './audio';
 import { renderScene } from './render';
@@ -301,6 +303,11 @@ export function projectRoutes(root = resolve('data/projects'), {
     if (path) return { asset, path };
   };
   const setImage = ({ asset, path }: NonNullable<ReturnType<typeof backgroundFor>>) => preparedSet(asset.mime, path);
+  async function scenePicture(project: Project, room: Picture) {
+    const set = backgroundFor(project, room.id);
+    if (!set) throw new ScriptError('Background “' + room.name + '” is missing. Choose another picture.');
+    return setImage(set);
+  }
   const readProjectScene = async (project: Project, episode: Episode) => {
     const record = episode.projectScene;
     if (!record) return;
@@ -320,9 +327,14 @@ export function projectRoutes(root = resolve('data/projects'), {
       });
       return { scene, audioPath: undefined, audioUrl: null };
     }
+    const cuts = record.scenes;
+    if (cuts !== undefined && !validScenes(cuts, record.durationMs)) throw new ScriptError('Invalid scene changes.');
+    const pictures: Record<string, string> = {};
+    for (const cut of cuts ?? []) pictures[cut.id] ??= await scenePicture(project, cut);
+    const rooms = cuts?.length ? { scenes: cuts, pictures } : {};
     if (record.performance?.source === 'silent') {
       const { title, durationMs, actors, shots } = record;
-      const scene = await hydrateScene({ title, durationMs, actors, shots, audioId: '', background: await setImage(set) });
+      const scene = await hydrateScene({ ...rooms, title, durationMs, actors, shots, audioId: '', background: await setImage(set) });
       return { scene, audioPath: undefined, audioUrl: null };
     }
     const audio = project.assets.find(asset => asset.id === record.audioAssetId);
@@ -332,7 +344,7 @@ export function projectRoutes(root = resolve('data/projects'), {
     // Preserve the trusted bundled sample's exact drawing path for older exports.
     const background = set.asset.provenance === 'first-scene'
       ? 'data:' + set.asset.mime + ';base64,' + readFileSync(set.path).toString('base64') : await setImage(set);
-    const scene = await hydrateScene({ title, durationMs, actors, shots, audioId: audio.id, background });
+    const scene = await hydrateScene({ ...rooms, title, durationMs, actors, shots, audioId: audio.id, background });
     return { scene, audioPath, audioUrl: '/api/projects/' + project.id + '/assets/' + audio.id };
   };
 
@@ -354,7 +366,7 @@ export function projectRoutes(root = resolve('data/projects'), {
       const { record, media, usedIds } = await buildPerformance(req.body.input, project, episode, id => {
         const asset = project.assets.find(a => a.id === id);
         return asset?.kind === 'audio' ? assetPath(project, asset) : undefined;
-      });
+      }, async room => { await scenePicture(project, room); });
       const latest = read(project.id);
       const target = episodeFor(latest, episode.id);
       if (!latest || !target) return res.status(404).json({ error: 'Episode not found.' });
