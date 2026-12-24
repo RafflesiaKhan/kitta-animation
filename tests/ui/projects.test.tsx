@@ -99,7 +99,11 @@ it('creates and reopens a project, imports media, and opens its saved episode', 
     .mockResolvedValueOnce({ ok: true, json: async () => populated })
     .mockResolvedValueOnce({ ok: true, json: async () => populated })
     .mockResolvedValueOnce({ ok: true, json: async () => ({ scene, audioUrl: '/api/projects/p/assets/audio' }) });
-  vi.stubGlobal('fetch', fetch);
+  vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+    if (url === '/api/backgrounds') return Promise.resolve({ ok: true, json: async () => ({ backgrounds: [] }) });
+    if (url === '/api/rooms') return Promise.resolve({ ok: true, json: async () => ({ jobs: [], themes: [] }) });
+    return fetch(url, init);
+  });
   const view = render(<Projects />);
   expect(screen.getByRole('link', { name: 'Character Studio' }).getAttribute('href')).toBe('/');
   fireEvent.change(screen.getByLabelText('Project name'), { target: { value: project.name } });

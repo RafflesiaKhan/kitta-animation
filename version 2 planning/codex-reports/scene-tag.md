@@ -26,7 +26,7 @@ Upload pictures to Studio or import them into a project. Use **+ Scene** before 
 - Parser tests cover inline punctuation, empty or misplaced tags, case, image extensions, repeated spaces, ambiguous matches and more than 50 pasted sentences. The editor keeps scene boundaries intact when combining sentences.
 - Invalid IDs, reversed or out-of-range times and transparent output with scene cuts are rejected. Missing pictures are named. Old timelines and project scenes use the original fallback.
 - The fresh reviewer found missing starting-picture diagnostics, bracketed filenames leaking into speech, Markdown cleanup changing names, premature playback during loading and cuts closer than a frame. All five fixes were rechecked. Final review found no Critical or Important issues.
-- Follow-up work after themed backgrounds merges first is to merge the updated main branch into this branch and rerun checks. No merge or force-push was performed.
+- Integrated main through a2bb425 (#35 and #36). The themed background panel shares its refreshed picture list with the Scenes lane. Animate keeps the picture preview timeline and persists cut edits. After integration TypeScript passed and 896 of 897 tests passed. Only the missing libwebp encoder failed. Browser captures below predate integration.
 
 ## Verification and decisions
 

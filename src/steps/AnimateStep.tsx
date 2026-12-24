@@ -3,7 +3,7 @@ import { NewAction } from './NewAction';
 import { BodyLane, placeBody } from './BodyLane';
 import { useEffect, useMemo, useRef, useState, type DragEvent, type PointerEvent, type RefObject } from 'react';
 import { EXPRESSIONS, isArt, isSvgRig, isVector } from '../../shared/types';
-import { DEFAULT_COMPOSITION, type ActionMark, type AnyCharacter, type BackgroundRecord, type FrameState, type Marks, type StudioComposition, type Timeline } from '../../shared/types';
+import { DEFAULT_COMPOSITION, type BackgroundRecord, type ActionMark, type AnyCharacter, type FrameState, type Marks, type StudioComposition, type Timeline } from '../../shared/types';
 import { ALL_EXPRESSIONS, ALL_GESTURES, type AnyExpression } from '../../shared/catalog';
 import { isDeletedAction, missingActions, actionsForLibrary, LEGACY_ACTION_IDS, parseActions, replaceActions, type Action as LibraryAction } from '../../shared/actions';
 import { CharacterView } from '../../shared/character/CharacterView';
@@ -11,7 +11,7 @@ import { frameAt } from '../../shared/timeline';
 import { addAction, addExpression, marksOf, moveAction, moveExpression, removeAction, removeExpression, resizeAction, resizeExpression } from '../../shared/marks';
 import { Icon } from '../Icon';
 import { peaks } from '../waveform';
-import * as api from '../api';
+import { BackgroundPanel } from '../BackgroundPanel';
 
 interface Props {
   character: AnyCharacter;
@@ -59,14 +59,10 @@ export function AnimateStep({ character, timeline, audioUrl, audioRef, onMarks, 
   const [selected, setSelected] = useState<{ kind: Kind; i: number } | null>(null);
   const [note, setNote] = useState('');
   const [library, setLibrary] = useState<LibraryAction[]>(actionsForLibrary());
-  const [backgrounds, setBackgrounds] = useState<BackgroundRecord[]>([]);
-  const color = useRef('#ffffff');
   const drag = useRef<Drag | null>(null);
   const marks = timeline ? marksOf(timeline) : null;
   const total = timeline?.durationMs ?? 1;
-  useEffect(() => {
-    Promise.resolve(api.listBackgrounds?.() ?? []).then(setBackgrounds, () => {});
-  }, []);
+  const [backgrounds, setBackgrounds] = useState<BackgroundRecord[]>([]);
   // Keep the display name for diagnostics even if the picture is deleted between sessions.
   useEffect(() => {
     const base = composition.background;
@@ -91,25 +87,7 @@ export function AnimateStep({ character, timeline, audioUrl, audioRef, onMarks, 
   const startX = composition.placement.x;
   const body = useMemo(() => placeBody(marks?.body ?? [], startX), [marks?.body, startX]);
 
-  const backgroundPanel = <section className="panel background-panel">
-    <p className="eyebrow">Studio</p><h2>Background</h2>
-    <div className="tabs" role="group" aria-label="Background choice">
-      {(['transparent', 'color', 'picture'] as const).map((kind) => <button key={kind} className={`tab${composition.background.kind === kind ? ' active' : ''}`} onClick={() => {
-        if (kind === 'transparent') onComposition({ ...composition, background: { kind } });
-        else if (kind === 'color') onComposition({ ...composition, background: { kind, color: color.current } });
-        else onComposition({ ...composition, background: { kind, id: backgrounds[0]?.id ?? '' } });
-      }}>{kind === 'transparent' ? 'Transparent' : kind === 'color' ? 'Colour' : 'Picture'}</button>)}
-    </div>
-    {composition.background.kind === 'color' && <div className="field"><label htmlFor="background-colour">Colour</label><input id="background-colour" type="color" value={composition.background.color} onChange={(e) => { color.current = e.target.value; onComposition({ ...composition, background: { kind: 'color', color: e.target.value } }); }} /></div>}
-    {composition.background.kind === 'picture' && <>
-      {!backgrounds.length && <p className="hint">Upload a PNG, JPEG or SVG to use a picture background.</p>}
-      <div className="background-list">{backgrounds.map((b) => <button key={b.id} className={`mini${composition.background.kind === 'picture' && composition.background.id === b.id ? ' selected' : ''}`} onClick={() => onComposition({ ...composition, background: { kind: 'picture', id: b.id } })}>{b.name}</button>)}</div>
-      <label className="btn upload">Upload picture<input type="file" accept="image/png,image/jpeg,image/svg+xml" onChange={async (e) => { const file = e.target.files?.[0]; if (!file) return; try { const b = await api.uploadBackground(file); setBackgrounds((old) => [b, ...old]); onComposition({ ...composition, background: { kind: 'picture', id: b.id } }); } catch {} e.currentTarget.value = ''; }} /></label>
-      {composition.background.id && <button className="mini" onClick={() => onComposition({ ...composition, background: { kind: 'transparent' } })}>Remove</button>}
-    </>}
-    {composition.background.kind !== 'transparent' && <p className="hint">A colour or picture exports as an opaque MP4.</p>}
-    <div className="placement-controls"><label className="field">Size <input type="range" min="0.25" max="3" step="0.05" value={composition.placement.scale} onChange={(e) => onComposition({ ...composition, placement: { ...composition.placement, scale: Number(e.target.value) } })} /></label><button className="mini" onClick={() => onComposition({ ...composition, placement: { ...composition.placement, flip: !composition.placement.flip } })}>Flip</button></div>
-  </section>;
+  const backgroundPanel = <BackgroundPanel onPictures={setBackgrounds} character={character} composition={composition} onComposition={onComposition} />;
 
   // The playhead follows the audio clock.
   useEffect(() => {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { isArt, isSvgRig, isVector } from '../shared/types';
 import type { AnyCharacter, ArtCharacter, VectorCharacter, ArtPose, ImageProvider, Line, Marks, ScriptLineInput, Timeline, StudioComposition, ExportFormat } from '../shared/types';
 import { motionFraming, DEFAULT_COMPOSITION } from '../shared/types';
@@ -29,6 +29,13 @@ export function withTaggedLines(s: State, startedAudioId: string, lines: Line[])
   if (s.audioId !== startedAudioId || !s.timeline) return s;
   const { marks: _marks, ...timeline } = s.timeline;
   return { ...s, timeline: { ...timeline, lines } };
+}
+
+// Preview uses body !== undefined for pixel dimensions. frameAt uses its truthiness
+// for the initial expression blend. Keep this sentinel strictly local to Preview.
+export function pictureTimeline(timeline: Timeline | null, kind: StudioComposition['background']['kind']) {
+  if (!timeline || kind !== 'picture' || timeline.marks?.body !== undefined) return timeline;
+  return { ...timeline, marks: { ...marksOf(timeline), body: null } as unknown as Marks };
 }
 
 export function App() {
@@ -256,6 +263,7 @@ export function App() {
   const audioUrl = state.audioId ? `/api/audio/${state.audioId}` : null;
   const actor = motionFraming(state.character, state.timeline?.marks);
   const composition = state.composition ?? DEFAULT_COMPOSITION;
+  const previewTimeline = useMemo(() => pictureTimeline(state.timeline, composition.background.kind), [state.timeline, composition.background.kind]);
   return (
     <div className="app">
       <header>
@@ -275,7 +283,7 @@ export function App() {
       </header>
       {step === 2 ? (
         <main className="animate">
-          <Preview character={actor} timeline={state.timeline} audioUrl={audioUrl} status={status} audioRef={audioRef} composition={composition} aspect={aspect} onComposition={(next) => setState((s) => ({ ...s, composition: next }))} />
+          <Preview character={actor} timeline={previewTimeline} audioUrl={audioUrl} status={status} audioRef={audioRef} composition={composition} aspect={aspect} onComposition={(next) => setState((s) => ({ ...s, composition: next }))} />
           <AnimateStep character={actor} timeline={state.timeline} audioUrl={audioUrl} audioRef={audioRef} onMarks={editMarks} onScenes={scenes => setState(s => s.timeline ? { ...s, timeline: { ...s.timeline, scenes } } : s)} composition={composition} onComposition={(next) => setState((s) => ({ ...s, composition: next }))} />
         </main>
       ) : (
@@ -288,7 +296,7 @@ export function App() {
             {step === 1 && <VoiceoverStep character={state.character} warnings={warnings} geminiOk={geminiOk} ttsProviders={ttsProviders} ttsProvider={ttsProvider} onTtsProvider={setTtsProvider} ttsEngine={ttsEngine} onTtsEngine={setTtsEngine} busy={busy} error={error} onUpload={upload} scriptLines={scriptLines} onScriptLines={setScriptLines} onGenerate={generate} onAutoTag={autoTagScript} onAddExpressions={addExpressions} uploadLines={state.source === 'upload' ? state.timeline?.lines ?? null : null} onEditUploadLine={editUploadLine} handAnimated={!!state.timeline?.marks} notice={notice} />}
             {step === 3 && <ExportStep character={actor} timeline={state.timeline} audioId={state.audioId} composition={composition} aspect={aspect} onAspect={setAspect} />}
           </section>
-          <Preview character={actor} timeline={state.timeline} audioUrl={audioUrl} status={status} audioRef={audioRef} composition={composition} aspect={aspect} onComposition={(next) => setState((s) => ({ ...s, composition: next }))} />
+          <Preview character={actor} timeline={previewTimeline} audioUrl={audioUrl} status={status} audioRef={audioRef} composition={composition} aspect={aspect} onComposition={(next) => setState((s) => ({ ...s, composition: next }))} />
         </main>
       )}
     </div>

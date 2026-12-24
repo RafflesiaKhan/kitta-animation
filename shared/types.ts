@@ -73,7 +73,7 @@ export interface StudioComposition { background: StudioBackground; placement: Ch
 export const DEFAULT_COMPOSITION: StudioComposition = {
   background: { kind: 'transparent' }, placement: { x: 0.5, bottom: 0, scale: 1, flip: false },
 };
-export interface BackgroundRecord { id: string; name: string; mime: string; size: number; added: string }
+export interface BackgroundRecord { themeId?: string; floorLine?: number; reference?: boolean; id: string; name: string; mime: string; size: number; added: string }
 
 // ---------- AI-created characters (painted artwork instead of the SVG rig) ----------
 /** Poses painted for an AI character: one per expression, a closed-eyes frame for blinks, and one per action gesture. */

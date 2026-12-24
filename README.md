@@ -15,6 +15,10 @@ npm run dev
 
 Open [Kitta](http://localhost:5173). Pick a starter, upload up to three minutes of audio in **Voiceover**, then click **Wave** in **Animate**. Choose a colour background and **Export video** to download an MP4. Lip sync runs locally. This path costs **$0** and needs no API keys.
 
+## Make matching rooms
+
+Open **Animate → Picture** or **Projects → Assets**. Describe a theme once, edit the palette and floor line, then draft rooms by name. Approve a room to add it to the shared library. Projects keep their own copies. Uploads are free. AI drafts use the drawing model in Settings and show an estimate before you start. See the [room guide](docs/guide.md#matching-rooms).
+
 ## Pick a character
 
 | Type | Best for | Walk | Sit | Rough creation cost |
