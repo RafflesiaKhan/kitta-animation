@@ -7,6 +7,7 @@ import type { Performance, Span } from './performance';
 export type ProjectStyle = 'svg' | 'ai';
 
 export interface MediaAsset {
+  libraryBackgroundId?: string;
   id: string;
   name: string;
   kind: 'image' | 'svg' | 'audio';

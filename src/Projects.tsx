@@ -5,7 +5,7 @@ import { EXPRESSIONS, GESTURES, type ArtCharacter } from '../shared/types';
 import { ProjectCharacters } from './ProjectCharacters';
 import { ScenePlayer } from './ScenePreview';
 import { PerformanceEditor } from './PerformanceEditor';
-import { savePerformance } from './api';
+import { renameProjectPicture, savePerformance } from './api';
 import { createEpisode, createProject, getEpisodeScene, getProject, importProjectAsset,
   listProjectCharacters, listProjects, renderEpisodeScene, saveEpisodeScene, saveFirstScene, saveProjectCharacter } from './api';
 
@@ -207,6 +207,15 @@ export function Projects() {
               <ul className="project-assets">{project.assets.map(asset => <li key={asset.id}>
                 {asset.kind !== 'character' ? <a href={'/api/projects/' + project.id + '/assets/' + asset.id} download={asset.name}>{asset.name}</a> : asset.name}
                 <span>{asset.kind}</span>
+                {(asset.kind === 'image' || asset.kind === 'svg') && (
+                  <button className="mini" disabled={busy} onClick={() => {
+                    const name = prompt('Rename picture. Update scripts that use the old name before saving them again. Saved scenes keep playing.', asset.name);
+                    if (name !== null && name !== asset.name) void run(async () => {
+                      const next = await renameProjectPicture(project.id, asset.id, name);
+                      setProject(current => current?.id === next.id ? next : current);
+                    });
+                  }}>Rename</button>
+                )}
               </li>)}</ul>
             </>}
             {tab === 'Episodes' && <>

@@ -1,4 +1,4 @@
-import { readBackground } from './backgrounds';
+import { checkName, readBackground } from './backgrounds';
 import { listThemes } from './themes';
 import { randomUUID } from 'node:crypto';
 import { closeSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -232,13 +232,35 @@ export function projectRoutes(root = resolve('data/projects'), {
     save(project);
     res.json(project);
   });
+  function validPictureName(project: Project, name: string, res: Response, except?: string) {
+    try {
+      checkName(name, project.assets.filter(a => a.id !== except && (a.kind === 'image' || a.kind === 'svg')));
+      return true;
+    } catch (error) {
+      res.status(400).json({ error: (error as Error).message });
+      return false;
+    }
+  }
+  router.post('/:id/assets/:assetId/rename', (req, res) => {
+    const project = read(req.params.id);
+    const asset = project?.assets.find(a => a.id === req.params.assetId);
+    if (!project || !asset || (asset.kind !== 'image' && asset.kind !== 'svg'))
+      return res.status(404).json({ error: 'Picture not found.' });
+    if (!validPictureName(project, req.body?.name, res, asset.id)) return;
+    asset.name = req.body.name.trim();
+    save(project);
+    res.json(project);
+  });
   router.post('/:id/background',async(req,res)=>{
     const picture=await readBackground(req.body?.id,backgroundsDir).catch(()=>undefined);
     if(!picture) return res.status(404).json({error:'Background not found.'});
     const project=read(req.params.id);
     if(!project) return res.status(404).json({error:'Project not found.'});
+    if (project.assets.some(a => a.kind === 'image' && a.libraryBackgroundId === picture.record.id))
+      return res.json({ ...project, alreadyAdded: true });
     const id=randomUUID(), name=picture.record.name.replace(/\.(png|jpe?g|webp|svg)$/i,'')+'.png';
-    const asset:MediaAsset={id,name,kind:'image',mime:'image/png',location:'media/'+id,provenance:'imported'};
+    if (!validPictureName(project, name, res)) return;
+    const asset:MediaAsset={id,name,libraryBackgroundId:picture.record.id,kind:'image',mime:'image/png',location:'media/'+id,provenance:'imported'};
     const path=writeMedia(project,asset,picture.png);
     project.assets.push(asset);
     try { save(project); } catch(error) { rmSync(path,{force:true}); throw error; }
@@ -256,7 +278,9 @@ export function projectRoutes(root = resolve('data/projects'), {
     const kind = Object.hasOwn(mediaTypes, mime) ? mediaTypes[mime] : undefined;
     if (!kind || !matchesMedia(mime, file.buffer)) return res.status(400).json({ error: 'Choose a supported image, SVG or audio file.' });
     const id = randomUUID();
-    const name = clean(basename(file.originalname.replaceAll('\\', '/')), 140) || 'Imported media';
+    const name = kind === 'audio' ? clean(basename(file.originalname.replaceAll('\\', '/')), 140) || 'Imported media'
+      : file.originalname;
+    if (kind !== 'audio' && !validPictureName(project, name, res)) return;
     const asset: MediaAsset = { id, name, kind, mime, location: 'media/' + id, provenance: 'imported' };
     const mediaPath = writeMedia(project, asset, file.buffer);
     project.assets.push(asset);

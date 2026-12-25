@@ -54,3 +54,10 @@ it('makes circle export alpha explicit and offers its container choices', () => 
   expect((screen.getByLabelText('Transparent background') as HTMLInputElement).checked).toBe(true);
   expect(screen.getByRole('group', { name: 'Transparent container' })).toBeTruthy();
 });
+
+it.each([0, 100])('only needs a starting picture before the first cut at %i', startMs => {
+  render(<ExportStep character={character} audioId="abc" timeline={{...timeline, scenes:[{startMs,id:'one',name:'Room'}]}}
+    composition={{ background:{kind:'picture',id:''}, placement:{x:.5,bottom:0,scale:1,flip:false} }} />);
+  expect(button().disabled).toBe(startMs > 0);
+  if (startMs) expect(screen.getByText(/start of the video/i)).toBeTruthy();
+});

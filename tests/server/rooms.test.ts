@@ -222,3 +222,52 @@ it.each(['openai', 'anthropic'] as const)(
   },
   15000,
 );
+
+it('deduplicates project copies and checks imported and renamed picture names', async () => {
+  const a=await saveBackground('image/svg+xml',Buffer.from(svg),'Office',root);
+  const api=request(express().use(express.json()).use(projectRoutes(join(root,'projects'),{backgroundsDir:root})));
+  const {body:p}=await api.post('/').send({name:'P',style:'svg'});
+  const path='/'+p.id;
+  const first=await api.post(path+'/background').send({id:a.id}).expect(201);
+  const again=await api.post(path+'/background').send({id:a.id}).expect(200);
+  expect(again.body.alreadyAdded).toBe(true);
+  expect(again.body.assets).toEqual(first.body.assets);
+  const duplicate=await api.post(path+'/assets').attach('media',Buffer.from(svg),'OFFICE.svg').expect(400);
+  expect(duplicate.body.error).toMatch(/OFFICE 2/i);
+  const asset=first.body.assets[0];
+  const rename=path+'/assets/'+asset.id+'/rename';
+  await api.post(rename).send({name:'bad]'}).expect(400);
+  const changed=await api.post(rename).send({name:'Lobby'}).expect(200);
+  expect(changed.body.assets[0]).toMatchObject({name:'Lobby',id:asset.id});
+  await api.get(path+'/assets/'+asset.id).expect(200);
+},15000);
+
+it.each(['cancel','restart'])('keeps a valid drawing available after %s',async mode=>{
+  const jobs=new RoomJobs(root,mocks([]));
+  const j=await jobs.start({name:'Office'});
+  await wait(j);
+  const file=join(root,'drafts',j.id+'.json');
+  await writeFile(file,JSON.stringify({...j,svg,status:'running',rounds:2}));
+  const recovered=new RoomJobs(root,()=>({provider:'openai',model:'test',send:()=>new Promise(()=>{})}));
+  if(mode==='cancel'){recovered.resume(j.id);recovered.cancel(j.id);}
+  expect(recovered.list()[0].error).toMatch(/finish checking/i);
+  expect((await recovered.approve(j.id)).name).toBe('Office');
+},15000);
+
+it('serializes competing first rooms until a reference exists',async()=>{
+  const t=await saveTheme(root,theme);
+  const jobs=new RoomJobs(root,()=>({provider:'openai',model:'test',send:()=>new Promise(()=>{})}));
+  const attempts=await Promise.allSettled(['A','B'].map(name=>jobs.start({name,themeId:t.id})));
+  expect(attempts.filter(a=>a.status==='fulfilled')).toHaveLength(1);
+  expect(attempts.find(a=>a.status==='rejected')?.reason.message).toMatch(/Approve or discard/);
+});
+
+it('offers a manual resume when the provider fails during review', async () => {
+  const jobs = new RoomJobs(root, mocks([{svg}, new Error('offline'), {done:true}]));
+  const job = await jobs.start({name:'Office'});
+  await wait(job);
+  expect(jobs.list()[0]).toMatchObject({status:'failed', hasImage:true, rounds:2});
+  jobs.resume(job.id);
+  await wait(job);
+  expect(job).toMatchObject({status:'preview', rounds:3});
+}, 20000);

@@ -35,4 +35,5 @@ export interface RoomLibrary {
   offer: { available: boolean; provider: string; model: string; room: number | null; theme: number | null };
   draft?: { theme: ThemeDraft; cost: number | null };
   saved?: Theme;
+  approved?: import('./types').BackgroundRecord;
 }

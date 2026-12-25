@@ -229,6 +229,7 @@ function Review({ job, offer, update }: { job: RoomJob; offer: Library['offer'];
   const [change, setChange] = useState('');
   const [name, setName] = useState(job.name);
   const running = job.status === 'running';
+  const reviewable = job.hasImage && !running;
   const [loaded, setLoaded] = useState(false);
   const [broken, setBroken] = useState(false);
   const [reload, setReload] = useState(0);
@@ -246,7 +247,7 @@ function Review({ job, offer, update }: { job: RoomJob; offer: Library['offer'];
       {!!job.corrected?.length && (
         <p className="hint">{job.corrected.length} off-palette colours matched to the nearest theme colours.</p>
       )}
-      {job.hasImage && job.status === 'preview' && (
+      {reviewable && (
         <img
           src={'/api/rooms/' + job.id + '?preview=' + reload}
           alt={job.name + ' draft'}
@@ -268,7 +269,7 @@ function Review({ job, offer, update }: { job: RoomJob; offer: Library['offer'];
           Reload preview
         </button>
       )}
-      {job.status === 'preview' && (
+      {reviewable && (
         <>
           <label className="field">
             Library name
@@ -340,7 +341,15 @@ function RoomLibrary({
   selected?: string;
 }) {
   const [library, setLibrary] = useState<Library>();
-  const [themeId, setThemeId] = useState(project?.themeId ?? '');
+  const [choice, setThemeId] = useState(() => {
+    if (project) return project.themeId ?? '';
+    try { return sessionStorage.getItem('kitta.roomTheme') ?? ''; } catch { return ''; }
+  });
+  const themeId = library?.themes.some(t => t.id === choice) ? choice : '';
+  useEffect(() => {
+    if (project || !library) return;
+    try { sessionStorage.setItem('kitta.roomTheme', themeId); } catch { /* Storage may be disabled. */ }
+  }, [project, !!library, themeId]);
   const [theme, setTheme] = useState<EditorTheme>();
   const [cost, setCost] = useState<number | null>();
   const [creating, setCreating] = useState(false);
@@ -386,6 +395,7 @@ function RoomLibrary({
     void run(async () => {
       const next = await api.roomUpdate({ ...body, quote: library?.offer });
       setLibrary(next);
+      if (next.approved && !selected) choose?.(next.approved);
       if (next.draft) {
         setTheme(next.draft.theme);
         setCost(next.draft.cost);
@@ -404,6 +414,8 @@ function RoomLibrary({
     });
   }
   const current = library?.themes.find((t) => t.id === themeId);
+  const awaitingReference = current && !records.some(r => r.themeId === current.id && r.reference)
+    && library?.jobs.some(j => j.theme?.id === current.id && (j.status === 'running' || j.hasImage));
   const options = (
     <>
       <option value="">No theme</option>
@@ -560,16 +572,17 @@ function RoomLibrary({
             </p>
             <button
               className="btn"
-              disabled={!name.trim() || !offer.available}
+              disabled={!name.trim() || !offer.available || !!awaitingReference}
               onClick={() => update({ op: 'start', name, description, themeId })}
             >
               Create room
             </button>
+            {awaitingReference && <p role="status">Approve or discard the first room so the next one can match it.</p>}
           </div>
         )
       )}
       {library?.jobs.map((j) => (
-        <Review key={j.id} job={j} offer={library.offer} update={update} />
+        <Review key={j.id + ':' + j.status} job={j} offer={library.offer} update={update} />
       ))}
       {groups.map((g) => {
         const rooms = records.filter((r) => (r.themeId ?? '') === g.id);
@@ -586,8 +599,9 @@ function RoomLibrary({
                     onClick={() => {
                       if (project)
                         void run(async () => {
-                          onProject?.(await api.projectRoom(project.id, 'background', { id: b.id }));
-                          setNotice(b.name + ' copied to project assets.');
+                          const { alreadyAdded, ...updated } = await api.projectRoom(project.id, 'background', { id: b.id });
+                          onProject?.(updated);
+                          setNotice(b.name + (alreadyAdded ? ' is already in the project.' : ' copied to project assets.'));
                         });
                       else choose?.(b);
                     }}
@@ -622,6 +636,7 @@ function RoomLibrary({
                         )
                           void run(async () => {
                             await api.deleteBackground(b.id);
+                            window.dispatchEvent(new CustomEvent('kitta:background-deleted', { detail: b.id }));
                             await refresh();
                             if (selected === b.id) choose?.();
                           });
