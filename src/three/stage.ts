@@ -7,9 +7,10 @@ import { encodedFrameMs, frameAt } from '../../shared/timeline';
 import { is3D, type Character3D, type Expression, type Gesture, type Timeline } from '../../shared/types';
 import { makePerson, paint, softLight, type Actor } from './body';
 import { faceWeights, fingerPose, poseAt } from './map';
-import { ROOMS } from './rooms';
+import { madeRoom, ROOMS } from './rooms';
 
 const Z = new Vector3(0, 0, 1);
+const BACKDROP = '#ffd2a6';
 
 function pose(actor: Actor, build: number, timeline: Timeline, ms: number, idleOffsetMs: number) {
   const source = (t: number) => frameAt(timeline, Math.max(0, t), idleOffsetMs);
@@ -36,7 +37,7 @@ function setUp(canvas: HTMLCanvasElement, width: number, height: number) {
   renderer.setSize(width, height, false);
   renderer.shadowMap.enabled = true;
   const world = new World();
-  world.background = new Color('#ffd2a6');
+  world.background = new Color(BACKDROP);
   const sun = new DirectionalLight(new Color(.4, .53, .53), Math.PI);
   sun.position.set(2.2, 4.2, 4);
   sun.castShadow = true;
@@ -67,7 +68,10 @@ export function openScene(canvas: HTMLCanvasElement, first: Scene, width: number
   let scene = first, cast: { actor: Actor; look: string; source: Scene['actors'][number]; build: number }[] = [];
   const update = (next: Scene) => {
     scene = next;
-    for (const id of new Set([scene.background, ...(scene.scenes ?? []).map(s => s.id)])) if (!rooms[id] && ROOMS[id]) world.add(rooms[id] = ROOMS[id]());
+    for (const id of new Set([scene.background, ...(scene.scenes ?? []).map(s => s.id)])) {
+      const made = scene.rooms?.find(r => r.id === id);
+      if (!rooms[id] && (made || ROOMS[id])) world.add(rooms[id] = made ? madeRoom(made) : ROOMS[id]());
+    }
     const before = cast;
     cast = scene.actors.flatMap((source, i) => {
       if (!is3D(source.character)) return [];
@@ -89,6 +93,7 @@ export function openScene(canvas: HTMLCanvasElement, first: Scene, width: number
       const ms = encodedFrameMs(playheadMs, scene.durationMs); // the preview shows exactly the exported frames
       const room = sceneAt(scene.scenes, ms, scene.durationMs)?.id ?? scene.background;
       for (const [id, group] of Object.entries(rooms)) group.visible = id === room;
+      (world.background as Color).set(rooms[room]?.userData.backdrop ?? BACKDROP); // beyond the edges of the wall or sky
       for (const { actor, build, source } of cast) pose(actor, build, source.timeline, ms, source.idleOffsetMs);
       const { eye, look, fov } = camera3DAt(scene, ms, width / height);
       camera.position.set(...eye);

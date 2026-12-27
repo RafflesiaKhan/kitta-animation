@@ -3,7 +3,7 @@ import { NewAction } from './NewAction';
 import { BodyLane, placeBody } from './BodyLane';
 import { useEffect, useMemo, useRef, useState, type DragEvent, type PointerEvent, type RefObject } from 'react';
 import type { ReactNode } from 'react';
-import { ROOMS_3D } from '../../shared/people3d';
+import { roomChoices, type Room3D } from '../../shared/rooms3d';
 import { useThumbs3D } from '../useThumbs3D';
 import { EXPRESSIONS, is3D, isArt, isSvgRig, isVector } from '../../shared/types';
 import { DEFAULT_COMPOSITION, type BackgroundRecord, type ActionMark, type AnyCharacter, type Expression, type FrameState, type Gesture, type Marks, type StudioComposition, type Timeline } from '../../shared/types';
@@ -27,6 +27,7 @@ interface Props {
   onComposition?: (composition: StudioComposition) => void;
   /** Replaces the background panel (3D has rooms instead of pictures). */
   background?: ReactNode;
+  rooms3D?: Room3D[];
 }
 
 type ActionId = ActionMark['gesture'];
@@ -58,7 +59,7 @@ export function Tile({ character, kind, value, label, disabled, reason, onAdd, p
   );
 }
 
-export function AnimateStep({ character, timeline, audioUrl, audioRef, onMarks, onScenes, composition = DEFAULT_COMPOSITION, onComposition = () => {}, background }: Props) {
+export function AnimateStep({ character, timeline, audioUrl, audioRef, onMarks, onScenes, composition = DEFAULT_COMPOSITION, onComposition = () => {}, background, rooms3D = [] }: Props) {
   const [palette,setPalette] = useState<HTMLDivElement|null>(null);
   const [now, setNow] = useState(0);
   const [wave, setWave] = useState<number[] | null>(null);
@@ -249,7 +250,7 @@ export function AnimateStep({ character, timeline, audioUrl, audioRef, onMarks, 
               {marks.actions.map((a, i) => block('action', i, a.startMs, a.endMs, isDeletedAction(a.gesture) ? a.gesture + ' (unavailable)' : name(a.gesture)))}
             </div>
           </div>
-          {!!timeline.scenes?.length && onScenes && <ScenesLane cuts={timeline.scenes} pictures={in3D ? ROOMS_3D : backgrounds} total={total} change={onScenes}/>}
+          {!!timeline.scenes?.length && onScenes && <ScenesLane cuts={timeline.scenes} pictures={in3D ? roomChoices(rooms3D) : backgrounds} total={total} change={onScenes}/>}
           {!in3D && <BodyLane palette={palette} character={character} body={body} startX={startX} total={total} onMarks={onMarks} at={at} seek={seek}/>}
           <div className="playhead-area" aria-hidden><div className="playhead" style={{ left: pct(Math.min(now, total), total) }} /></div>
         </div>

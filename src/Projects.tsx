@@ -6,12 +6,16 @@ import { ProjectCharacters } from './ProjectCharacters';
 import { SpaceToggle, useSpace } from './SpaceToggle';
 import { ScenePlayer } from './ScenePreview';
 import { PerformanceEditor } from './PerformanceEditor';
+import { NewRoom3D } from './NewRoom3D';
+import { useRooms3D } from './useRooms3D';
+import { roomChoices } from '../shared/rooms3d';
 import { renameProjectPicture, savePerformance } from './api';
 import { createEpisode, createProject, getEpisodeScene, getProject, importProjectAsset,
   listProjectCharacters, listProjects, renderEpisodeScene, saveEpisodeScene, saveFirstScene, saveProjectCharacter } from './api';
 
 export function Projects() {
   const [space, setSpace] = useSpace();
+  const rooms3D = useRooms3D(space === '3d');
   const [projects, setProjects] = useState<Project[]>([]);
   const [project, setProject] = useState<Project>();
   const [episode, setEpisode] = useState<Episode>();
@@ -113,7 +117,7 @@ export function Projects() {
           openEpisode(projectId, episodeId, true))}>Load latest and keep my draft</button>}
         {busy && <p role="status">Working…</p>}
         {/* Reset the draft on successful save, but keep it mounted when loading a newer revision. */}
-        {direct && <PerformanceEditor key={'script-' + editorVersion} project={project} saved={savedScript}
+        {direct && <PerformanceEditor key={'script-' + editorVersion} project={project} rooms3D={rooms3D.rooms} saved={savedScript}
           onDirty={setScriptDirty}
           preview={preview} busy={busy} video={video}
           progress={progress}
@@ -213,7 +217,12 @@ export function Projects() {
                 return saved;
               })} />}
             {tab === 'Assets' && <>
-              {project.style === '3d' ? <p>3D rooms are built in. Choose one when you direct an episode. Import a recording here if you want to use your own voices.</p>
+              {project.style === '3d' ? <>
+                  <h3>Backgrounds</h3>
+                  <p>Choose one of these when you direct an episode. All your 3D projects and Character Studio share them.</p>
+                  <ul className="project-assets">{roomChoices(rooms3D.rooms).map(r => <li key={r.id}>{r.name}</li>)}</ul>
+                  <NewRoom3D library={rooms3D} />
+                </>
                 : <ProjectBackgrounds key={project.id} project={project} onProject={updated=>setProject(current=>current?.id===updated.id?updated:current)} />}
               <h3>Project assets</h3>
               <form className="project-form" onSubmit={event => submit(event, async data => {

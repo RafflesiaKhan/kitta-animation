@@ -28,7 +28,8 @@ import { renderVideo } from './render';
 import { loadScene, MissingSceneCharacterError } from './scene';
 import { projectRoutes } from './projects';
 import { startRender3D } from './render3d';
-import { ROOMS_3D } from '../shared/people3d';
+import { roomChoices } from '../shared/rooms3d';
+import { listRooms3D, room3DRoutes } from './rooms3d';
 import { newActionRoutes } from './action-jobs';
 import { actionRoutes } from './actions';
 import { validateExport, validScriptLine } from './validate';
@@ -106,16 +107,17 @@ function sendGeminiError(res: express.Response, e: unknown, failed: string): boo
   return true;
 }
 
-export function createApp(options: { backgroundsDir?: string; roomConnect?: RoomConnect } = {}) {
+export function createApp(options: { backgroundsDir?: string; rooms3dDir?: string; roomConnect?: RoomConnect } = {}) {
   const app = express();
   app.use(express.json({ limit: '1mb' }));
-  app.use('/api/projects', projectRoutes(undefined, { backgroundsDir: options.backgroundsDir }));
+  app.use('/api/projects', projectRoutes(undefined, { backgroundsDir: options.backgroundsDir, rooms3dDir: options.rooms3dDir }));
   app.get('/api/actions', actionRoutes());
   app.use('/api/action-jobs', requireSameOrigin, newActionRoutes());
   const upload = multer({ dest: UPLOAD_DIR, limits: { fileSize: 100 * 1024 * 1024 } });
   const imageUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
   const backgroundUpload = multer({ storage: multer.memoryStorage(), preservePath: true, limits: { fileSize: MAX_BACKGROUND_BYTES, files: 1 } });
   const backgroundsDir = options.backgroundsDir ?? BACKGROUNDS_DIR;
+  app.use('/api/rooms3d', requireSameOrigin, room3DRoutes(options.rooms3dDir, options.roomConnect));
   app.use('/api/rooms', requireSameOrigin, roomRoutes(backgroundsDir,options.roomConnect));
 
   /** Standard replies for character-library failures; false when e is something else. */
@@ -371,7 +373,7 @@ export function createApp(options: { backgroundsDir?: string; roomConnect?: Room
     if (emptyAt >= 0) return res.status(400).json({ error: `Line ${emptyAt + 1} is empty` });
     try {
       const texts = (raw as ScriptLineInput[]).map(l => l.text);
-      const pictures = req.body.space === '3d' ? ROOMS_3D : texts.some(t => /\[\s*scene\s*:/i.test(t)) ? await listBackgrounds(backgroundsDir) : [];
+      const pictures = req.body.space === '3d' ? roomChoices(listRooms3D(options.rooms3dDir)) : texts.some(t => /\[\s*scene\s*:/i.test(t)) ? await listBackgrounds(backgroundsDir) : [];
       if (provider === 'voicestudio') await ensureVoiceStudio(); // opens the app if it's installed but not running
       const wavs: Buffer[] = [];
       for (const l of lines) wavs.push(await speakLine(provider, l, engine)); // sequential: kinder to free-tier limits

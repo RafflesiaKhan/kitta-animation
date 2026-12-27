@@ -354,6 +354,8 @@ export function startRigJob({ ageGroup = 'auto', description, name, provider, mo
 }
 
 export const roomLibrary = () => getJson<import('../shared/rooms').RoomLibrary>('/api/rooms');
+export const rooms3D = () => getJson<import('../shared/rooms3d').RoomLibrary3D>('/api/rooms3d');
+export const updateRooms3D = (body: object) => post<import('../shared/rooms3d').RoomLibrary3D & { started?: string }>('/api/rooms3d', projectJson(body));
 export const roomUpdate = (body: object) => post<import('../shared/rooms').RoomLibrary>('/api/rooms', projectJson(body));
 export const renameProjectPicture = (id: string, assetId: string, name: string) =>
   post<Project>(projectUrl(id) + '/assets/' + encodeURIComponent(assetId) + '/rename', projectJson({ name }));

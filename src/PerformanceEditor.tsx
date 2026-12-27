@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { actionsForLibrary } from '../shared/actions';
 import { ROOMS_3D } from '../shared/people3d';
+import { roomChoices, type Room3D } from '../shared/rooms3d';
 import { EXPRESSIONS, GESTURES } from '../shared/types';
 import { RIG_MOVES, ALL_EXPRESSIONS, ALL_GESTURES } from '../shared/catalog';
 import { parsePerformance, type CastMember, type Performance, type PerformanceInput } from '../shared/performance';
@@ -10,6 +11,8 @@ import { ScenePlayer } from './ScenePreview';
 import './performance.css';
 
 interface Props {
+  /** 3D backgrounds made in Kitta. */
+  rooms3D?: Room3D[];
   project: Project;
   saved?: Performance;
   preview?: ProjectScenePreview;
@@ -60,7 +63,7 @@ function example(cast: CastMember[]) {
 
 const availableActions = () => [...actionsForLibrary().filter(a=>a.supports.includes('svg-rig')).map(a=>a.name), ...ALL_GESTURES, ...RIG_MOVES, 'walk left', 'walk right', 'run right', 'tiptoe left', 'sit', 'stand'];
 
-export function PerformanceEditor({ project, saved, preview, busy, onDirty, onSave, onLoad, onRender, video, progress }: Props) {
+export function PerformanceEditor({ project, rooms3D = [], saved, preview, busy, onDirty, onSave, onLoad, onRender, video, progress }: Props) {
   const in3D = project.style === '3d';
   const actions = in3D ? GESTURES.filter(g => g !== 'none') : availableActions();
   const faces: readonly string[] = in3D ? EXPRESSIONS : ALL_EXPRESSIONS;
@@ -77,7 +80,7 @@ export function PerformanceEditor({ project, saved, preview, busy, onDirty, onSa
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty, onDirty]);
   const recordings = project.assets.filter(a => a.kind === 'audio');
-  const sets = in3D ? ROOMS_3D : project.assets.filter(a => a.kind === 'image' || a.kind === 'svg');
+  const sets = in3D ? roomChoices(rooms3D, saved?.backgroundAssetId) : project.assets.filter(a => a.kind === 'image' || a.kind === 'svg');
   const update = (changes: Partial<PerformanceInput>) => setDraft(current => ({ ...current, ...changes }));
   const changeActor = (id: string, changes: Partial<CastMember>) =>
     update({ cast: cast.map(c => c.id === id ? { ...c, ...changes } : c) });

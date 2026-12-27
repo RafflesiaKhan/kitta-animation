@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import express from 'express';
@@ -16,7 +16,7 @@ const speakMac = vi.hoisted(() => vi.fn());
 vi.mock(import('../../server/mac-voice'), async original => ({ ...await original(), macVoices: async () => [{ id: 'Fred', label: 'Fred' }], speakMac }));
 
 let root: string;
-const app = () => request(express().use(express.json()).use('/projects', projectRoutes(root)));
+const app = () => request(express().use(express.json()).use('/projects', projectRoutes(root, { rooms3dDir: join(root, 'rooms3d') })));
 beforeEach(async () => { root = await mkdtemp(join(tmpdir(), 'kitta-3d-')); speakMac.mockReset().mockImplementation(async () => tone()); });
 afterEach(() => rm(root, { recursive: true, force: true }));
 const voice = { provider: 'mac', voice: 'Fred', engine: '', speaker: '', variability: 'steady' };
@@ -78,6 +78,23 @@ it('voices the cast and turns browser frames into a video with sound', async () 
   const [r, g, b] = execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-frames:v', '1', '-vf', 'scale=1:1:in_color_matrix=bt709', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { stdio: ['ignore', 'pipe', 'ignore'] });
   for (const [got, want] of [[r, 0xff], [g, 0x66], [b, 0x33]]) expect(Math.abs(got - want)).toBeLessThan(6);
   await app().post(url + '/finish').expect(404);
+});
+
+it('films in a background made in Kitta, also after it is deleted from the list', async () => {
+  const { path, input } = await open();
+  const id = 'room3d-1', shop = JSON.parse(await readFile('tests/fixtures/coffee-shop-3d.json', 'utf8'));
+  await mkdir(join(root, 'rooms3d'));
+  const store = (hidden?: boolean) => writeFile(join(root, 'rooms3d', id + '.json'), JSON.stringify({ id, name: 'Coffee shop', at: 1, hidden, ...shop }));
+  await store();
+  const save = (changes: object, revision: string | null = null) => app().put(path + '/performance').send({ input: { ...input, ...changes }, revision });
+  const { body } = await save({ script: '[Milo] Hi.\n[scene: Coffee shop] [Milo] Coffee?' }).expect(200);
+  const { body: preview } = await app().get(path + '/scene').expect(200);
+  expect(preview.scene.scenes.at(-1)).toMatchObject({ id });
+  expect(preview.scene.rooms).toEqual([{ id, name: 'Coffee shop', ...shop }]);
+  const saved = (await save({ script: '[Milo] Hi.', backgroundAssetId: id }, body.episodes[0].projectScene.id).expect(200)).body.episodes[0].projectScene.id;
+  await store(true);
+  await save({ script: '[Milo] Hi again.', backgroundAssetId: id }, saved).expect(200);
+  expect((await app().get(path + '/scene').expect(200)).body.scene.rooms[0].hidden).toBe(true);
 });
 
 it('lists each Mac voice once, English first', () => {

@@ -24,7 +24,9 @@ import { rigOptions } from '../shared/svg-rig';
 import { actionFor } from '../shared/actions';
 import { ScriptError } from '../shared/performance';
 import { buildPerformance } from './performance';
-import { character3DFrom, ROOMS_3D } from '../shared/people3d';
+import { character3DFrom } from '../shared/people3d';
+import { roomChoices } from '../shared/rooms3d';
+import { listRooms3D } from './rooms3d';
 import { macVoices } from './mac-voice';
 import { finishRender3D, startRender3D, takeFrames, Render3DError } from './render3d';
 
@@ -146,8 +148,8 @@ function episodeSceneInput(body: unknown): EpisodeSceneInput | undefined {
 }
 
 export function projectRoutes(root = resolve('data/projects'), {
-  backgroundsDir = 'data/backgrounds', loadSample = () => loadScene('first-scene'), audioDir = AUDIO_DIR,
-}: { backgroundsDir?: string; loadSample?: () => Promise<Scene | null>; audioDir?: string } = {}) {
+  backgroundsDir = 'data/backgrounds', rooms3dDir = undefined, loadSample = () => loadScene('first-scene'), audioDir = AUDIO_DIR,
+}: { backgroundsDir?: string; rooms3dDir?: string; loadSample?: () => Promise<Scene | null>; audioDir?: string } = {}) {
   const router = Router();
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 100 * 1024 * 1024, files: 1 } });
   const dir = (id: string) => join(root, id);
@@ -374,6 +376,8 @@ export function projectRoutes(root = resolve('data/projects'), {
       const audioPath = !silent && audio?.kind === 'audio' ? assetPath(project, audio) : undefined;
       if (!silent && !audioPath) return;
       const scene = await hydrateScene({ space, title, durationMs, actors, shots, background, audioId: audioPath ? audio!.id : '', ...(scenes ? { scenes } : {}) });
+      const used = new Set([background, ...(scenes ?? []).map(s => s.id)]);
+      scene.rooms = listRooms3D(rooms3dDir).filter(r => used.has(r.id));
       return { scene, audioPath, audioUrl: audioPath ? '/api/projects/' + project.id + '/assets/' + audio!.id : null };
     }
     const set = backgroundFor(project, record.backgroundAssetId);
@@ -430,7 +434,9 @@ export function projectRoutes(root = resolve('data/projects'), {
       return res.status(409).json({ error: 'Episode changed or busy. Load the latest version before saving.' });
     const in3D = project.style === '3d';
     const set = in3D ? undefined : backgroundFor(project, req.body?.input?.backgroundAssetId);
-    if (in3D ? !ROOMS_3D.some(r => r.id === req.body?.input?.backgroundAssetId) : !set)
+    // A deleted background keeps working in the episode that already uses it.
+    const rooms = in3D ? roomChoices(listRooms3D(rooms3dDir), old?.backgroundAssetId) : [];
+    if (in3D ? !rooms.some(r => r.id === req.body?.input?.backgroundAssetId) : !set)
       throw new ScriptError(in3D ? 'Choose a 3D background.' : 'Choose an image or SVG from this project.');
     building.add(episode.id);
     try {
@@ -438,7 +444,7 @@ export function projectRoutes(root = resolve('data/projects'), {
       const { record, media, usedIds } = await buildPerformance(req.body.input, project, episode, id => {
         const asset = project.assets.find(a => a.id === id);
         return asset?.kind === 'audio' ? assetPath(project, asset) : undefined;
-      }, async room => { if (!in3D) await scenePicture(project, room); });
+      }, async room => { if (!in3D) await scenePicture(project, room); }, rooms);
       const latest = read(project.id);
       const target = episodeFor(latest, episode.id);
       if (!latest || !target) return res.status(404).json({ error: 'Episode not found.' });

@@ -5,7 +5,6 @@ import { actorMarks, parsePerformance, performanceTracks, recordingSpans, Script
 import type { Episode, MediaAsset, Project, ProjectScene } from '../shared/projects';
 import { actionFor } from '../shared/actions';
 import { motionFraming } from '../shared/types';
-import { ROOMS_3D } from '../shared/people3d';
 import { isRigMove, canDraw, legacyExpression, legacyGesture } from '../shared/catalog';
 import { SIT_TRANSITION_MS } from '../shared/types';
 import { TRANSITION_MS } from '../shared/timeline';
@@ -45,11 +44,11 @@ function validate(input: PerformanceInput, project: Project): PerformanceInput {
 
 /** Resolve only server-owned assets. Do not write to the project until every stage succeeds. */
 export async function buildPerformance(input: PerformanceInput, project: Project, episode: Episode,
-  audioPath: (id: string) => string | undefined, checkScene?: (picture: import("../shared/scenes").Picture) => Promise<void>) {
+  audioPath: (id: string) => string | undefined, checkScene?: (picture: import("../shared/scenes").Picture) => Promise<void>, rooms3D: import("../shared/scenes").Picture[] = []) {
   const draft = validate(input, project);
   const { cast, source, recordingId } = draft;
   const in3D = project.style === '3d';
-  const lines = parsePerformance(draft.script, cast, in3D ? ROOMS_3D : project.assets.filter(a => a.kind === 'image' || a.kind === 'svg'));
+  const lines = parsePerformance(draft.script, cast, in3D ? rooms3D : project.assets.filter(a => a.kind === 'image' || a.kind === 'svg'));
   const rooms = new Map(lines.flatMap(l => l.scene ? [[l.scene.id, l.scene] as const] : []));
   for (const room of rooms.values()) await checkScene?.(room);
   const character = (id: string) => project.characters!.find(c => c.id === id)!;

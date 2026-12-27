@@ -18,6 +18,7 @@ import { STARTERS_3D } from '../shared/people3d';
 import { timelineIn, withScenes, type Studio3D } from '../shared/studio3d';
 import { SpaceToggle, useSpace, type Space } from './SpaceToggle';
 import { Preview3D } from './Preview3D';
+import { useRooms3D } from './useRooms3D';
 import { CharacterStep3D, ExportStep3D, RoomPanel3D } from './steps/Studio3DSteps';
 
 export interface State { character: AnyCharacter; timeline: Timeline | null; audioId: string | null; source: 'upload' | 'script' | null; composition?: StudioComposition; studio3d?: Studio3D }
@@ -81,6 +82,7 @@ export function App() {
   const in3D = space === '3d';
   const studio = useMemo(() => studio3DFor(state), [state.character, state.studio3d]);
   const setStudio = (studio3d: Studio3D) => setState(s => ({ ...s, studio3d }));
+  const rooms3D = useRooms3D(in3D, room => setState(s => ({ ...s, studio3d: { ...studio3DFor(s), room } })));
   const switchSpace = (next: Space) => {
     setState(s => next === '3d' ? { ...s, studio3d: studio3DFor(s) } : { ...s, character: character2DFor(s) });
     if (next === '3d' && aspect === 'circle') setAspect('1:1');
@@ -108,14 +110,18 @@ export function App() {
     Promise.resolve(api.listCharacters()).then((l) => setLibrary(l ?? []), () => {});
     Promise.resolve(api.listVectorCharacters()).then((l) => setVectors(l ?? []), () => {});
     Promise.resolve(api.listVectorJobs()).then((l) => setVectorJobs(l ?? []), () => {});
-    Promise.resolve(api.health()).then((h) => {
+    const health = (first: boolean) => void Promise.resolve(api.health()).then((h) => {
       setVectorDraw({ ok: h?.vectorDraw === true, by: h?.vectorDrawProvider ?? 'openai' });
       setGeminiOk(h?.gemini !== false);
       setImageProviders(h?.imageProviders ?? (h?.gemini === false ? [] : ['gemini'])); // older servers only report gemini
       const voices = h?.ttsProviders ?? (h?.gemini === false ? [] : ['gemini']);
       setTtsProviders(voices);
-      if (voices.length) setTtsProvider(voices[0]);
+      if (first && voices.length) setTtsProvider(voices[0]);
     }, () => {});
+    const back = () => health(false); // back from adding a key in Settings
+    health(true);
+    window.addEventListener('focus', back);
+    return () => window.removeEventListener('focus', back);
   }, []);
 
   // Upload state lives here (not in the tab) so it survives switching steps.
@@ -298,7 +304,7 @@ export function App() {
   const composition = state.composition ?? DEFAULT_COMPOSITION;
   const timeline = useMemo(() => timelineIn(space, state.timeline), [space, state.timeline]);
   const previewTimeline = useMemo(() => pictureTimeline(timeline, composition.background.kind), [timeline, composition.background.kind]);
-  const preview = in3D ? <Preview3D studio={studio} timeline={timeline} audioUrl={audioUrl} status={status} audioRef={audioRef} aspect={aspect} />
+  const preview = in3D ? <Preview3D studio={studio} rooms={rooms3D.rooms} timeline={timeline} audioUrl={audioUrl} status={status} audioRef={audioRef} aspect={aspect} />
     : <Preview character={actor} timeline={previewTimeline} audioUrl={audioUrl} status={status} audioRef={audioRef} composition={composition} aspect={aspect} onComposition={(next) => setState((s) => ({ ...s, composition: next }))} />;
   return (
     <div className="app">
@@ -321,7 +327,7 @@ export function App() {
       {step === 2 ? (
         <main className="animate">
           {preview}
-          <AnimateStep character={in3D ? studio.character : actor} background={in3D ? <RoomPanel3D studio={studio} onChange={setStudio} /> : undefined} timeline={timeline} audioUrl={audioUrl} audioRef={audioRef} onMarks={editMarks} onScenes={scenes => setState(s => s.timeline ? { ...s, timeline: withScenes(space, s.timeline, scenes) } : s)} composition={composition} onComposition={(next) => setState((s) => ({ ...s, composition: next }))} />
+          <AnimateStep character={in3D ? studio.character : actor} background={in3D ? <RoomPanel3D studio={studio} library={rooms3D} onChange={setStudio} /> : undefined} rooms3D={rooms3D.rooms} timeline={timeline} audioUrl={audioUrl} audioRef={audioRef} onMarks={editMarks} onScenes={scenes => setState(s => s.timeline ? { ...s, timeline: withScenes(space, s.timeline, scenes) } : s)} composition={composition} onComposition={(next) => setState((s) => ({ ...s, composition: next }))} />
         </main>
       ) : (
         <main className={step === 3 ? 'export' : undefined}>
@@ -331,8 +337,8 @@ export function App() {
               library={library} vectors={vectors} onImportVector={addVector} onDeleteVector={deleteVector} imageProviders={imageProviders} busy={busy} error={error} onCreate={createArt} onDraw={drawPoses} onFindMouths={findMouths} onSetMouth={setMouth} onDelete={deleteArt}
               vectorJobs={vectorJobs} vectorDraw={vectorDraw.ok} vectorDrawBy={vectorDraw.by} onCreateVector={createVector} onJob={vectorJob}
               rigs={rigs} onRigAction={(work) => run('Working…', async () => { await work(); })} />}
-            {step === 1 && <VoiceoverStep character={in3D ? studio.character : state.character} warnings={warnings} geminiOk={geminiOk} ttsProviders={ttsProviders} ttsProvider={ttsProvider} onTtsProvider={setTtsProvider} ttsEngine={ttsEngine} onTtsEngine={setTtsEngine} busy={busy} error={error} onUpload={upload} scriptLines={scriptLines} onScriptLines={setScriptLines} onGenerate={generate} onAutoTag={autoTagScript} onAddExpressions={addExpressions} uploadLines={state.source === 'upload' ? state.timeline?.lines ?? null : null} onEditUploadLine={editUploadLine} handAnimated={!!state.timeline?.marks} notice={notice} />}
-            {step === 3 && in3D && <ExportStep3D studio={studio} timeline={timeline} audioId={state.audioId} aspect={aspect} onAspect={setAspect} />}
+            {step === 1 && <VoiceoverStep rooms3D={rooms3D.rooms} character={in3D ? studio.character : state.character} warnings={warnings} geminiOk={geminiOk} ttsProviders={ttsProviders} ttsProvider={ttsProvider} onTtsProvider={setTtsProvider} ttsEngine={ttsEngine} onTtsEngine={setTtsEngine} busy={busy} error={error} onUpload={upload} scriptLines={scriptLines} onScriptLines={setScriptLines} onGenerate={generate} onAutoTag={autoTagScript} onAddExpressions={addExpressions} uploadLines={state.source === 'upload' ? state.timeline?.lines ?? null : null} onEditUploadLine={editUploadLine} handAnimated={!!state.timeline?.marks} notice={notice} />}
+            {step === 3 && in3D && <ExportStep3D studio={studio} rooms={rooms3D.rooms} timeline={timeline} audioId={state.audioId} aspect={aspect} onAspect={setAspect} />}
             {step === 3 && !in3D && <ExportStep character={actor} timeline={timeline} audioId={state.audioId} composition={composition} aspect={aspect} onAspect={setAspect} />}
           </section>
           {preview}

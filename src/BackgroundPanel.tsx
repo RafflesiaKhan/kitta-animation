@@ -36,6 +36,7 @@ export function BackgroundPanel({
   const { records: backgrounds, refresh, message } = usePictures();
   useEffect(() => { onPictures?.(backgrounds); }, [backgrounds, onPictures]);
   const color = useRef('#ffffff');
+  const [adding, setAdding] = useState(false);
   function choose(b?: BackgroundRecord) {
     const placement = { ...composition.placement };
     if (b?.floorLine && 'framing' in character && character.framing === 'full') {
@@ -59,6 +60,7 @@ export function BackgroundPanel({
             key={kind}
             className={`tab${composition.background.kind === kind ? ' active' : ''}`}
             onClick={() => {
+              setAdding(false);
               if (kind === 'transparent') onComposition({ ...composition, background: { kind } });
               else if (kind === 'color') onComposition({ ...composition, background: { kind, color: color.current } });
               else choose(backgrounds[0]);
@@ -68,6 +70,7 @@ export function BackgroundPanel({
           </button>
         ))}
       </div>
+      <button className="btn secondary" onClick={() => setAdding(true)}>+ New background</button>
       {composition.background.kind === 'color' && (
         <div className="field">
           <label htmlFor="background-colour">Colour</label>
@@ -82,16 +85,18 @@ export function BackgroundPanel({
           />
         </div>
       )}
-      {composition.background.kind === 'picture' && (
+      {(composition.background.kind === 'picture' || adding) && (
         <>
           {message && <p role="alert">{message}</p>}
           <RoomLibrary
+            key={String(adding)}
+            adding={adding}
             records={backgrounds}
             refresh={refresh}
-            choose={(b) => (b ? choose(b) : onComposition({ ...composition, background: { kind: 'transparent' } }))}
-            selected={composition.background.id}
+            choose={(b) => (setAdding(false), b ? choose(b) : onComposition({ ...composition, background: { kind: 'transparent' } }))}
+            selected={composition.background.kind === 'picture' ? composition.background.id : undefined}
           />
-          {composition.background.id && (
+          {composition.background.kind === 'picture' && composition.background.id && (
             <button
               className="mini"
               onClick={() => onComposition({ ...composition, background: { kind: 'transparent' } })}
@@ -332,7 +337,10 @@ function RoomLibrary({
   onProject,
   choose,
   selected,
+  adding,
 }: {
+  /** Opened with New background: start at the name, and use the picture once it is approved. */
+  adding?: boolean;
   records: BackgroundRecord[];
   refresh: () => Promise<void>;
   project?: Project;
@@ -395,7 +403,7 @@ function RoomLibrary({
     void run(async () => {
       const next = await api.roomUpdate({ ...body, quote: library?.offer });
       setLibrary(next);
-      if (next.approved && !selected) choose?.(next.approved);
+      if (next.approved && (adding || !selected)) choose?.(next.approved);
       if (next.draft) {
         setTheme(next.draft.theme);
         setCost(next.draft.cost);
@@ -551,6 +559,7 @@ function RoomLibrary({
               <label className="field">
                 Room name
                 <input
+                  autoFocus={adding}
                   placeholder="Meeting room"
                   value={name}
                   maxLength={200}

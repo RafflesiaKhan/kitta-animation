@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { Scene } from '../../shared/scene';
 import { frameSize } from '../../shared/scene3d';
+import type { Room3D } from '../../shared/rooms3d';
 import { studioScene, type Studio3D } from '../../shared/studio3d';
 import { encodedFrameMs } from '../../shared/timeline';
 import type { Character3D, ExportFormat, Timeline } from '../../shared/types';
@@ -35,8 +36,8 @@ export default function Scene3D({ scene, ms }: { scene: Scene; ms: number }) {
 }
 
 /** The home page's scene: follows the audio element, or breathes on its own until there is one. */
-export function LiveScene3D({ studio, timeline, audioRef, aspect }: { studio: Studio3D; timeline: Timeline | null; audioRef: RefObject<HTMLAudioElement>; aspect: ExportFormat['aspect'] }) {
-  const scene = useMemo(() => studioScene(studio, timeline), [studio, timeline]);
+export function LiveScene3D({ studio, rooms, timeline, audioRef, aspect }: { studio: Studio3D; rooms: Room3D[]; timeline: Timeline | null; audioRef: RefObject<HTMLAudioElement>; aspect: ExportFormat['aspect'] }) {
+  const scene = useMemo(() => studioScene(studio, timeline, rooms), [studio, timeline, rooms]);
   const [w, h] = frameSize(aspect), size = sharpness() / 2;
   const { box, stage, error } = useStage(canvas => openScene(canvas, scene, w * size, h * size), [aspect]);
   useEffect(() => {

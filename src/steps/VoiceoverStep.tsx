@@ -1,18 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { EXPRESSIONS, GESTURES, is3D } from '../../shared/types';
 import type { AnyCharacter, Expression, Gesture, Line, ScriptLineInput } from '../../shared/types';
-import { CUES, DEFAULT_SPEAKER, LANGUAGES, OPENAI_VOICES, PAUSES, PITCH_RANGE, SOUND_TAGS, SPEAKERS, SPEED_RANGE, TTS_PROVIDER_NAMES, VOICES, type TtsProvider, type VoiceStudioInfo } from '../../shared/voices';
+import { CUES, DEFAULT_SPEAKER, LANGUAGES, OPENAI_VOICES, PAUSES, PITCH_RANGE, SOUND_TAGS, SPEAKERS, SPEED_RANGE, TTS_PROVIDERS, TTS_PROVIDER_NAMES, VOICES, type TtsProvider, type VoiceStudioInfo } from '../../shared/voices';
 import * as api from '../api';
 import { SceneMenu } from '../SceneMenu';
 import { studioScenes, type Picture } from '../../shared/scenes';
 import { prepareLine, splitScript, tagWarnings } from '../../shared/direction';
-import { ROOMS_3D } from '../../shared/people3d';
+import { roomChoices, type Room3D } from '../../shared/rooms3d';
 import { isRigMove, canDraw, legacyExpression, legacyGesture } from '../../shared/catalog';
 import { STARTERS } from '../../shared/character/starters';
 import { Icon } from '../Icon';
 
 interface Props {
   character: AnyCharacter;
+  rooms3D?: Room3D[];
   geminiOk: boolean; // auto-tag and transcription
   ttsProviders: TtsProvider[]; // voice providers set up on the server
   ttsProvider: TtsProvider;
@@ -36,7 +37,8 @@ interface Props {
 
 type TabProps = Props;
 const NEEDS_KEY = 'Needs GEMINI_API_KEY';
-const NEEDS_VOICE = 'Needs GEMINI_API_KEY, OPENAI_API_KEY, ELEVENLABS_API_KEY or VOICESTUDIO_URL';
+const NEEDS_SETUP: Record<TtsProvider, string> = { gemini: 'To speak with Gemini, add your Gemini key', openai: 'To speak with OpenAI, add your OpenAI key',
+  elevenlabs: 'To speak with ElevenLabs, add your ElevenLabs key', voicestudio: 'To speak with VoiceStudio, add its address' };
 
 const mmss = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
 
@@ -130,7 +132,7 @@ function useVoiceStudio(active: boolean): [VoiceStudioInfo | null, () => void] {
 function useElevenVoices(active: boolean): VoiceOption[] | null {
   const [voices, setVoices] = useState<VoiceOption[] | null>(null);
   useEffect(() => {
-    if (!active || voices) return;
+    if (!active || voices?.length) return;
     let live = true;
     Promise.resolve(api.elevenVoices()).then((v) => { if (live) setVoices(v ?? []); }, () => { if (live) setVoices([]); });
     return () => { live = false; };
@@ -178,20 +180,20 @@ function ScriptTags({ character, texts, warnings }: { character: AnyCharacter; t
   );
 }
 
-function ScriptTab({ character, busy, error, scriptLines: lines, onScriptLines: setLines, onGenerate, onAutoTag, geminiOk, ttsProviders, ttsProvider, onTtsProvider, ttsEngine, onTtsEngine, notice, warnings = [] }: TabProps) {
+function ScriptTab({ character, rooms3D, busy, error, scriptLines: lines, onScriptLines: setLines, onGenerate, onAutoTag, geminiOk, ttsProviders, ttsProvider, onTtsProvider, ttsEngine, onTtsEngine, notice, warnings = [] }: TabProps) {
   const [pasted, setPasted] = useState<string | null>(null); // the Paste-script box, open while not null
   const [pictures, setPictures] = useState<Picture[] | null>(null);
   const in3D = is3D(character);
   useEffect(() => {
-    if (in3D) return setPictures(ROOMS_3D);
+    if (in3D) return setPictures(roomChoices(rooms3D ?? []));
     Promise.resolve(api.listBackgrounds?.() ?? []).then(setPictures, () => setPictures([]));
-  }, [in3D]);
+  }, [in3D, rooms3D]);
   const texts = pasted === null ? lines.map(l => l.text) : splitScript(pasted);
   const waitingForPictures = !pictures && lines.some(l => /\[\s*scene\s*:/i.test(l.text));
-  const voiceOk = ttsProviders.length > 0;
+  const voiceOk = ttsProviders.includes(ttsProvider); // the chosen provider is set up
   const studioOn = ttsProvider === 'voicestudio';
-  const [studio, refreshStudio] = useVoiceStudio(studioOn);
-  const eleven = useElevenVoices(ttsProvider === 'elevenlabs');
+  const [studio, refreshStudio] = useVoiceStudio(studioOn && voiceOk);
+  const eleven = useElevenVoices(ttsProvider === 'elevenlabs' && voiceOk);
   // VoiceStudio: wait for its list (so a saved voice is picked first); one that lists nothing still gets its default.
   const voices: VoiceOption[] = ttsProvider === 'openai' ? named(OPENAI_VOICES)
     : ttsProvider === 'elevenlabs' ? eleven ?? []
@@ -241,19 +243,16 @@ function ScriptTab({ character, busy, error, scriptLines: lines, onScriptLines: 
 
   return (
     <div>
-      {!voiceOk && <p className="hint">Add GEMINI_API_KEY, OPENAI_API_KEY, ELEVENLABS_API_KEY or VOICESTUDIO_URL to .env to generate voices.</p>}
       <div className="voice-settings">
-      {ttsProviders.length > 1 && (
         <label className="field">Voice by{' '}
           <select aria-label="Voice by" disabled={busy} value={ttsProvider} onChange={(e) => onTtsProvider(e.target.value as TtsProvider)}>
-            {ttsProviders.map((p) => <option key={p} value={p}>{TTS_PROVIDER_NAMES[p]}</option>)}
+            {TTS_PROVIDERS.map((p) => <option key={p} value={p}>{TTS_PROVIDER_NAMES[p]}{ttsProviders.includes(p) ? '' : ' · not set up'}</option>)}
           </select>
         </label>
-      )}
       {ttsProvider === 'elevenlabs' && eleven && !eleven.length && (
         <p className="hint" role="status">Could not load your ElevenLabs voices. Check ELEVENLABS_API_KEY in .env and that the account has voices.</p>
       )}
-      {studioOn && (
+      {studioOn && voiceOk && (
         <div className="studio">
           <p className="hint" data-testid="studio-status">
             {studio === null ? 'Checking VoiceStudio…'
@@ -272,11 +271,12 @@ function ScriptTab({ character, busy, error, scriptLines: lines, onScriptLines: 
           )}
         </div>
       )}
-      <label className="field">Voice{' '}
+      {voices.length > 0 && <label className="field">Voice{' '}
         <select aria-label="Voice" disabled={busy} value={voice} onChange={(e) => setLines(lines.map((l) => ({ ...l, voice: e.target.value })))}>
           {voices.map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}
         </select>
-      </label>
+      </label>}
+      {ttsProvider === 'elevenlabs' && voiceOk && !eleven && <p className="hint" role="status">Loading your voices…</p>}
       {studioOn && voices.find((v) => v.id === voice)?.kind === 'default' && (
         <label className="field">Speaker{' '}
           <select aria-label="Speaker" disabled={busy} value={lines[0]?.speaker ?? DEFAULT_SPEAKER} onChange={(e) => setLines(lines.map((l) => ({ ...l, speaker: e.target.value })))}>
@@ -284,6 +284,7 @@ function ScriptTab({ character, busy, error, scriptLines: lines, onScriptLines: 
           </select>
         </label>
       )}
+      {!voiceOk && <p className="hint" role="status">{NEEDS_SETUP[ttsProvider]} in <a href="/?settings" target="_blank" rel="noreferrer">Settings</a>, then come back here.{ttsProvider === 'elevenlabs' || studioOn ? ' Your voices will load by themselves.' : ''}</p>}
       </div>
       {cloneOnPlainEngine && <p className="hint">{engine!.label.split(' (')[0]} can't use saved or cloned voices, so it will speak in its own voice.</p>}
       {pasted === null ? (
@@ -352,7 +353,7 @@ function ScriptTab({ character, busy, error, scriptLines: lines, onScriptLines: 
       ))}
       <div className="line-actions">
         <button className="btn secondary" disabled={busy || lines.length >= 50} onClick={() => setLines([...lines, { text: '', voice, expression: 'neutral', gesture: 'none', ...carried(lines[lines.length - 1]) }])}>+ Line</button>
-        <button className="btn" disabled={busy || waitingForPictures || !voiceOk || !ids.length || (studioOn && studio?.running === false)} title={voiceOk ? undefined : NEEDS_VOICE} onClick={onGenerate}><Icon name="play" size={14} /> Generate voice</button>
+        <button className="btn" disabled={busy || waitingForPictures || !voiceOk || !ids.length || (studioOn && studio?.running === false)} title={voiceOk ? undefined : NEEDS_SETUP[ttsProvider]} onClick={onGenerate}><Icon name="play" size={14} /> Generate voice</button>
         <button className="btn secondary" disabled={busy || !geminiOk} title={geminiOk ? undefined : NEEDS_KEY} onClick={onAutoTag}><Icon name="spark" /> Auto-tag expressions</button>
       </div>
       <p className="hint">

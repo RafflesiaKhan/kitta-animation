@@ -1,10 +1,13 @@
 import { useState } from 'react';
 import { ROOMS_3D } from '../../shared/people3d';
+import { roomChoices, type Room3D } from '../../shared/rooms3d';
 import { SHOTS_3D, studioScene, type Studio3D } from '../../shared/studio3d';
 import { frameSize } from '../../shared/scene3d';
 import type { ExportFormat, Timeline } from '../../shared/types';
 import { Icon } from '../Icon';
+import { NewRoom3D } from '../NewRoom3D';
 import { Person3D } from '../Person3D';
+import type { Rooms3D } from '../useRooms3D';
 
 /** Step 1 in 3D. The preview beside it shows the person, so there is no second portrait here. */
 export function CharacterStep3D({ studio, onChange }: { studio: Studio3D; onChange: (studio: Studio3D) => void }) {
@@ -16,13 +19,14 @@ export function CharacterStep3D({ studio, onChange }: { studio: Studio3D; onChan
 }
 
 /** Where the scene happens and how close the camera is. */
-export function RoomPanel3D({ studio, onChange }: { studio: Studio3D; onChange: (studio: Studio3D) => void }) {
+export function RoomPanel3D({ studio, library, onChange }: { studio: Studio3D; library: Rooms3D; onChange: (studio: Studio3D) => void }) {
   return <section className="panel background-panel">
     <p className="eyebrow">Studio</p>
     <h2>Background</h2>
     <div className="tabs" role="group" aria-label="3D background">
-      {ROOMS_3D.map(r => <button key={r.id} className={`tab${studio.room === r.id ? ' active' : ''}`} aria-pressed={studio.room === r.id} onClick={() => onChange({ ...studio, room: r.id })}>{r.name}</button>)}
+      {roomChoices(library.rooms, studio.room).map(r => <button key={r.id} className={`tab${studio.room === r.id ? ' active' : ''}`} aria-pressed={studio.room === r.id} onClick={() => onChange({ ...studio, room: r.id })}>{r.name}</button>)}
     </div>
+    <NewRoom3D library={library} current={studio.room} onDeleted={() => onChange({ ...studio, room: ROOMS_3D[0].id })} />
     <h3>Camera</h3>
     <div className="tabs" role="group" aria-label="Camera distance">
       {SHOTS_3D.map(s => <button key={s.id} className={`tab${studio.shot === s.id ? ' active' : ''}`} aria-pressed={studio.shot === s.id} onClick={() => onChange({ ...studio, shot: s.id })}>{s.name}</button>)}
@@ -32,8 +36,8 @@ export function RoomPanel3D({ studio, onChange }: { studio: Studio3D; onChange: 
 
 const FORMATS = [['16:9', 'Landscape', 'wide'], ['9:16', 'Vertical', 'tall'], ['1:1', 'Square', 'square']] as const;
 
-export function ExportStep3D({ studio, timeline, audioId, aspect, onAspect }: {
-  studio: Studio3D; timeline: Timeline | null; audioId: string | null; aspect: ExportFormat['aspect']; onAspect: (aspect: ExportFormat['aspect']) => void;
+export function ExportStep3D({ studio, rooms, timeline, audioId, aspect, onAspect }: {
+  studio: Studio3D; rooms: Room3D[]; timeline: Timeline | null; audioId: string | null; aspect: ExportFormat['aspect']; onAspect: (aspect: ExportFormat['aspect']) => void;
 }) {
   const [progress, setProgress] = useState<number | null>(null);
   const [url, setUrl] = useState<string | null>(null);
@@ -47,7 +51,7 @@ export function ExportStep3D({ studio, timeline, audioId, aspect, onAspect }: {
     setProgress(0);
     try {
       const { renderStudio3D } = await import('../three/render');
-      setUrl(URL.createObjectURL(await renderStudio3D(studioScene(studio, timeline), audioId, width, height, setProgress)));
+      setUrl(URL.createObjectURL(await renderStudio3D(studioScene(studio, timeline, rooms), audioId, width, height, setProgress)));
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setProgress(null); }
   };

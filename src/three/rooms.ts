@@ -1,5 +1,6 @@
 // 3D places, built from simple shapes. The front of the stage is +z; people stand around z = 0 on the floor (y = 0).
 import { BoxGeometry, type BufferGeometry, CylinderGeometry, Group, Mesh, PlaneGeometry, SphereGeometry } from 'three';
+import { WALL_Z, type Room3D } from '../../shared/rooms3d';
 import { paint } from './body';
 
 function kit() {
@@ -61,6 +62,22 @@ function park() {
     put(new CylinderGeometry(0.006, 0.006, 0.12, 6), '#4c9a5c', x, 0.06, z); put(new SphereGeometry(0.032, 14, 14), ['#ff7a59', '#ffc857', '#fffaf0', '#8e7dbe'][i % 4], x, 0.135, z);
   }
   for (const [x, r] of [[-1.55, 0.26], [1.6, 0.3], [3.4, 0.34], [-3.3, 0.32]]) put(new SphereGeometry(r, 28, 28).scale(1.35, 0.9, 1), '#57ab6d', x, r * 0.55, -1.75);
+  return g;
+}
+
+/** A room someone made: its floor, wall or sky, then every shape. */
+export function madeRoom({ floor, wall, sky, shapes }: Room3D) {
+  const { g, put } = kit();
+  put(new PlaneGeometry(40, 16).rotateX(-Math.PI / 2), floor, 0, 0, 0, false);
+  if (wall) { put(new BoxGeometry(40, 3.4, 0.1), wall, 0, 1.7, WALL_Z - 0.05, false); }
+  else put(new PlaneGeometry(40, 14), sky!, 0, 6, -7, false);
+  for (const { shape, color, size: [w, h, d], at: [x, y, z], turn } of shapes) {
+    const geo = shape === 'box' ? new BoxGeometry(w, h, d) : shape === 'ball' ? new SphereGeometry(0.5, 32, 24).scale(w, h, d)
+      : (shape === 'cone' ? new CylinderGeometry(0, 0.5, 1, 32) : new CylinderGeometry(0.5, 0.5, 1, 32)).scale(w, h, d);
+    const mesh = put(geo, color, x, y + h / 2, z, y + h > 0.04);
+    if (turn) mesh.rotation.set(...(turn.map(a => a * Math.PI / 180) as [number, number, number]));
+  }
+  g.userData.backdrop = wall ?? sky;
   return g;
 }
 

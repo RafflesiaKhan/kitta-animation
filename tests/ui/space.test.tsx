@@ -5,11 +5,12 @@ import { Projects } from '../../src/Projects';
 import { VoiceFields } from '../../src/VoiceFields';
 import * as api from '../../src/api';
 import type { Studio3D } from '../../shared/studio3d';
+import type { Room3D } from '../../shared/rooms3d';
 import type { Timeline } from '../../shared/types';
 
 vi.mock('../../src/api');
 // jsdom has no WebGL; the drawing itself is checked in the browser.
-let shown: { studio: Studio3D; timeline: Timeline | null } | undefined;
+let shown: { studio: Studio3D; rooms: Room3D[]; timeline: Timeline | null } | undefined;
 vi.mock('../../src/three/Scene3D', () => ({ default: () => null, Portrait3D: () => null, LiveScene3D: (props: NonNullable<typeof shown>) => { shown = props; return null; } }));
 vi.mock('../../src/three/thumbs', () => ({ thumbs: () => ['data:,'] }));
 beforeEach(() => { localStorage.clear(); sessionStorage.clear(); shown = undefined; });
@@ -89,4 +90,59 @@ it('loads the ElevenLabs voices after the key is added in another tab', async ()
   fireEvent.focus(window);
   await screen.findByRole('option', { name: 'Rachel (female)' });
   expect(within(container).queryByText(/add a working key/)).toBeNull();
+});
+
+const offer = { available: true, provider: 'openai', model: 'test-model', room: .3, theme: .04 };
+const shop: Room3D = { id: 'room3d-1', name: 'Coffee shop', floor: '#aa8866', wall: '#ffeedd', shapes: [] };
+
+it('makes a 3D background in Animate and switches to it when it is ready', async () => {
+  localStorage.setItem('kitta.space', '3d');
+  vi.mocked(api.rooms3D).mockResolvedValue({ rooms: [], making: [], offer });
+  vi.mocked(api.updateRooms3D).mockResolvedValue({ rooms: [], making: [{ id: shop.id, name: shop.name }], offer, started: shop.id });
+  render(<App />);
+  click('3 Animate');
+  click('+ New background');
+  await screen.findByText(/estimated \$0.30/);
+  fireEvent.change(screen.getByLabelText('Background name'), { target: { value: 'Coffee shop' } });
+  fireEvent.change(screen.getByLabelText('Describe the place'), { target: { value: 'Cosy' } });
+  await act(async () => click('Create background'));
+  expect(api.updateRooms3D).toHaveBeenCalledWith({ op: 'create', name: 'Coffee shop', description: 'Cosy', quote: offer });
+  expect(screen.getByText(/Building…/)).toBeTruthy();
+  vi.mocked(api.rooms3D).mockResolvedValue({ rooms: [shop], making: [], offer });
+  fireEvent.focus(window);
+  await vi.waitFor(() => expect(shown!.studio.room).toBe(shop.id));
+  expect(shown!.rooms).toEqual([shop]);
+  expect(pressed('Coffee shop')).toBe('true');
+});
+
+it('always lists the voice providers and says how to set one up', async () => {
+  vi.mocked(api.health).mockResolvedValue({ rhubarb: true, gemini: false, ttsProviders: [] });
+  vi.mocked(api.elevenVoices).mockResolvedValue([{ id: 'v1', label: 'Rachel', kind: 'default' }]);
+  render(<App />);
+  click('2 Voiceover');
+  click('Write script');
+  const by = screen.getByLabelText('Voice by') as HTMLSelectElement;
+  await vi.waitFor(() => expect([...by.options].map(o => o.text)).toEqual(['Gemini · not set up', 'OpenAI · not set up', 'ElevenLabs · not set up', 'VoiceStudio (local) · not set up']));
+  fireEvent.change(by, { target: { value: 'openai' } });
+  expect((screen.getByLabelText('Voice') as HTMLSelectElement).options.length).toBeGreaterThan(5);
+  fireEvent.change(by, { target: { value: 'elevenlabs' } });
+  expect(screen.getByText(/add your ElevenLabs key/)).toBeTruthy();
+  expect(api.elevenVoices).not.toHaveBeenCalled();
+  vi.mocked(api.health).mockResolvedValue({ rhubarb: true, gemini: false, ttsProviders: ['elevenlabs'] });
+  fireEvent.focus(window);
+  await screen.findAllByRole('option', { name: 'Rachel' });
+  expect(by.value).toBe('elevenlabs');
+});
+
+it('opens the 2D background maker from any background choice', async () => {
+  vi.mocked(api.listBackgrounds).mockResolvedValue([]);
+  vi.mocked(api.roomLibrary).mockResolvedValue({ themes: [], jobs: [], offer });
+  render(<App />);
+  click('3 Animate');
+  expect(screen.queryByLabelText('Room name')).toBeNull();
+  click('+ New background');
+  const name = await screen.findByLabelText('Room name');
+  expect(document.activeElement).toBe(name);
+  click('Colour');
+  expect(screen.queryByLabelText('Room name')).toBeNull();
 });

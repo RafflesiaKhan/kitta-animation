@@ -26,11 +26,13 @@ Use the **2D / 3D** switch at the top of the page. It changes the whole app, and
 
 **One person, in Character Studio.** The steps are the same as in 2D. Choose someone, add a voiceover, then pick the room, camera, expressions and actions in **Animate** and export an MP4. Your 2D characters, backgrounds and body moves are kept for when you switch back. Transparent and circle videos are 2D only.
 
+**Make your own background.** In **Animate**, or in a 3D project's **Assets**, select **+ New background**, name it and describe the place. AI builds it from simple 3D shapes with your OpenAI or Anthropic key, and Kitta shows the estimated cost first. It takes a few minutes, then appears next to **Living room** and **Park** in Character Studio and every 3D project. **Change** makes a changed copy and keeps the old one. **Delete** removes it from the list; saved scenes that use it keep it.
+
 **Several people, in Projects:**
 
 1. Switch to **3D** and create a project.
 2. In **Characters**, choose someone, change what you like, pick a voice and select **Save character**. Repeat for each person. On a Mac, **Mac voices** are free. ElevenLabs voices are listed by name when its key is in Settings.
-3. In **Episodes**, create and open an episode. Choose a background: **Living room** or **Park**.
+3. In **Episodes**, create and open an episode. Choose a background: **Living room**, **Park** or one you made.
 4. Write one speech per line. For example:
 
 ```

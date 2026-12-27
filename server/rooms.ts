@@ -25,10 +25,10 @@ import { checkPicture, roomArt } from './room-art';
 
 type Provider = RoomJob['provider'];
 export type RoomConnect = (provider: Provider, model: string, system: string, spec: ToolSpec) => ToolChat;
-const connect: RoomConnect = (provider, model, system, spec) =>
+export const connect: RoomConnect = (provider, model, system, spec) =>
   (provider === 'openai' ? openaiToolChat : claudeToolChat)(system, spec, model, { singleAttempt: true });
 
-function offer(provider = drawProvider(), model = provider === 'openai' ? drawModel() : anthropicModel()) {
+export function offer(provider = drawProvider(), model = provider === 'openai' ? drawModel() : anthropicModel()) {
   return {
     provider,
     model,
@@ -37,7 +37,7 @@ function offer(provider = drawProvider(), model = provider === 'openai' ? drawMo
     room: costOf(provider, model, { input: 18000, output: 6000 }),
   };
 }
-function checkQuote(quote: Partial<ReturnType<typeof offer>> | undefined, choice: ReturnType<typeof offer>) {
+export function checkQuote(quote: Partial<ReturnType<typeof offer>> | undefined, choice: ReturnType<typeof offer>) {
   if (
     !quote ||
     quote.provider !== choice.provider ||
@@ -47,7 +47,7 @@ function checkQuote(quote: Partial<ReturnType<typeof offer>> | undefined, choice
   )
     throw new RoomError('Drawing settings changed. Refresh the page to review the current estimate.');
 }
-function requireKey(writer: RoomConnect, choice: ReturnType<typeof offer>) {
+export function requireKey(writer: RoomConnect, choice: ReturnType<typeof offer>) {
   if (writer === connect && !choice.available)
     throw new RoomError('Add a ' + choice.provider + ' API key in Settings.');
 }
