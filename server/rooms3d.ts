@@ -60,7 +60,7 @@ When there is a previous room and a change, keep everything else the same. When 
 When there is a reference picture, design this place after it: the same kinds of furniture and small things (plants, books, lamps, pictures), their left-to-right arrangement, main colours, materials and light. Simplify it into this clean cartoon style and move things so people have room to stand. Never include people, readable text or logos from it. The description wins where they disagree.
 After a valid room you get a check picture of it, with two people for scale. Compare it with the description and the reference picture. Look for objects that are hard to recognise, floating, hidden behind the people or cut off, for empty or crowded areas, and for people who don't stand out from what is behind them. Send the whole improved room, or only done: true when it already looks good.`;
 
-const offer3D = () => { const now = offer(); return { ...now, room: costOf(now.provider, now.model, { input: 9000, output: 14000 }) }; };
+const offer3D = () => { const now = offer(); return { ...now, room: costOf(now.provider, now.model, { input: 8000, output: 6000 }) }; };
 
 /** A picture from the page as PNG. Drawing it again also proves it is a real picture. */
 async function pngOf(data: unknown): Promise<Buffer> {

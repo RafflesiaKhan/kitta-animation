@@ -1,12 +1,14 @@
 // Draws a whole 3D scene: the room, everyone in it, one light and one camera. Preview and export share it.
-import { Color, DirectionalLight, type Group, Mesh, type Object3D, PerspectiveCamera, PlaneGeometry, Quaternion, Scene as World, Vector3, WebGLRenderer } from 'three';
+import { Color, DirectionalLight, type Group, CylinderGeometry, Mesh, type Object3D, PerspectiveCamera, PlaneGeometry, Quaternion, Scene as World, Vector3, WebGLRenderer } from 'three';
 import type { Light3D } from '../../shared/rooms3d';
 import type { Scene } from '../../shared/scene';
-import { camera3DAt, spotFor } from '../../shared/scene3d';
+import { floorOf, movesOf, type Moment, type Moves } from '../../shared/floor3d';
+import { camera3DAt } from '../../shared/scene3d';
 import { sceneAt } from '../../shared/scenes';
 import { encodedFrameMs, frameAt } from '../../shared/timeline';
 import { is3D, type Character3D, type Expression, type Gesture, type Timeline } from '../../shared/types';
 import { makePerson, paint, softLight, type Actor } from './body';
+import { moveLegs } from './legs';
 import { faceWeights, fingerPose, poseAt } from './map';
 import { madeRoom, ROOMS } from './rooms';
 
@@ -14,7 +16,7 @@ const Z = new Vector3(0, 0, 1);
 const BACKDROP = '#ffd2a6';
 const SUN = new Color(.4, .53, .53);
 
-function pose(actor: Actor, build: number, timeline: Timeline, ms: number, idleOffsetMs: number) {
+function pose(actor: Actor, build: number, timeline: Timeline, ms: number, idleOffsetMs: number, moment?: Moment) {
   const source = (t: number) => frameAt(timeline, Math.max(0, t), idleOffsetMs);
   const { pose } = poseAt(source, ms, ms + idleOffsetMs), { bones } = actor;
   for (const [name, q] of Object.entries(pose.bones)) bones[name]?.quaternion.set(...(q as [number, number, number, number]));
@@ -32,6 +34,7 @@ function pose(actor: Actor, build: number, timeline: Timeline, ms: number, idleO
     for (const [side, s] of [['left', 1], ['right', -1]] as const) bones[side + 'UpperArm'].quaternion.premultiply(new Quaternion().setFromAxisAngle(Z, s * lift));
   }
   bones.hips.position.copy(actor.hips).add(new Vector3(...pose.hips));
+  if (moment) moveLegs(actor, moment, 1 - (gesture === 'none' ? 0 : t));
   if (gesture === 'think') handToChin(actor, t);
   actor.face(faceWeights(source, ms));
 }
@@ -91,26 +94,25 @@ function discard(o: Object3D) {
 export function openScene(canvas: HTMLCanvasElement, first: Scene, width: number, height: number): Stage3D {
   const { renderer, world, camera, light, dispose } = setUp(canvas, width, height);
   const rooms: Record<string, Group> = {};
-  let scene = first, cast: { actor: Actor; look: string; source: Scene['actors'][number]; build: number }[] = [];
+  let scene = first, cast: { actor: Actor; look: string; source: Scene['actors'][number]; build: number; moves: Moves; stool?: Mesh }[] = [];
   const update = (next: Scene) => {
     scene = next;
     for (const id of new Set([scene.background, ...(scene.scenes ?? []).map(s => s.id)])) {
       const made = scene.rooms?.find(r => r.id === id);
       if (!rooms[id] && (made || ROOMS[id])) world.add(rooms[id] = made ? madeRoom(made) : ROOMS[id]());
     }
-    const before = cast;
+    const before = cast, floor = floorOf(scene.background, scene.rooms);
     cast = scene.actors.flatMap((source, i) => {
       if (!is3D(source.character)) return [];
       const { person } = source.character, look = JSON.stringify(person), same = before[i]?.look === look;
       const actor = same ? before[i].actor : makePerson(person), size = same ? actor.root.userData.size as number : actor.root.scale.x;
       if (!same) { actor.root.userData.size = size; world.add(actor.root); }
-      const spot = spotFor(source);
-      actor.root.position.set(spot.x, 0, spot.z);
-      actor.root.rotation.y = spot.turn;
       actor.root.scale.setScalar(size * source.scale);
-      return [{ actor, look, source, build: person.build }];
+      const moves = movesOf({ x: source.x, groundY: source.groundY ?? .5, sitting: source.sitting }, source.timeline, floor);
+      return [{ actor, look, source, build: person.build, moves, stool: same ? before[i].stool : undefined }];
     });
     for (const { actor } of before) if (!cast.some(c => c.actor === actor)) { world.remove(actor.root); discard(actor.root); }
+    for (const { stool } of before) if (stool && !cast.some(c => c.stool === stool)) { world.remove(stool); discard(stool); }
   };
   update(first);
   return {
@@ -121,8 +123,20 @@ export function openScene(canvas: HTMLCanvasElement, first: Scene, width: number
       for (const [id, group] of Object.entries(rooms)) group.visible = id === room;
       light(rooms[room]?.userData.light);
       (world.background as Color).set(rooms[room]?.userData.backdrop ?? BACKDROP); // beyond the edges of the wall or sky
-      for (const { actor, build, source } of cast) pose(actor, build, source.timeline, ms, source.idleOffsetMs);
-      const { eye, look, fov } = camera3DAt(scene, ms, width / height);
+      for (const person of cast) {
+        const { actor, build, source, moves } = person, now = moves.at(ms);
+        actor.root.position.set(now.x, 0, now.z);
+        actor.root.rotation.y = now.turn;
+        pose(actor, build, source.timeline, ms, source.idleOffsetMs, now);
+        if (now.stool && !person.stool) {
+          const stool = person.stool = new Mesh(new CylinderGeometry(.19, .16, 1, 32).translate(0, .5, 0), paint('#a5673f'));
+          stool.castShadow = stool.receiveShadow = true;
+          world.add(stool);
+        }
+        if (person.stool) person.stool.visible = !!now.stool;
+        if (now.stool) { person.stool!.position.set(now.stool.x, 0, now.stool.z); person.stool!.scale.y = now.seat; }
+      }
+      const { eye, look, fov } = camera3DAt(scene, ms, width / height, cast.map(c => c.moves));
       camera.position.set(...eye);
       camera.fov = fov;
       camera.updateProjectionMatrix();

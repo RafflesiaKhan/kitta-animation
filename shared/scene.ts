@@ -18,8 +18,8 @@ export interface ShotSource extends LineMoment { name: string; zoom: number; foc
 export interface ReactionSource extends LineMoment { actor: string; expression?: Expression; gesture?: ActionMark['gesture'] }
 export interface SceneSource { title: string; background: string; actors: SceneActorSource[]; lines: SceneLineSource[]; shots: ShotSource[]; reactions: ReactionSource[] }
 
-export interface SceneActor { id: string; character: AnyCharacter; anchorY?: number; groundY?: number; x: number; scale: number; flip?: boolean; idleOffsetMs: number; timeline: Timeline }
-export interface Shot { startMs: number; name: string; zoom: number; focusX: number; focusY: number }
+export interface SceneActor { id: string; character: AnyCharacter; anchorY?: number; groundY?: number; x: number; /** 3D: sits from the start. */ sitting?: boolean; scale: number; flip?: boolean; idleOffsetMs: number; timeline: Timeline }
+export interface Shot { /** 3D: whoever a close shot follows. */ actor?: string; startMs: number; name: string; zoom: number; focusX: number; focusY: number }
 export interface Scene { /** Drawn by the 3D stage; `background` and scene cuts are then room ids. */ space?: '3d'; /** The made ones among those rooms. */ rooms?: import("./rooms3d").Room3D[]; scenes?: import("./scenes").SceneCut[]; pictures?: Record<string, string>; title: string; audioId: string; durationMs: number; background: string; actors: SceneActor[]; shots: Shot[] } // background is a data URI
 
 export type SavedActor = Omit<SceneActor, 'character'> & { character: CharacterConfig | CharacterRef | Character3D };

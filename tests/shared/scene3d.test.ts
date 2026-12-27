@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest';
 import { character3DFrom, ROOMS_3D, STARTERS_3D } from '../../shared/people3d';
 import { parsePerformance, performanceTracks } from '../../shared/performance';
-import { camera3DAt, spotFor } from '../../shared/scene3d';
+import { toMetres } from '../../shared/floor3d';
+import { camera3DAt } from '../../shared/scene3d';
 import { canDraw } from '../../shared/catalog';
 import { makePerson } from '../../src/three/body';
 import { faceWeights } from '../../src/three/map';
@@ -47,7 +48,7 @@ it('aims wide, group and close shots from the script', () => {
   const actors = cast.map((c, i) => ({ ...c, character: [milo, ira, walter][i].character, idleOffsetMs: 0, timeline: { durationMs: 3000, cues: [], lines: [] } }));
   const at = (ms: number) => camera3DAt({ shots, actors }, ms);
   expect(at(0).look[0]).toBe(0);
-  expect(at(1000).look[0]).toBeCloseTo(spotFor(cast[2]).x, 1);
+  expect(at(1000).look[0]).toBeCloseTo(toMetres(cast[2]).x, 1);
   expect(at(1000).fov).toBeLessThan(at(2000).fov);
   expect(at(2000).eye[2]).toBeLessThan(at(0).eye[2]);
   const spread = actors.map((a, i) => ({ ...a, x: [0, .5, 1][i] }));
@@ -66,5 +67,5 @@ it('closes the lips on M, B and P and offers only moves the 3D body can do', () 
   expect(mouth(430)).toBeLessThan(.25);
   const { gestures, body } = canDraw(milo.character);
   expect(gestures).toContain('wave');
-  expect(body.size).toBe(0);
+  expect([...body]).toEqual(['walk', 'run', 'tiptoe', 'sit']);
 });
