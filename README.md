@@ -23,7 +23,7 @@ Use the **2D / 3D** switch at the top of the page. It changes the whole app, and
 
 - **One person.** Follow the same steps as above. Pick someone, add a voiceover, choose a room and camera, then export.
 - **Up to four people.** Open **Projects**, create a 3D project and fill in **New scene**: who is there, the background, the script and the sound. One recording can hold everyone's voice, and Kitta estimates who speaks when from the pauses.
-- **Your own people.** Start from a ready-made person, then change their hair, clothes, body and voice in **Projects → Characters**.
+- **Your own people.** Start from a ready-made person, or select **+ From a photo or words** and AI picks the closest hair, clothes, colours and build that Kitta has. You can change everything afterwards.
 - **Your own background.** **Living room** and **Park** are included. Select **+ New background** to describe another place, with a reference picture if you have one. AI builds it from simple 3D shapes, looks at the result and improves it.
 
 ![A podcast office that AI built in 3D from a photo and one sentence](docs/review/3d/reference-room.jpg)
@@ -31,7 +31,6 @@ Use the **2D / 3D** switch at the top of the page. It changes the whole app, and
 This podcast office came from one photo and one sentence. It took under 3 minutes and cost about $0.58 with OpenAI. Yours may cost more or less, and Kitta shows an estimate first. With your own recording, everything else in this section is free.
 
 - **People where you want them.** Drag someone beside the plant, or drop them on a chair and they sit. Name a spot, then write `[ac: walk to plant]`. They walk around the furniture to get there.
-- **Your own people.** Select **+ From a photo or words** and AI picks the closest hair, clothes, colours and build that Kitta has. You can change everything afterwards.
 
 ![Nina walks from the plant to the desk and sits down while Milo waits in his chair](docs/images/walk-3d.gif)
 
@@ -115,8 +114,8 @@ Use `[ex: happy]` or `[expression: happy]` for a face and `[ac: wave]` or `[acti
 
 - **Expressions** include `neutral`, `attentive`, `focused`, `thinking`, `curious`, `happy`, `content`, `excited`, `delighted`, `laughing`, `proud`, `affectionate`, `relieved`, `sad`, `crying`, `worried`, `scared`, `panicked`, `embarrassed`, `shy`, `disappointed`, `angry`, `furious`, `annoyed`, `disgusted`, `determined`, `suspicious`, `skeptical`, `smug`, `unimpressed`, `surprised`, `shocked`, `confused`, `sleepy`, `tired` and `wink`.
 - **Gestures** include `wave`, `point`, `point-left`, `point-right`, `point-up`, `point-down`, `present-left`, `present-right`, `explain`, `shrug`, `palms-up`, `stop`, `beckon`, `thumbs-up`, `clap`, `folded-arms`, `hands-on-hips`, `think`, `hand-to-chest`, `namaste`, `salute`, `nod`, `shake-head`, `scratch-head`, `facepalm`, `lookDown` and `celebrate`. Use the saved tag for a custom SVG action, such as `[ac: signal]` after approving Signal.
-- **Travel** (2D only) accepts `walk`, `run` or `tiptoe` followed by `left`, `right`, `to left`, `to center`, `to right` or a stage position such as `to 0.65`. Try `[ac: tiptoe to center]`.
-- **Body** (2D only) supports `sit` and `stand`. Reference SVGs also support `turn`, `reach`, `crouch`, `jump`, `bow` and `recoil`. Each plays at its own speed. Use `[action: jump]` for a script you want to share across characters. Reference SVGs jump and other characters celebrate.
+- **Travel** accepts `walk`, `run` or `tiptoe` followed by `left`, `right`, `to left`, `to center`, `to right` or a stage position such as `to 0.65`. Try `[ac: tiptoe to center]`.
+- **Body** supports `sit` and `stand`. In 2D, reference SVGs also support `turn`, `reach`, `crouch`, `jump`, `bow` and `recoil`. Each plays at its own speed. Use `[action: jump]` for a script you want to share across characters. Reference SVGs jump and other characters celebrate.
 
 </details>
 
