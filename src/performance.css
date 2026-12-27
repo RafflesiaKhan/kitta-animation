@@ -10,8 +10,8 @@
 .performance-editor aside p { font-size:14px; margin:14px 0 }
 .perf-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px; font-size:14px }
 .perf-row select { max-width:100%; min-width:0; padding:7px; font-size:14px; height:auto }
-.performance-editor .pill { min-height:30px; padding:4px 10px; background:var(--cream); border:1px solid var(--sand); color:var(--ink) }
-.performance-editor .pill:hover, .performance-editor .pill:focus-within { background:var(--accent-tint) }
+.performance-editor .pill, .scene-setup .pill { min-height:30px; padding:4px 10px; background:var(--cream); border:1px solid var(--sand); color:var(--ink) }
+.performance-editor .pill:hover, .performance-editor .pill:focus-within, .scene-setup .pill:hover, .scene-setup .pill:focus-within { background:var(--accent-tint) }
 .perf-file { position:relative; overflow:hidden }
 .perf-file input { position:absolute; inset:0; width:100%; opacity:0; cursor:pointer }
 .performance-editor textarea { width:100%; resize:vertical; font-size:16px; line-height:1.55; padding:14px }

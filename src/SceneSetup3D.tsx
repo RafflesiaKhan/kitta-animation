@@ -8,6 +8,7 @@ import type { Scene } from '../shared/scene';
 import { IDLE_3D } from '../shared/studio3d';
 import type { Character3D, Timeline } from '../shared/types';
 import { createEpisode, importProjectAsset, savePerformance, saveProjectCharacter } from './api';
+import { ImportScript } from './ImportScript';
 import { NewRoom3D } from './NewRoom3D';
 import { place3D } from './PerformanceEditor';
 import { PersonTiles } from './Person3D';
@@ -120,9 +121,12 @@ export function SceneSetup3D({ project, rooms, busy, onProject, onMake }: {
     </section>
     <section>
       <h3>4. What do they say?</h3>
+      <div className="perf-row">
       {count === 2 && <button type="button" className="btn secondary" onClick={() => {
         if (!script.trim() || window.confirm('Replace your script with the sample?')) setScript(lessonScript(shown[0].name.trim(), shown[1].name.trim()));
       }}>Use the Spanish lesson sample</button>}
+        <ImportScript script={script} onScript={setScript} />
+      </div>
       <textarea aria-label="Script" rows={10} maxLength={30000} value={script} onChange={e => setScript(e.target.value)}
         placeholder={shown.map((p, i) => '[' + p.name + '] ' + (i ? 'Hi! [ac: nod] Yes, let’s start.' : '[ex: happy] [ac: wave] Hello! Are you ready?')).join('\n')} />
       <p className="hint">One line for each speech, starting with the person’s name in brackets. Other brackets direct faces, actions and the camera, and are never spoken.</p>

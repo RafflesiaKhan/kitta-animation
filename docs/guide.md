@@ -33,7 +33,7 @@ Use the **2D / 3D** switch at the top of the page. It changes the whole app, and
 1. Switch to **3D** and create a project. It opens on **New scene**.
 2. Choose how many people there are, pick each one and name them.
 3. Choose a background: **Living room**, **Park** or one you made. The picture beside the page shows everyone in it.
-4. Write one speech per line, or with two people select **Use the Spanish lesson sample**. For example:
+4. Write one speech per line, select **Import .txt** to load it from a file, or with two people select **Use the Spanish lesson sample**. For example:
 
 ```
 [Milo] [camera: wide] [ex: happy] [ac: wave] Hey everyone! We just moved into three D.

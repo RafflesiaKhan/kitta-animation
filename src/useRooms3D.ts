@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RoomLibrary3D } from '../shared/rooms3d';
 import * as api from './api';
+import { onSettingsChanged } from './settingsChanged';
 
 /** The 3D backgrounds made here, kept fresh while one is being built. `onMade` gets the one started from this page. */
 export function useRooms3D(active: boolean, onMade?: (id: string) => void) {
@@ -13,8 +14,7 @@ export function useRooms3D(active: boolean, onMade?: (id: string) => void) {
   useEffect(() => {
     if (!active) return;
     void load();
-    window.addEventListener('focus', load); // back from adding a key in Settings
-    return () => window.removeEventListener('focus', load);
+    return onSettingsChanged(load);
   }, [active, load]);
   useEffect(() => {
     if (!active || !building) return;

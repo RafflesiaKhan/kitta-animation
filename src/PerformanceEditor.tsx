@@ -6,6 +6,7 @@ import { EXPRESSIONS, GESTURES } from '../shared/types';
 import { RIG_MOVES, ALL_EXPRESSIONS, ALL_GESTURES } from '../shared/catalog';
 import { parsePerformance, type CastMember, type Performance, type PerformanceInput } from '../shared/performance';
 import type { Project, ProjectScenePreview } from '../shared/projects';
+import { ImportScript } from './ImportScript';
 import { SceneMenu } from './SceneMenu';
 import { ScenePlayer } from './ScenePreview';
 import './performance.css';
@@ -68,7 +69,6 @@ export function PerformanceEditor({ project, rooms3D = [], saved, preview, busy,
   const actions = in3D ? GESTURES.filter(g => g !== 'none') : availableActions();
   const faces: readonly string[] = in3D ? EXPRESSIONS : ALL_EXPRESSIONS;
   const [draft, setDraft] = useState(() => draftFor(project, saved));
-  const [fileError, setFileError] = useState('');
   const editor = useRef<HTMLTextAreaElement>(null);
   const { cast, source, script } = draft;
   const dirty = JSON.stringify(draft) !== JSON.stringify(draftFor(project, saved));
@@ -128,18 +128,7 @@ export function PerformanceEditor({ project, rooms3D = [], saved, preview, busy,
       </details>
       <div className="perf-row"><strong>Script</strong>
         {!script && !!cast.length && <button className="pill" onClick={() => update({ script: example(cast) })}>Try example</button>}
-        <label className="pill perf-file">Import .txt<input type="file" accept=".txt,text/plain" onChange={async e => {
-          const file = e.target.files?.[0];
-          if (!file) return;
-          e.target.value = '';
-          try {
-            if (file.size > 120000) throw Error();
-            const text = (await file.text()).replace(/\r\n?/g, '\n');
-            if (text.length > 30000) throw Error();
-            if (!script || window.confirm('Replace this script with the imported text?')) update({ script: text });
-            setFileError('');
-          } catch { setFileError('Choose a UTF-8 text file under 30,000 characters.'); }
-        }}/></label>
+        <ImportScript script={script} onScript={text => update({ script: text })} />
       </div>
       <div className="perf-row">
         <select aria-label="Insert speaker" value="" onChange={e => insert(e.target.value)}><option disabled value="">+ Speaker</option>
@@ -165,7 +154,6 @@ export function PerformanceEditor({ project, rooms3D = [], saved, preview, busy,
         placeholder={'[' + (cast[0]?.name || 'Name') + '] Oh my God, this is [ex: happy] very good!'}
         onChange={e => update({ script: e.target.value })} />
       <small>One speech per line. Brackets direct the scene and stay out of the voiceover.</small>
-      {fileError && <p role="alert" className="error">{fileError}</p>}
       {lines.some(l => l.cues.length > 0) && <details><summary>Adjust cue timing</summary>
         <small>Timing follows text position until you set a percentage of the spoken line.</small>
         {lines.flatMap((l, i) => [...l.cues].sort((a,b) => a.offset - b.offset).map((cue, j) => {

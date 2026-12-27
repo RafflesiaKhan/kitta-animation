@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { ProjectVoice } from '../shared/projects';
 import { DEFAULT_SPEAKER, OPENAI_VOICES, TTS_PROVIDERS, TTS_PROVIDER_NAMES, VOICES } from '../shared/voices';
 import { elevenVoices, macVoices } from './api';
+import { onSettingsChanged } from './settingsChanged';
 
 type Provider = ProjectVoice['provider'];
 type Choice = { id: string; label: string };
@@ -22,8 +23,7 @@ export function VoiceFields({ saved, preferMac }: { saved?: ProjectVoice; prefer
     if (provider !== 'elevenlabs') return;
     const load = () => void elevenVoices().then(setEleven);
     load();
-    window.addEventListener('focus', load); // back from adding the key in Settings
-    return () => window.removeEventListener('focus', load);
+    return onSettingsChanged(load);
   }, [provider]);
   const list = provider === 'mac' ? mac : provider === 'elevenlabs' ? eleven : provider === 'gemini' ? named(VOICES) : provider === 'openai' ? named(OPENAI_VOICES) : undefined;
   const current = saved?.provider === provider ? saved.voice : undefined;

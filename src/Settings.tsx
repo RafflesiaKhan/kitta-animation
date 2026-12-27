@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import { authStatus, getSettings, login, logout, resetUsage, setupPassword, testSettingProvider, updateSettings, usageHistory, type SettingsResponse } from './api';
+import { settingsChanged } from './settingsChanged';
 import type { UsageHistory } from '../shared/usage';
 
 const keys = [['OPENAI_API_KEY', 'OpenAI'], ['GEMINI_API_KEY', 'Gemini'], ['ANTHROPIC_API_KEY', 'Anthropic'], ['ELEVENLABS_API_KEY', 'ElevenLabs'], ['VOICESTUDIO_API_KEY', 'VoiceStudio API key'], ['VOICESTUDIO_URL', 'VoiceStudio address']] as const;
@@ -44,8 +45,15 @@ export function Settings() {
   const [test, setTest] = useState<Record<string, string>>({});
   async function load() { const s = await authStatus(); setStatus(s); if (s.authenticated) { const [next, usage] = await Promise.all([getSettings(), usageHistory(30)]); setData(next); setHistory(usage); } }
   useEffect(() => { void load().catch(e => setError(e instanceof Error ? e.message : 'Could not load Settings.')); }, []);
-  async function enter(action: () => Promise<unknown>) { setBusy(true); setError(''); try { await action(); setPassword(''); await load(); } catch (e) { setError(e instanceof Error ? e.message : 'Request failed.'); } finally { setBusy(false); } }
-  const save: Save = async (name, value) => { await enter(async () => { const next = await updateSettings({ [name]: value }); setData(next); setDraft(d => { const copy = { ...d }; delete copy[name]; return copy; }); }); };
+  /** Kitta forgets who is signed in when it restarts. Ask again, and keep what was typed. */
+  function signedOut(e: unknown) {
+    if (!status?.authenticated || (e as { status?: number }).status !== 401) return false;
+    setStatus({ configured: true, authenticated: false });
+    setError('Kitta restarted, so please sign in again. What you typed is still here but not saved yet.');
+    return true;
+  }
+  async function enter(action: () => Promise<unknown>) { setBusy(true); setError(''); try { await action(); setPassword(''); await load(); } catch (e) { if (!signedOut(e)) setError(e instanceof Error ? e.message : 'Request failed.'); } finally { setBusy(false); } }
+  const save: Save = async (name, value) => { await enter(async () => { const next = await updateSettings({ [name]: value }); setData(next); settingsChanged(); setDraft(d => { const copy = { ...d }; delete copy[name]; return copy; }); }); };
 
   if (!status) return <Shell><section className="panel settings-gate">{error ? <p className="error" role="alert">{error}</p> : <p role="status">Loading Settings…</p>}</section></Shell>;
 
@@ -71,7 +79,7 @@ export function Settings() {
     {error && <p className="error" role="alert">{error}</p>}
 
     <Section title="Keys" note="A key saved here is used instead of the one in .env. Remove it to go back to .env.">
-      {keys.map(([name, label]) => <KeyRow key={name} name={name} label={label} data={data} {...drafts} save={save} test={test} setTest={setTest} />)}
+      {keys.map(([name, label]) => <KeyRow key={name} name={name} label={label} data={data} {...drafts} save={save} test={test} setTest={setTest} signedOut={signedOut} />)}
     </Section>
 
     <Section title="Models" note="Which model does each job. Prices are per million input tokens.">
@@ -105,14 +113,15 @@ function Section({ title, note, action, children }: { title: string; note: strin
 function currentValue(data: SettingsResponse | undefined, name: string) { return data?.settings[name]?.value ?? ''; }
 function sourceLabel(source: string | undefined) { return source === 'env' ? 'Set in .env' : source === 'settings' ? 'Saved in Kitta' : source === 'default' ? 'Default' : 'Not set'; }
 
-function KeyRow({ name, label, data, draft, setDraft, save, test, setTest }: { name: string; label: string; data?: SettingsResponse; save: Save; test: Record<string, string>; setTest: Dispatch<SetStateAction<Record<string, string>>> } & Drafts) {
+function KeyRow({ name, label, data, draft, setDraft, save, test, setTest, signedOut }: { signedOut: (e: unknown) => boolean; name: string; label: string; data?: SettingsResponse; save: Save; test: Record<string, string>; setTest: Dispatch<SetStateAction<Record<string, string>>> } & Drafts) {
   const item = data?.settings[name]; const value = draft[name] ?? ''; const isKey = name.endsWith('KEY'); const provider = name.split('_')[0].toLowerCase(); const id = `setting-${name}`;
-  const runTest = () => { setTest(t => ({ ...t, [name]: 'Testing…' })); void testSettingProvider(provider, value || undefined).then(r => setTest(t => ({ ...t, [name]: r.message }))).catch(e => setTest(t => ({ ...t, [name]: e instanceof Error ? e.message : 'Test failed.' }))); };
+  const runTest = () => { setTest(t => ({ ...t, [name]: 'Testing…' })); void testSettingProvider(provider, value || undefined).then(r => setTest(t => ({ ...t, [name]: r.message + (value && r.ok && isKey ? ' It isn’t saved yet: select Save to use it.' : '') }))).catch(e => setTest(t => ({ ...t, [name]: signedOut(e) ? '' : e instanceof Error ? e.message : 'Test failed.' }))); };
+  const store = () => { setTest(t => ({ ...t, [name]: '' })); void save(name, value); };
   return <div className="key-row">
-    <div className="key-row-head"><label htmlFor={id}>{label}</label><span className={`source source-${item?.source ?? 'unset'}`}>{sourceLabel(item?.source)}</span></div>
+    <div className="key-row-head"><label htmlFor={id}>{label}</label><span className={`source source-${value ? 'unset' : item?.source ?? 'unset'}`}>{value ? 'Not saved yet' : sourceLabel(item?.source)}</span></div>
     <div className="key-row-controls">
-      <input id={id} type={isKey ? 'password' : 'text'} autoComplete="off" placeholder={isKey ? (item?.configured ? 'Enter a new key to replace it' : 'Paste a key') : currentValue(data, name) || 'Enter an address'} value={value} onChange={e => setDraft(d => ({ ...d, [name]: e.target.value }))} />
-      <button className="mini" disabled={!value} onClick={() => void save(name, value)}>Save</button>
+      <input id={id} type={isKey ? 'password' : 'text'} autoComplete="off" placeholder={isKey ? (item?.configured ? 'Enter a new key to replace it' : 'Paste a key') : currentValue(data, name) || 'Enter an address'} value={value} onChange={e => setDraft(d => ({ ...d, [name]: e.target.value }))} onKeyDown={e => { if (e.key === 'Enter' && value) store(); }} />
+      <button className="mini" disabled={!value} onClick={store}>Save</button>
       <button className="mini" onClick={runTest}>Test</button>
       {item?.source === 'settings' && <button className="mini" onClick={() => void save(name, null)}>Remove</button>}
     </div>

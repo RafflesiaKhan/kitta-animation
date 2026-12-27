@@ -57,3 +57,32 @@ it('shows a server settings-file error instead of a password form', async () => 
   expect((await screen.findByRole('alert')).textContent).toContain('Settings file is damaged; fix or remove data/settings.json');
   expect(screen.queryByText('Create an admin password')).toBeNull();
 });
+
+it('says a tested key is not saved, keeps it when Kitta signs you out, then saves it and tells other tabs', async () => {
+  const unset = { ...response, settings: { ...response.settings, OPENAI_API_KEY: { configured: false, source: 'unset' as const } } };
+  vi.mocked(api.authStatus).mockResolvedValue({ configured: true, authenticated: true });
+  vi.mocked(api.getSettings).mockResolvedValue(unset);
+  render(<Settings />);
+  const box = () => document.getElementById('setting-OPENAI_API_KEY') as HTMLInputElement;
+  await waitFor(() => expect(box()).toBeTruthy());
+  fireEvent.change(box(), { target: { value: 'test-key' } });
+  expect(screen.getByText('Not saved yet')).toBeTruthy();
+  vi.mocked(api.testSettingProvider).mockResolvedValue({ ok: true, message: 'Key works.' });
+  fireEvent.click(box().parentElement!.querySelectorAll('button')[1]);
+  expect(await screen.findByText(/Key works\. It isn’t saved yet/)).toBeTruthy();
+
+  vi.mocked(api.updateSettings).mockRejectedValueOnce(Object.assign(new Error('Authentication required.'), { status: 401 }));
+  fireEvent.keyDown(box(), { key: 'Enter' });
+  expect((await screen.findByRole('alert')).textContent).toContain('sign in again');
+  vi.mocked(api.login).mockResolvedValue({ authenticated: true });
+  fireEvent.change(screen.getByLabelText('Admin password'), { target: { value: 'long-enough-password' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  await waitFor(() => expect(box()?.value).toBe('test-key'));
+
+  localStorage.removeItem('kitta.settings.changed');
+  vi.mocked(api.updateSettings).mockResolvedValue(response);
+  fireEvent.keyDown(box(), { key: 'Enter' });
+  await waitFor(() => expect(box().value).toBe(''));
+  expect(api.updateSettings).toHaveBeenLastCalledWith({ OPENAI_API_KEY: 'test-key' });
+  expect(localStorage.getItem('kitta.settings.changed')).toBeTruthy();
+});

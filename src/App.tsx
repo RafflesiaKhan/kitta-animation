@@ -16,6 +16,7 @@ import { RUNNING_STAGES, type VectorJob } from '../shared/vector-job';
 import { useRigCharacters } from './useRigCharacters';
 import { STARTERS_3D } from '../shared/people3d';
 import { timelineIn, withScenes, type Studio3D } from '../shared/studio3d';
+import { onSettingsChanged } from './settingsChanged';
 import { SpaceToggle, useSpace, type Space } from './SpaceToggle';
 import { Preview3D } from './Preview3D';
 import { useRooms3D } from './useRooms3D';
@@ -117,10 +118,8 @@ export function App() {
       setTtsProviders(voices);
       if (first && voices.length) setTtsProvider(voices[0]);
     }, () => {});
-    const back = () => health(false); // back from adding a key in Settings
     health(true);
-    window.addEventListener('focus', back);
-    return () => window.removeEventListener('focus', back);
+    return onSettingsChanged(() => health(false));
   }, []);
 
   // Upload state lives here (not in the tab) so it survives switching steps.

@@ -1,5 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { NewRoom3D } from '../../src/NewRoom3D';
+import { useRooms3D } from '../../src/useRooms3D';
 import { SceneSetup3D } from '../../src/SceneSetup3D';
 import { parsePerformance } from '../../shared/performance';
 import { character3DFrom } from '../../shared/people3d';
@@ -67,4 +69,26 @@ it('shows as many people as asked for', () => {
   fireEvent.click(screen.getByRole('button', { name: '1' }));
   expect(screen.getAllByLabelText('Name in the script')).toHaveLength(1);
   expect(screen.queryByText('Use the Spanish lesson sample')).toBeNull();
+});
+
+it('imports the script from a text file', async () => {
+  serve();
+  render(<SceneSetup3D project={empty} rooms={rooms} busy={false} onProject={() => {}} onMake={() => {}} />);
+  fireEvent.change(screen.getByLabelText('Import .txt'), { target: { files: [new File(['[Nina] Hello\r\n[Milo] Hi'], 'script.txt', { type: 'text/plain' })] } });
+  await waitFor(() => expect(script()).toBe('[Nina] Hello\n[Milo] Hi'));
+});
+
+it('turns on Create background when Settings saves a key in another tab', async () => {
+  const offer = { provider: 'openai', model: 'm', available: false, theme: 0, room: .4 };
+  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ rooms: [], making: [], offer: { ...offer } }) })));
+  const Page = () => <NewRoom3D library={useRooms3D(true)} />;
+  render(<Page />);
+  fireEvent.click(screen.getByText('+ New background'));
+  fireEvent.change(screen.getByLabelText('Background name'), { target: { value: 'Office' } });
+  fireEvent.change(screen.getByLabelText('Describe the place'), { target: { value: 'A desk' } });
+  await screen.findByText(/Add your OpenAI key/);
+  offer.available = true;
+  window.dispatchEvent(new StorageEvent('storage', { key: 'kitta.settings.changed' }));
+  await waitFor(() => expect((screen.getByText('Create background') as HTMLButtonElement).disabled).toBe(false));
+  expect((screen.getByLabelText('Describe the place') as HTMLTextAreaElement).value).toBe('A desk');
 });
