@@ -15,7 +15,7 @@ Choose the actors and set. Type or import a UTF-8 text file with one speech per 
 [Narrator] And the mystery was solved.
 ```
 
-- **Silent rehearsal** estimates line lengths without generating speech. **Project recording** uses one audio track. Add a start in seconds such as `[Rafi] [at: 2.505] Hello!` for precise speaker changes. Unmarked boundaries use text length. Only the active actor lip-syncs. Narration leaves the cast silent.
+- **Silent rehearsal** estimates line lengths without generating speech. **Project recording** uses one audio track. Add a start in seconds such as `[Rafi] [at: 2.505] Hello!` for precise speaker changes. Kitta estimates unmarked starts from the pauses in the recording and the length of each line. Only the active actor lip-syncs. Narration leaves the cast silent.
 - **Cast voices** sends the spoken lines to the characters’ configured providers and may incur costs. Visual edits can reuse the previous generated dialogue. A change to spoken text or voice settings regenerates the dialogue.
 - Directions follow relative text position, not measured word times. **Adjust cue timing** overrides a cue with a percentage of the line. **Auto** restores its text position. A cue after the last word or at 100% of the final line extends the rehearsal or generated audio. Recordings have a fixed length, so move that cue earlier. Use `[ac: walk right]` for movement. The camera widens when the actor in close-up crosses the stage. Available poses depend on the character.
 - Save to see the scene, click a line to jump to it, then **Render scene → Download MP4**. Each episode currently supports up to 12 actors, 50 spoken lines and three minutes.
@@ -30,10 +30,10 @@ Use the **2D / 3D** switch at the top of the page. It changes the whole app, and
 
 **Several people, in Projects:**
 
-1. Switch to **3D** and create a project.
-2. In **Characters**, choose someone, change what you like, pick a voice and select **Save character**. Repeat for each person. On a Mac, **Mac voices** are free. ElevenLabs voices are listed by name when its key is in Settings.
-3. In **Episodes**, create and open an episode. Choose a background: **Living room**, **Park** or one you made.
-4. Write one speech per line. For example:
+1. Switch to **3D** and create a project. It opens on **New scene**.
+2. Choose how many people there are, pick each one and name them.
+3. Choose a background: **Living room**, **Park** or one you made. The picture beside the page shows everyone in it.
+4. Write one speech per line, or with two people select **Use the Spanish lesson sample**. For example:
 
 ```
 [Milo] [camera: wide] [ex: happy] [ac: wave] Hey everyone! We just moved into three D.
@@ -42,8 +42,13 @@ Use the **2D / 3D** switch at the top of the page. It changes the whole app, and
 [Milo] [camera: group] [ex: happy] [ac: explain] So, who should we make next?
 ```
 
-5. Set **Scene sound** to **Cast voices** and select **Generate voices & save**.
-6. Watch the preview, then select **Render scene** and **Download MP4**. Keep the page open while it renders.
+5. Choose the sound. **Upload a voiceover** takes one recording with everyone in it; write the script in the same words and order. **Give each person a voice** makes the speech for you. On a Mac, **Mac voices** are free, and ElevenLabs voices are listed by name when its key is in Settings.
+6. Select **Make the scene** and watch the preview. A minute of speech takes about 20 seconds. If someone starts too early or late, add `[at: 12.9]` to that line and select **Save & preview**.
+7. Select **Render scene**, then **Download MP4**. Keep the page open while it renders.
+
+Change someone's hair, clothes, body or voice in **Characters**. The scene stays in **Episodes**, where you can edit the script again.
+
+![New scene page](review/3d/scene-setup.jpg)
 
 `[camera: group]` shows everyone a little closer than `wide`. `[scene: Park]` changes the room. Walking, sitting and other body moves are not available in 3D yet; Kitta tells you when it skips one.
 

@@ -375,3 +375,15 @@ main.animate .timeline { grid-column: 1 / -1; }
 .live-3d, .live-3d canvas { display: block; width: 100%; height: 100%; }
 .tile img, .trigger img { border-radius: var(--r-md); }
 .tile-blank { width: 84px; height: 84px; }
+.scene-setup-page { grid-template-columns: minmax(0, 1fr); max-width: 1440px; }
+.scene-setup { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; align-items: start; min-width: 0; margin: 20px 0; padding: 0; border: 0; }
+.scene-setup > div { display: grid; gap: 24px; min-width: 0; }
+.scene-setup section { min-width: 0; margin: 0; }
+.scene-setup .tabs { flex-wrap: wrap; margin-bottom: 8px; border-radius: 26px; }
+.scene-setup .tiles { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+.scene-setup .tile { min-height: 0; padding: 8px 4px; }
+.scene-setup textarea { width: 100%; margin: 12px 0 0; line-height: 1.55; }
+.scene-setup summary { cursor: pointer; margin: 12px 0; font-weight: 600; }
+.scene-setup > div > .btn { justify-self: start; }
+.scene-setup > aside { position: sticky; top: 12px; min-width: 0; }
+@media (max-width: 900px) { .scene-setup { grid-template-columns: minmax(0, 1fr); } .scene-setup > aside { order: -1; z-index: 1; } }

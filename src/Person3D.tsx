@@ -13,18 +13,24 @@ const ORDER = ['Kit', 'Milo', 'Pip', 'Kai', 'Ira', 'Rohan', 'Baba', 'Mochi'];
 const PEOPLE = [...STARTERS_3D].sort((a, b) => (ORDER.indexOf(a.name) + 1 || 99) - (ORDER.indexOf(b.name) + 1 || 99));
 const PICTURES = PEOPLE.map(({ character }) => ({ character, look: {} }));
 
+/** The ready-made 3D people as pictures to choose from. */
+export function PersonTiles({ selected, onPick }: { selected?: string; onPick: (name: string, character: Character3D) => void }) {
+  const pictures = useThumbs3D(PICTURES);
+  return <div className="tiles">{PEOPLE.map((s, i) => <button type="button" key={s.name} className={`tile${s.name === selected ? ' selected' : ''}`} aria-pressed={s.name === selected} onClick={() => onPick(s.name, s.character)}>
+    {pictures[i] ? <img src={pictures[i]} alt="" width={84} height={84} /> : <span className="tile-blank" />}<span>{s.name}</span></button>)}</div>;
+}
+
 /** Pick a ready-made 3D person, then change only what you want. */
 export function Person3D({ character, selected, portrait = true, onChange, onPick }: {
   character: Character3D; /** The ready-made person this one started from. */ selected?: string; portrait?: boolean; onChange: (character: Character3D) => void; onPick: (name: string, character: Character3D) => void;
 }) {
-  const { person } = character, pictures = useThumbs3D(PICTURES);
+  const { person } = character;
   const change = (changes: Partial<Person>) => onChange({ kind: '3d', person: { ...person, ...changes } });
   const colour = (label: string, value: string, set: (color: string) => void) =>
     <label className="field">{label} <input type="color" value={value} onChange={e => set(e.target.value)} /></label>;
   return <>
     <h2>Pick a character</h2>
-    <div className="tiles">{PEOPLE.map((s, i) => <button type="button" key={s.name} className={`tile${s.name === selected ? ' selected' : ''}`} aria-pressed={s.name === selected} onClick={() => onPick(s.name, s.character)}>
-      {pictures[i] ? <img src={pictures[i]} alt="" width={84} height={84} /> : <span className="tile-blank" />}<span>{s.name}</span></button>)}</div>
+    <PersonTiles selected={selected} onPick={onPick} />
     <div className={portrait ? 'person-3d' : undefined}>
     {portrait && <Suspense fallback={<p role="status">Loading 3D…</p>}><Portrait3D character={character} /></Suspense>}
     <div>

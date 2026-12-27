@@ -27,7 +27,7 @@ interface Props {
 }
 
 /** Side by side, `step` places from the middle, with the outer people slightly nearer the camera. */
-const place3D = (step: number) => ({ x: Math.max(0, Math.min(1, .5 + step * .225)), scale: 1, groundY: step ? .55 : .5, flip: false });
+export const place3D = (step: number) => ({ x: Math.max(0, Math.min(1, .5 + step * .225)), scale: 1, groundY: step ? .55 : .5, flip: false });
 
 function draftFor(project: Project, saved?: Performance): PerformanceInput {
   if (saved) {
@@ -188,7 +188,7 @@ export function PerformanceEditor({ project, rooms3D = [], saved, preview, busy,
         {source === 'voices' && lines.some(l => !l.actor) && <select aria-label="Narrator voice" value={draft.narratorId} onChange={e => update({ narratorId: e.target.value })}>
           <option value="">Narrator voice</option>{project.characters?.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select>}
       </div>
-      <small>{source === 'recording' ? 'Import a voiceover in Assets. Add [at: 2.45] to mark a line start in seconds. Missing starts are estimated.'
+      <small>{source === 'recording' ? 'Import a voiceover in Assets. Add [at: 2.45] to mark a line start in seconds. Missing starts are estimated from the pauses.'
         : source === 'voices' ? 'Saving sends dialogue to configured voice providers and may cost credits. Visual edits reuse unchanged speech.'
         : 'Estimated pacing with silent mouths. Add audio for lip sync.'}</small>
       {!!problem && !!script && <p role="alert" className="error">{problem}</p>}

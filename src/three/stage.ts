@@ -22,14 +22,31 @@ function pose(actor: Actor, build: number, timeline: Timeline, ms: number, idleO
     const arm = bones[side + 'UpperArm'].quaternion, down = -new Vector3(s, 0, 0).applyQuaternion(arm).y, k = Math.max(0, Math.min(1, (down - .7) / .2));
     arm.premultiply(new Quaternion().setFromAxisAngle(Z, -s * k * (.17 - .12 * Math.max(0, build))));
   }
-  // "celebrate" borrows the arms-out movement of "shrug": lift both arms up as well.
   const { gesture, gestureProgress: p } = source(ms);
+  const raised = Math.max(0, Math.min(1, p / .2, (1 - p) / .2)), t = raised * raised * (3 - 2 * raised); // in and out of a gesture
+  // "celebrate" borrows the arms-out movement of "shrug": lift both arms up as well.
   if (gesture === 'celebrate') {
-    const t = Math.max(0, Math.min(1, p / .2, (1 - p) / .2)), lift = t * t * (3 - 2 * t) * 1.05;
+    const lift = t * 1.05;
     for (const [side, s] of [['left', 1], ['right', -1]] as const) bones[side + 'UpperArm'].quaternion.premultiply(new Quaternion().setFromAxisAngle(Z, s * lift));
   }
   bones.hips.position.copy(actor.hips).add(new Vector3(...pose.hips));
+  if (gesture === 'think') handToChin(actor, t);
   actor.face(faceWeights(source, ms));
+}
+
+/** Bends the right arm until the knuckles rest under the chin, whatever the person's size. `t` is how far along. */
+function handToChin({ root, bones }: Actor, t: number) {
+  const arm = [bones.rightLowerArm, bones.rightUpperArm], before = arm.map(b => b.quaternion.clone());
+  const joint = new Vector3(), knuckles = new Vector3(), chin = new Vector3(), above = new Quaternion();
+  for (let i = 0; i < 12; i++) for (const bone of arm) {
+    root.updateWorldMatrix(true, true);
+    bones.head.localToWorld(chin.set(-.015, -.075, .125));
+    bones.rightMiddleProximal.getWorldPosition(knuckles).sub(bone.getWorldPosition(joint)).normalize();
+    bone.parent!.getWorldQuaternion(above);
+    const turn = new Quaternion().setFromUnitVectors(knuckles, chin.sub(joint).normalize());
+    bone.quaternion.premultiply(above).premultiply(turn).premultiply(above.invert());
+  }
+  arm.forEach((bone, i) => bone.quaternion.copy(before[i].slerp(bone.quaternion.clone(), t)));
 }
 
 function setUp(canvas: HTMLCanvasElement, width: number, height: number) {

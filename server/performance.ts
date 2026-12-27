@@ -8,7 +8,7 @@ import { motionFraming } from '../shared/types';
 import { isRigMove, canDraw, legacyExpression, legacyGesture } from '../shared/catalog';
 import { SIT_TRANSITION_MS } from '../shared/types';
 import { TRANSITION_MS } from '../shared/timeline';
-import { concatWithGaps, normalizeAudio, MAX_AUDIO_MS, AudioError } from './audio';
+import { concatWithGaps, normalizeAudio, speechParts, MAX_AUDIO_MS, AudioError } from './audio';
 import { ensureVoiceStudio } from './launch';
 import { runRhubarb } from './rhubarb';
 import { libraryCharacter, MissingSceneCharacterError } from './scene';
@@ -130,8 +130,8 @@ export async function buildPerformance(input: PerformanceInput, project: Project
       const wav = await normalizeAudio(file, randomUUID());
       path = scratch = wav.path;
       durationMs = wav.durationMs;
-      spans = recordingSpans(lines, durationMs);
-      if (lines.slice(1).some(l => l.start === undefined)) warnings.add('Speaker boundaries are estimated. Add [at: seconds] to each line to correct them.');
+      spans = recordingSpans(lines, durationMs, await speechParts(wav.path));
+      if (lines.slice(1).some(l => l.start === undefined)) warnings.add('Line starts are estimated from the pauses and the length of each line. If one is off, add its start in seconds, for example [at: 2.5].');
       for (const cue of trailing) warnings.add('“' + cue.phrase + '” starts at the end of the recording. Move it earlier to fit.');
       for (const actor of cast) {
         const marks = actorMarks(actor, lines, spans, Infinity);

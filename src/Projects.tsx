@@ -7,6 +7,7 @@ import { SpaceToggle, useSpace } from './SpaceToggle';
 import { ScenePlayer } from './ScenePreview';
 import { PerformanceEditor } from './PerformanceEditor';
 import { NewRoom3D } from './NewRoom3D';
+import { SceneSetup3D } from './SceneSetup3D';
 import { useRooms3D } from './useRooms3D';
 import { roomChoices } from '../shared/rooms3d';
 import { renameProjectPicture, savePerformance } from './api';
@@ -49,7 +50,7 @@ export function Projects() {
   function open(next: Project) {
     setProject(next);
     setCharacters([]);
-    setTab('Overview');
+    setTab(next.style !== '3d' ? 'Overview' : next.episodes.length ? 'Episodes' : 'New scene');
   }
 
   function showCharacters() {
@@ -180,7 +181,7 @@ export function Projects() {
           if (project) void run(async () => { setProjects(await listProjects()); setProject(undefined); });
         }} />
       </header>
-      <main>
+      <main className={project && tab === 'New scene' ? 'scene-setup-page' : undefined}>
         <section className="panel">
           {error && <p className="error" role="alert">{error}</p>}
           {!project ? <>
@@ -200,16 +201,18 @@ export function Projects() {
             <p>Visual style {{ svg: 'SVG', ai: 'AI', '3d': '3D' }[project.style]}</p>
             {project.premise && <p>{project.premise}</p>}
             <nav className="project-tabs" aria-label="Project workspace">
-              {['Overview', 'Characters', 'Assets', 'Episodes'].map(item => <button className={tab === item ? 'btn' : 'btn secondary'} key={item} disabled={busy}
+              {[project.style === '3d' ? 'New scene' : 'Overview', 'Characters', 'Assets', 'Episodes'].map(item => <button className={tab === item ? 'btn' : 'btn secondary'} key={item} disabled={busy}
                 aria-pressed={tab === item} onClick={() => item === 'Characters' ? showCharacters() : setTab(item)}>{item}</button>)}
             </nav>
             {tab === 'Overview' && <>
               <h3>Start with your cast</h3>
-              <p>{project.style === '3d' ? 'Choose a ready-made 3D person in Characters and change what you like. Then write a script in Episodes.' : project.style === 'svg'
+              <p>{project.style === 'svg'
                 ? 'Customize a reusable SVG starter in Characters.'
                 : 'Use an existing painted character from the saved library in Characters.'}</p>
               <button className="btn secondary" disabled={busy} onClick={showCharacters}>Open character editor</button>
             </>}
+            {tab === 'New scene' && <SceneSetup3D project={project} rooms={rooms3D} busy={busy} onProject={setProject}
+              onMake={make => void run(async () => openEpisode(project.id, await make()))} />}
             {tab === 'Characters' && <ProjectCharacters project={project} library={characters} busy={busy}
               onSave={(input, id) => run(async () => {
                 const saved = await saveProjectCharacter(project.id, input, id);

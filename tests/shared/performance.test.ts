@@ -53,3 +53,15 @@ it('supports explicit recording boundaries, and reports malformed direction befo
     expect(() => parsePerformance(text, cast)).toThrow();
   }
 });
+
+it('starts recorded lines at the pauses, and keeps the starts someone typed', () => {
+  const cast = ['Ana', 'Ben'].map(id => ({ id, name: id, x: .5, scale: 1, groundY: 1, flip: false }));
+  // Ana pauses inside her first line; Ben's answer is short.
+  const speech = [[200, 2000], [2300, 4200], [5000, 5600], [6400, 9000]].map(([startMs, endMs]) => ({ startMs, endMs }));
+  const script = '[Ana] Let us try this next phrase together, nice and slow, please.\n[Ben] Okay then.\n[Ana] Perfect, your accent was really very good today.';
+  expect(recordingSpans(parsePerformance(script, cast), 9500, speech).map(s => s.startMs)).toEqual([0, 4920, 6320]);
+  const typed = recordingSpans(parsePerformance(script.replace('[Ben]', '[Ben] [at: 4.5]'), cast), 9500, speech);
+  expect(typed.map(s => s.startMs)).toEqual([0, 4500, 6320]);
+  // One long stretch of speech says nothing about turns, so it falls back to the length of each line.
+  expect(recordingSpans(parsePerformance(script, cast), 9500, [{ startMs: 0, endMs: 9500 }])).toEqual(recordingSpans(parsePerformance(script, cast), 9500));
+});

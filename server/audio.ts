@@ -51,6 +51,27 @@ export async function withSpeechWav<T>(wavPath: string, fn: (path: string) => Pr
   }
 }
 
+/** The stretches of speech in a recording, split at pauses of 0.2 seconds or more. */
+export async function speechParts(path: string): Promise<{ startMs: number; endMs: number }[]> {
+  const { stdout } = await run('ffmpeg', ['-v', 'error', '-i', path, '-vn', '-ac', '1', '-ar', '8000', '-f', 's16le', '-'], { encoding: 'buffer', maxBuffer: 32 * 1024 * 1024 });
+  const STEP = 10, size = 80; // 10 ms at 8 kHz
+  const loud = Array.from({ length: Math.floor(stdout.length / 2 / size) }, (_, i) => {
+    let sum = 0;
+    for (let k = 0; k < size; k++) sum += stdout.readInt16LE((i * size + k) * 2) ** 2;
+    return Math.sqrt(sum / size);
+  });
+  const sorted = [...loud].sort((a, b) => a - b), at = (share: number) => sorted[Math.floor((sorted.length - 1) * share)] ?? 0;
+  const voice = Math.max(at(.95) * .03, Math.min(at(.05) * 2, at(.95) * .2)); // quieter than this is a pause, also with background noise
+  const parts: { startMs: number; endMs: number }[] = [];
+  loud.forEach((level, i) => {
+    if (level <= voice) return;
+    const last = parts.at(-1), startMs = i * STEP;
+    if (last && startMs - last.endMs < 200) last.endMs = startMs + STEP;
+    else parts.push({ startMs, endMs: startMs + STEP });
+  });
+  return parts.filter(p => p.endMs - p.startMs >= 80); // clicks and breaths
+}
+
 /**
  * Joins WAV clips with silence between them. An optional minimum duration adds trailing silence after the speech.
  * spans[i] is where clip i sits in the joined audio.

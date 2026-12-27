@@ -56,6 +56,20 @@ export function LiveScene3D({ studio, rooms, timeline, audioRef, aspect }: { stu
   return <>{error && <p role="alert">{error}</p>}<div className="live-3d" ref={box} role="img" aria-label="3D preview" /></>;
 }
 
+/** People standing in a place, breathing, before there is a script. */
+export function Cast3D({ scene }: { scene: Scene }) {
+  const { box, stage, error } = useStage(canvas => openScene(canvas, scene, 960, 540), []);
+  useEffect(() => {
+    if (!stage) return;
+    stage.update(scene);
+    let raf = 0;
+    const tick = () => { stage.draw(performance.now() % scene.durationMs); raf = requestAnimationFrame(tick); };
+    tick();
+    return () => cancelAnimationFrame(raf);
+  }, [stage, scene]);
+  return <>{error && <p role="alert">{error}</p>}<div className="stage-3d" ref={box} role="img" aria-label="Your people in the background" /></>;
+}
+
 export function Portrait3D({ character }: { character: Character3D }) {
   const { box, stage, error } = useStage(canvas => openPortrait(canvas, 420 * sharpness(), 560 * sharpness()), []);
   const [turn, setTurn] = useState(0);

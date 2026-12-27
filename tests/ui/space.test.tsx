@@ -11,7 +11,7 @@ import type { Timeline } from '../../shared/types';
 vi.mock('../../src/api');
 // jsdom has no WebGL; the drawing itself is checked in the browser.
 let shown: { studio: Studio3D; rooms: Room3D[]; timeline: Timeline | null } | undefined;
-vi.mock('../../src/three/Scene3D', () => ({ default: () => null, Portrait3D: () => null, LiveScene3D: (props: NonNullable<typeof shown>) => { shown = props; return null; } }));
+vi.mock('../../src/three/Scene3D', () => ({ default: () => null, Portrait3D: () => null, Cast3D: () => null, LiveScene3D: (props: NonNullable<typeof shown>) => { shown = props; return null; } }));
 vi.mock('../../src/three/thumbs', () => ({ thumbs: () => ['data:,'] }));
 beforeEach(() => { localStorage.clear(); sessionStorage.clear(); shown = undefined; });
 afterEach(() => { cleanup(); vi.resetAllMocks(); localStorage.clear(); });
