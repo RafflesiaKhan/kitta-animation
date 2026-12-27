@@ -90,7 +90,8 @@ export function parsePerformance(script: string, cast: CastMember[], pictures: P
         const picture = matchScene(unquoteSceneName(value), pictures);
         line.scene = typeof picture === 'string' ? fail(picture) : picture;
       } else if (command === 'camera') {
-        line.camera = key(value) === 'wide' ? 'wide' : lookup(value);
+        // A cast member called Group keeps their name.
+        line.camera = key(value) === 'wide' || (key(value) === 'group' && !names.has('group')) ? key(value) : lookup(value);
       } else if (command === 'at') {
         if (!/^\d{1,3}(\.\d{1,3})?$/.test(value)) fail('Use a recording start in seconds, e.g. [at: 2.5].');
         line.start = Math.round(Number(value) * 1000);
@@ -136,8 +137,38 @@ export function parsePerformance(script: string, cast: CastMember[], pictures: P
   return lines;
 }
 
-/** Recording boundaries may be explicit. Interpolate only the gaps between anchors. */
-export function recordingSpans(lines: ScriptLine[], durationMs: number): Span[] {
+/**
+ * Where each line starts, given the stretches of speech in a recording. Lines change at pauses; longer pauses and
+ * a steady speaking speed are likelier. Undefined when there are too few pauses to tell.
+ */
+function startsAtPauses(weights: number[], speech: Span[]): number[] | undefined {
+  const n = weights.length, m = speech.length;
+  if (m < n) return;
+  const said = [0];
+  for (const s of speech) said.push(said.at(-1)! + s.endMs - s.startMs);
+  const speed = said[m] / weights.reduce((sum, w) => sum + w, 0);
+  const pause = (k: number) => Math.log(Math.max(50, speech[k].startMs - speech[k - 1].endMs) / 400);
+  // cost[k]: the best split of the lines so far, ending just before stretch k.
+  let cost = Array<number>(m + 1).fill(Infinity);
+  cost[0] = 0;
+  const from: number[][] = [];
+  for (const weight of weights) {
+    const next = Array<number>(m + 1).fill(Infinity), back = Array<number>(m + 1).fill(0);
+    for (let end = 1; end <= m; end++) for (let k = 0; k < end; k++) {
+      const off = Math.log((said[end] - said[k]) / (speed * weight));
+      const total = cost[k] + off * off * Math.min(12, Math.sqrt(weight)) - (end < m ? pause(end) : 0);
+      if (total < next[end]) { next[end] = total; back[end] = k; }
+    }
+    from.push(back);
+    cost = next;
+  }
+  const starts: number[] = [];
+  for (let i = n - 1, end = m; i >= 0; i--) starts.unshift(speech[end = from[i][end]].startMs);
+  return starts;
+}
+
+/** Recording boundaries may be explicit. Find the ones between them at pauses in `speech`, or else estimate. */
+export function recordingSpans(lines: ScriptLine[], durationMs: number, speech: Span[] = []): Span[] {
   const starts = lines.map(l => l.start);
   starts[0] ??= 0;
   starts.push(durationMs);
@@ -147,6 +178,12 @@ export function recordingSpans(lines: ScriptLine[], durationMs: number): Span[] 
     const room = starts[j]! - starts[i]!;
     if (room < (j - i) * 50) throw new ScriptError('Recording starts must increase and fit inside the audio.');
     const weights = lines.slice(i, j).map(l => Math.max(4, l.text.length));
+    const heard = startsAtPauses(weights, speech.filter(s => s.endMs > starts[i]! + 100 && s.startMs < starts[j]! - 100));
+    if (heard) {
+      for (let k = i + 1; k < j; k++) starts[k] = Math.max(starts[k - 1]! + 50, heard[k - i] - 80); // just before the first sound
+      i = j;
+      continue;
+    }
     const total = weights.reduce((sum, w) => sum + w, 0);
     let used = 0;
     for (let k = i + 1; k < j; k++) {
@@ -175,6 +212,8 @@ export function performanceTracks(cast: CastMember[], lines: ScriptLine[], spans
         .map(c => ({ ...c, startMs: Math.max(s.startMs, c.startMs), endMs: Math.min(s.endMs, c.endMs) }))) };
   });
   const wide = { name: 'Wide', zoom: 1, focusX: .5, focusY: .5 };
+  /** Everyone, a little closer. */
+  const group = { name: 'Group', zoom: 1.2, focusX: .5, focusY: .55 };
   const shots: Shot[] = [{ ...wide, startMs: 0 }];
   let focused: string | undefined;
   lines.forEach((line, i) => {
@@ -194,7 +233,7 @@ export function performanceTracks(cast: CastMember[], lines: ScriptLine[], spans
     const actor = moving ? undefined : cast[index];
     const shot = actor ? { name: actor.name, zoom: 1.65,
       focusX: pose?.stageX ?? actor.x,
-      focusY: Math.max(0, actor.groundY - actor.scale * (seated ? .36 : .48)) } : wide;
+      focusY: Math.max(0, actor.groundY - actor.scale * (seated ? .36 : .48)) } : !moving && focused === 'group' ? group : wide;
     if (!startMs) shots.length = 0;
     shots.push({ ...shot, startMs });
   });

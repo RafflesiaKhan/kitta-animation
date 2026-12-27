@@ -1,18 +1,25 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { STARTERS } from '../shared/character/starters';
 import type { Project, ProjectCharacter, ProjectCharacterInput, ProjectVoice } from '../shared/projects';
-import { isArt, isSvgRig, isVector, type AnyCharacter, type ArtCharacter } from '../shared/types';
+import { is3D, isArt, isSvgRig, isVector, type AnyCharacter, type ArtCharacter } from '../shared/types';
 import { rigOptions } from '../shared/svg-rig';
 import { useRigCharacters } from './useRigCharacters';
-import { DEFAULT_SPEAKER, TTS_PROVIDERS, TTS_PROVIDER_NAMES } from '../shared/voices';
+import { STARTERS_3D } from '../shared/people3d';
+import { Person3D } from './Person3D';
+import { VoiceFields } from './VoiceFields';
 import { CharacterStep } from './steps/CharacterStep';
+
+const blank = (project: Project): AnyCharacter | undefined =>
+  project.style === '3d' ? STARTERS_3D[0].character : project.style === 'svg' ? STARTERS.kit : undefined;
 
 export function ProjectCharacters({ project, library, busy, onSave }: {
   project: Project; library: ArtCharacter[]; busy: boolean;
   onSave: (input: ProjectCharacterInput, id?: string) => Promise<Project | undefined>;
 }) {
   const [selectedId, setSelectedId] = useState('');
-  const [character, setCharacter] = useState<AnyCharacter | undefined>(() => project.style === 'svg' ? STARTERS.kit : undefined);
+  const [character, setCharacter] = useState<AnyCharacter | undefined>(() => blank(project));
+  const nameField = useRef<HTMLInputElement>(null);
+  const [picked, setPicked] = useState<string | undefined>(STARTERS_3D[0].name);
   const rigs = useRigCharacters(made => setCharacter(made));
   const selected = project.characters?.find(item => item.id === selectedId);
   // a saved library reference: an AI character in AI projects, a reference-made SVG one (with its options) in SVG projects
@@ -24,15 +31,16 @@ export function ProjectCharacters({ project, library, busy, onSave }: {
   function edit(item?: ProjectCharacter) {
     setSelectedId(item?.id ?? '');
     const saved = item?.character;
-    if (!saved) setCharacter(project.style === 'svg' ? STARTERS.kit : undefined);
+    if (!saved) setCharacter(blank(project));
     else setCharacter('artId' in saved ? fromRef(saved) : saved);
+    setPicked(saved ? undefined : STARTERS_3D[0].name);
   }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!character || busy || isVector(character)) return; // vector characters aren't offered in projects yet
     const data = new FormData(event.currentTarget);
     const saved = await onSave({
-      name: String(data.get('name')), anchorY: Number(data.get('anchorY')),
+      name: String(data.get('name')), anchorY: is3D(character) ? 1 : Number(data.get('anchorY')),
       character: isArt(character) ? { artId: character.id } : isSvgRig(character) ? { artId: character.id, ...rigOptions(character) } : character,
       voice: { provider: data.get('provider') as ProjectVoice['provider'], voice: String(data.get('voice')),
         engine: String(data.get('engine')), speaker: String(data.get('speaker')), variability: data.get('variability') as ProjectVoice['variability'] },
@@ -47,20 +55,21 @@ export function ProjectCharacters({ project, library, busy, onSave }: {
     {project.style === 'ai' && !busy && library.length === 0 && <p className="hint">No painted characters in the saved library.</p>}
     <form key={selectedId} className="project-form" onSubmit={submit}>
       <fieldset className="project-character-fields" disabled={busy}>
-        <CharacterStep projectStyle={project.style} character={character} onChange={setCharacter} library={library} busy={busy} rigs={rigs} />
+        {character && is3D(character) ? <Person3D character={character} selected={picked} onChange={setCharacter} onPick={(name, next) => {
+          setCharacter(next);
+          setPicked(name);
+          // Offer the ready-made name, but keep one the user typed.
+          const field = nameField.current;
+          if (field && (!field.value || STARTERS_3D.some(s => s.name === field.value))) field.value = name;
+        }} />
+          : project.style !== '3d' && <CharacterStep projectStyle={project.style} character={character} onChange={setCharacter} library={library} busy={busy} rigs={rigs} />}
         <div className="fields">
-          <label className="field">Character name <input name="name" required maxLength={100} defaultValue={selected?.name} /></label>
-          <label className="field">Character ground anchor <input type="number" name="anchorY" min="0" max="1" step="0.01" required defaultValue={selected?.anchorY ?? 1} /></label>
+          <label className="field">Character name <input ref={nameField} name="name" required maxLength={100} defaultValue={selected?.name ?? (project.style === '3d' ? STARTERS_3D[0].name : undefined)} /></label>
+          {project.style !== '3d' && <label className="field">Character ground anchor <input type="number" name="anchorY" min="0" max="1" step="0.01" required defaultValue={selected?.anchorY ?? 1} /></label>}
         </div>
-        <p className="hint">0 is the top of the character box and 1 is its bottom. SVG artwork can extend beyond that box. Set where the anchor meets the stage in each episode.</p>
+        {project.style !== '3d' && <p className="hint">0 is the top of the character box and 1 is its bottom. SVG artwork can extend beyond that box. Set where the anchor meets the stage in each episode.</p>}
         <h3>Default voice</h3>
-        <div className="fields">
-          <label className="field">Provider <select name="provider" defaultValue={selected?.voice.provider ?? 'voicestudio'}>{TTS_PROVIDERS.map(value => <option key={value} value={value}>{TTS_PROVIDER_NAMES[value]}</option>)}</select></label>
-          <label className="field">Voice <input name="voice" required maxLength={100} defaultValue={selected?.voice.voice ?? 'default'} /></label>
-          <label className="field">Engine <input name="engine" maxLength={100} defaultValue={selected?.voice.engine ?? ''} /></label>
-          <label className="field">Speaker <input name="speaker" maxLength={100} defaultValue={selected?.voice.speaker ?? DEFAULT_SPEAKER} /></label>
-          <label className="field">Delivery <select name="variability" defaultValue={selected?.voice.variability ?? 'steady'}><option value="steady">Steady</option><option value="varied">Varied</option></select></label>
-        </div>
+        <VoiceFields saved={selected?.voice} preferMac={project.style === '3d'} />
         <button className="btn" disabled={busy || !character}>Save character</button>
       </fieldset>
     </form>

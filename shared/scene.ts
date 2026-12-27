@@ -1,5 +1,5 @@
 import type { RigOptions } from './svg-rig';
-import type { ActionMark, AnyCharacter, CharacterConfig, Expression, Gesture, Line, MouthCue, Timeline } from './types';
+import type { ActionMark, AnyCharacter, Character3D, CharacterConfig, Expression, Gesture, Line, MouthCue, Timeline } from './types';
 import { EXPRESSIONS } from './types';
 import { actionFor } from './actions';
 import { addAction, addExpression, marksFromLines } from './marks';
@@ -20,9 +20,9 @@ export interface SceneSource { title: string; background: string; actors: SceneA
 
 export interface SceneActor { id: string; character: AnyCharacter; anchorY?: number; groundY?: number; x: number; scale: number; flip?: boolean; idleOffsetMs: number; timeline: Timeline }
 export interface Shot { startMs: number; name: string; zoom: number; focusX: number; focusY: number }
-export interface Scene { scenes?: import("./scenes").SceneCut[]; pictures?: Record<string, string>; title: string; audioId: string; durationMs: number; background: string; actors: SceneActor[]; shots: Shot[] } // background is a data URI
+export interface Scene { /** Drawn by the 3D stage; `background` and scene cuts are then room ids. */ space?: '3d'; /** The made ones among those rooms. */ rooms?: import("./rooms3d").Room3D[]; scenes?: import("./scenes").SceneCut[]; pictures?: Record<string, string>; title: string; audioId: string; durationMs: number; background: string; actors: SceneActor[]; shots: Shot[] } // background is a data URI
 
-export type SavedActor = Omit<SceneActor, 'character'> & { character: CharacterConfig | CharacterRef };
+export type SavedActor = Omit<SceneActor, 'character'> & { character: CharacterConfig | CharacterRef | Character3D };
 export type SavedScene = Omit<Scene, 'actors'> & { actors: SavedActor[] };
 
 const validLine = (source: SceneSource, line: number) => Number.isInteger(line) && line >= 0 && line < source.lines.length;

@@ -42,15 +42,19 @@ function unpremultiply(px: Buffer) {
   }
 }
 
+/** ffmpeg settings for video with transparency. */
+export const SEE_THROUGH = {
+  mov: ['-c:v', 'prores_ks', '-profile:v', '4444', '-pix_fmt', 'yuva444p10le', '-c:a', 'pcm_s16le'],
+  webm: ['-c:v', 'libvpx-vp9', '-pix_fmt', 'yuva420p', '-c:a', 'libopus'],
+};
+
 /** Pipes rasterized frames into ffmpeg. `keyAt(i)` names a frame's state so identical consecutive frames are rasterized once. */
 async function encodeFrames(
   [w, h]: [number, number], format: ExportFormat, audioPath: string | undefined, outPath: string, total: number,
   keyAt: (i: number) => string, svgAt: (i: number) => string, onProgress?: (frame: number, total: number) => void,
 ): Promise<void> {
-  const codec = format.transparent && format.container === 'mov'
-    ? ['-c:v', 'prores_ks', '-profile:v', '4444', '-pix_fmt', 'yuva444p10le', '-c:a', 'pcm_s16le']
-    : format.transparent
-    ? ['-c:v', 'libvpx-vp9', '-pix_fmt', 'yuva420p', '-c:a', 'libopus']
+  const codec = format.transparent
+    ? SEE_THROUGH[format.container ?? 'webm']
     : ['-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-movflags', '+faststart'];
   const ff = spawn('ffmpeg', [
     '-y', '-loglevel', 'error',

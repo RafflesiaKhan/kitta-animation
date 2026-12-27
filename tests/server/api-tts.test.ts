@@ -30,6 +30,13 @@ describe('POST /api/tts', () => {
     rmSync(join('data/audio', `${r.body.audioId}.wav`), { force: true });
   }, 30000);
 
+  it('matches [scene: …] to the built-in rooms in 3D', async () => {
+    generateContent.mockResolvedValue(speech);
+    const r = await request(app).post('/api/tts').send({ space: '3d', lines: [L('Hi there'), L('[scene: Park] Outside now')] }).expect(200);
+    expect(r.body.scenes).toEqual([{ id: 'park', name: 'Park', startMs: r.body.lines[1].startMs }]);
+    rmSync(join('data/audio', `${r.body.audioId}.wav`), { force: true });
+  }, 30000);
+
   it('rejects an empty line with its 1-based number', async () => {
     const r = await request(app).post('/api/tts').send({ lines: [L('ok'), L('   ')] });
     expect(r.status).toBe(400);

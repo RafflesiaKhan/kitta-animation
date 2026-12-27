@@ -4,7 +4,7 @@ import type { Expression, Gesture, MouthCue, Timeline } from './types';
 import type { TtsProvider } from './voices';
 import type { Performance, Span } from './performance';
 
-export type ProjectStyle = 'svg' | 'ai';
+export type ProjectStyle = 'svg' | 'ai' | '3d';
 
 export interface MediaAsset {
   libraryBackgroundId?: string;
@@ -36,7 +36,8 @@ export interface ProjectScene extends Omit<SavedScene, 'audioId' | 'background' 
 }
 
 export interface ProjectVoice {
-  provider: TtsProvider;
+  /** mac: the voices built into macOS (free, offline). */
+  provider: TtsProvider | 'mac';
   voice: string;
   engine: string;
   speaker: string;

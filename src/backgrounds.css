@@ -17,3 +17,4 @@
 .room-thumb:hover,.room-thumb[aria-pressed=true] { border-color:var(--accent); }
 .room-thumb span { color:var(--accent); font-weight:600; }
 .room-library img { width:100%; aspect-ratio:16/9; object-fit:cover; }
+.room-library .room-reference { width:auto; max-width:min(320px,100%); max-height:200px; aspect-ratio:auto; object-fit:contain; border-radius:var(--r-md); }

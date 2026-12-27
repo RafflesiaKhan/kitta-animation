@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { closeSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
-import { Router, type Request, type Response } from 'express';
+import { raw, Router, type Request, type Response } from 'express';
 import multer from 'multer';
 import type { Episode, EpisodeScene, EpisodeSceneInput, MediaAsset, Project, ProjectCharacterInput, ProjectScene, ProjectVoice } from '../shared/projects';
 import type { Scene } from '../shared/scene';
@@ -24,6 +24,11 @@ import { rigOptions } from '../shared/svg-rig';
 import { actionFor } from '../shared/actions';
 import { ScriptError } from '../shared/performance';
 import { buildPerformance } from './performance';
+import { character3DFrom } from '../shared/people3d';
+import { roomChoices } from '../shared/rooms3d';
+import { listRooms3D } from './rooms3d';
+import { macVoices } from './mac-voice';
+import { finishRender3D, startRender3D, takeFrames, Render3DError } from './render3d';
 
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const mediaTypes: Record<string, MediaAsset['kind']> = {
@@ -98,13 +103,17 @@ function characterInput(body: unknown, style: Project['style']): ProjectCharacte
   const { anchorY, voice, character } = body;
   const name = clean(body.name, 100);
   if (!name || !inRange(anchorY, 0, 1) || !object(voice) || !object(character)) return;
-  const provider = TTS_PROVIDERS.find(value => value === voice.provider);
+  const provider = voice.provider === 'mac' ? 'mac' : TTS_PROVIDERS.find(value => value === voice.provider);
   const variability = voice.variability;
   if (!provider || (variability !== 'steady' && variability !== 'varied')) return;
   const voiceName = clean(voice.voice, 100);
   if (!voiceName || typeof voice.engine !== 'string' || typeof voice.speaker !== 'string') return;
   const defaults = { name, anchorY, voice: { provider, voice: voiceName, engine: clean(voice.engine, 100), speaker: clean(voice.speaker, 100), variability } } as const;
   if (style === 'ai') return idString(character.artId) ? { ...defaults, character: { artId: character.artId } } : undefined;
+  if (style === '3d') {
+    const made = character3DFrom(character);
+    return made && { ...defaults, character: made };
+  }
   // SVG projects take the built-in starters or a reference-made SVG character from the library, with its per-use options
   if (character.artId !== undefined) return idString(character.artId) ? { ...defaults, character: { artId: character.artId, ...rigOptions(character) } } : undefined;
   const bodyStyle = BODY_STYLES.find(s => s === character.bodyStyle);
@@ -139,8 +148,8 @@ function episodeSceneInput(body: unknown): EpisodeSceneInput | undefined {
 }
 
 export function projectRoutes(root = resolve('data/projects'), {
-  backgroundsDir = 'data/backgrounds', loadSample = () => loadScene('first-scene'), audioDir = AUDIO_DIR,
-}: { backgroundsDir?: string; loadSample?: () => Promise<Scene | null>; audioDir?: string } = {}) {
+  backgroundsDir = 'data/backgrounds', rooms3dDir = undefined, loadSample = () => loadScene('first-scene'), audioDir = AUDIO_DIR,
+}: { backgroundsDir?: string; rooms3dDir?: string; loadSample?: () => Promise<Scene | null>; audioDir?: string } = {}) {
   const router = Router();
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 100 * 1024 * 1024, files: 1 } });
   const dir = (id: string) => join(root, id);
@@ -152,7 +161,7 @@ export function projectRoutes(root = resolve('data/projects'), {
     const project = JSON.parse(readFileSync(jsonPath(id), 'utf8')) as Project;
     if (!project || project.id !== id || typeof project.name !== 'string' || typeof project.premise !== 'string'
       || !Array.isArray(project.assets) || !Array.isArray(project.episodes)
-      || (project.style !== undefined && project.style !== 'svg' && project.style !== 'ai')) return;
+      || (project.style !== undefined && project.style !== 'svg' && project.style !== 'ai' && project.style !== '3d')) return;
     return { ...project, style: project.style ?? 'svg' };
   };
   const save = (project: Project) => {
@@ -212,11 +221,12 @@ export function projectRoutes(root = resolve('data/projects'), {
     const name = clean(req.body?.name, 100);
     if (!name) return res.status(400).json({ error: 'Enter a project name.' });
     const style = req.body?.style;
-    if (style !== 'svg' && style !== 'ai') return res.status(400).json({ error: 'Choose SVG or AI for this project.' });
+    if (style !== 'svg' && style !== 'ai' && style !== '3d') return res.status(400).json({ error: 'Choose SVG, AI or 3D for this project.' });
     const project: Project = { id: randomUUID(), name, style, createdAt: new Date().toISOString(), premise: clean(req.body?.premise, 2000), assets: [], episodes: [] };
     save(project);
     res.status(201).json(project);
   });
+  router.get('/mac-voices', async (_req, res) => { res.json({ voices: await macVoices() }); });
   router.get('/:id', (req, res) => {
     const project = read(req.params.id);
     if (!project) return res.status(404).json({ error: 'Project not found.' });
@@ -359,6 +369,17 @@ export function projectRoutes(root = resolve('data/projects'), {
   const readProjectScene = async (project: Project, episode: Episode) => {
     const record = episode.projectScene;
     if (!record) return;
+    if ('space' in record && record.space === '3d') {
+      const { title, durationMs, actors, shots, scenes, space, backgroundAssetId: background } = record;
+      const silent = record.performance?.source === 'silent';
+      const audio = project.assets.find(asset => asset.id === record.audioAssetId);
+      const audioPath = !silent && audio?.kind === 'audio' ? assetPath(project, audio) : undefined;
+      if (!silent && !audioPath) return;
+      const scene = await hydrateScene({ space, title, durationMs, actors, shots, background, audioId: audioPath ? audio!.id : '', ...(scenes ? { scenes } : {}) });
+      const used = new Set([background, ...(scenes ?? []).map(s => s.id)]);
+      scene.rooms = listRooms3D(rooms3dDir).filter(r => used.has(r.id));
+      return { scene, audioPath, audioUrl: audioPath ? '/api/projects/' + project.id + '/assets/' + audio!.id : null };
+    }
     const set = backgroundFor(project, record.backgroundAssetId);
     if (!set && 'scenes' in record && record.scenes?.length) {
       const room = record.scenes.find(cut => cut.id === record.backgroundAssetId)
@@ -411,15 +432,19 @@ export function projectRoutes(root = resolve('data/projects'), {
       return res.status(409).json({ error: 'Create a new episode to direct a script.' });
     if (building.has(episode.id) || req.body?.revision !== (old?.id ?? null))
       return res.status(409).json({ error: 'Episode changed or busy. Load the latest version before saving.' });
-    const set = backgroundFor(project, req.body?.input?.backgroundAssetId);
-    if (!set) throw new ScriptError('Choose an image or SVG from this project.');
+    const in3D = project.style === '3d';
+    const set = in3D ? undefined : backgroundFor(project, req.body?.input?.backgroundAssetId);
+    // A deleted background keeps working in the episode that already uses it.
+    const rooms = in3D ? roomChoices(listRooms3D(rooms3dDir), old?.backgroundAssetId) : [];
+    if (in3D ? !rooms.some(r => r.id === req.body?.input?.backgroundAssetId) : !set)
+      throw new ScriptError(in3D ? 'Choose a 3D background.' : 'Choose an image or SVG from this project.');
     building.add(episode.id);
     try {
-      await setImage(set);
+      if (set) await setImage(set);
       const { record, media, usedIds } = await buildPerformance(req.body.input, project, episode, id => {
         const asset = project.assets.find(a => a.id === id);
         return asset?.kind === 'audio' ? assetPath(project, asset) : undefined;
-      }, async room => { await scenePicture(project, room); });
+      }, async room => { if (!in3D) await scenePicture(project, room); }, rooms);
       const latest = read(project.id);
       const target = episodeFor(latest, episode.id);
       if (!latest || !target) return res.status(404).json({ error: 'Episode not found.' });
@@ -447,6 +472,7 @@ export function projectRoutes(root = resolve('data/projects'), {
     let project = read(req.params.id);
     let episode = episodeFor(project, req.params.episodeId);
     if (!project || !episode) return res.status(404).json({ error: 'Episode not found.' });
+    if (project.style === '3d') return res.status(400).json({ error: 'Write a script to direct a 3D scene.' });
     const input = episodeSceneInput(req.body);
     const cast = input && project.characters?.find(item => item.id === input.characterId);
     if (!input || !cast) return res.status(400).json({ error: 'Choose a project character and valid performance and placement settings.' });
@@ -536,6 +562,7 @@ export function projectRoutes(root = resolve('data/projects'), {
     const episode = episodeFor(project, req.params.episodeId);
     const loaded = project && episode && await readProjectScene(project, episode);
     if (!loaded) return res.status(404).json({ error: 'Saved scene or media not found.' });
+    if (loaded.scene.space === '3d') return res.status(409).json({ error: 'Render 3D scenes from the Projects page.' });
     const temp = mkdtempSync(join(tmpdir(), 'kitta-project-render-'));
     const outPath = join(temp, 'scene.mp4');
     try {
@@ -550,7 +577,25 @@ export function projectRoutes(root = resolve('data/projects'), {
     }
   });
 
+  // The browser draws 3D frames (it has the graphics card) and sends them here in order; ffmpeg adds the sound.
+  router.post('/:id/episodes/:episodeId/render3d', async (req, res) => {
+    const project = read(req.params.id);
+    const episode = episodeFor(project, req.params.episodeId);
+    const loaded = project && episode && await readProjectScene(project, episode);
+    if (!loaded || loaded.scene.space !== '3d') return res.status(404).json({ error: 'Saved 3D scene not found.' });
+    res.status(201).json({ ...startRender3D(loaded.scene.durationMs, loaded.audioPath), scene: loaded.scene });
+  });
+  router.post('/render3d/:renderId/frames', raw({ type: 'image/jpeg', limit: '64mb' }), async (req, res) => {
+    await takeFrames(req.params.renderId as string, Number(req.query.first), String(req.query.sizes), req.body);
+    res.status(204).end();
+  });
+  router.post('/render3d/:renderId/finish', async (req, res, next) => {
+    const { path, cleanup } = await finishRender3D(req.params.renderId);
+    res.download(path, basename(path), error => { cleanup(); if (error) next(error); });
+  });
+
   router.use((error: unknown, _req: unknown, res: import('express').Response, next: import('express').NextFunction) => {
+    if (error instanceof Render3DError) return res.status(error.status).json({ error: error.message });
     if (error instanceof ScriptError) return res.status(400).json({ error: error.message });
     if (error instanceof SetError) return res.status(409).json({ error: error.message });
     if (error instanceof MissingSceneCharacterError) return res.status(409).json({ error: error.message });

@@ -1,6 +1,6 @@
 import { actionsForLibrary, LEGACY_ACTION_IDS } from './actions';
 import { SVG_RIG_EXPRESSIONS, SVG_RIG_GESTURES, type SvgRigExpression, type SvgRigGesture } from './svg-rig';
-import { ART_ACTIONS, EXPRESSIONS, isArt, isSvgRig, isVector, type AnyCharacter, type Expression } from './types';
+import { ART_ACTIONS, EXPRESSIONS, is3D, isArt, isSvgRig, isVector, type AnyCharacter, type Expression } from './types';
 
 export type AnyExpression = SvgRigExpression;
 export const ALL_EXPRESSIONS: readonly AnyExpression[] = SVG_RIG_EXPRESSIONS;
@@ -55,5 +55,5 @@ export function canDraw(c: AnyCharacter): { expressions: Set<string>; gestures: 
       return a.needs.every(need => capabilities.has(need));
     }).map(a => a.name);
   }
-  return { expressions: new Set(EXPRESSIONS), gestures: new Set(drawable), body: new Set(isArt(c) || isVector(c) ? ['walk', 'run', 'tiptoe'] : ['walk','run','tiptoe','sit']) };
+  return { expressions: new Set(EXPRESSIONS), gestures: new Set(drawable), body: new Set(is3D(c) ? [] : isArt(c) || isVector(c) ? ['walk', 'run', 'tiptoe'] : ['walk','run','tiptoe','sit']) };
 }

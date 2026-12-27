@@ -159,6 +159,8 @@ input[type=file]::file-selector-button:hover { background: var(--accent-tint); }
 .stage { position: relative; aspect-ratio: 16 / 9; background: var(--white); border-radius: var(--r-md); display: flex; align-items: center; justify-content: center; overflow: hidden; }
 .stage > svg { height: 100%; width: auto; }
 /* Portrait export previews should remain reviewable beside the configuration panel. */
+/* 2D draws its own circle. */
+.stage.circle:has(.live-3d) { border-radius: 50%; }
 main.export > .preview .stage { max-height: min(72vh, 760px); }
 main.export > .preview .stage.portrait { width: min(100%, 420px); margin-inline: auto; }
 .background-panel { min-width: 0; }
@@ -359,3 +361,29 @@ main.animate .timeline { grid-column: 1 / -1; }
 .scene-cut:focus-within { outline: 2px solid #287766; }
 .scene-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding-left: 96px; font-size: 13px; }
 .scene-tools select { max-width: 100%; }
+.person-3d { display: grid; grid-template-columns: minmax(160px, 260px) minmax(0, 1fr); gap: 24px; align-items: start; }
+.person-3d canvas { display: block; width: 100%; height: auto; border-radius: var(--r-md); }
+.person-3d summary { cursor: pointer; margin: 8px 0 12px; }
+.person-3d-checks { display: flex; flex-wrap: wrap; gap: 14px; }
+@media (max-width: 700px) { .person-3d { grid-template-columns: minmax(0, 1fr); } }
+
+.space-toggle { margin-left: auto; display: flex; padding: 3px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--charcoal); }
+.space-toggle + .usage { margin-left: 0; }
+.space-toggle button { min-width: 44px; height: 34px; border: 0; border-radius: 999px; background: none; color: var(--taupe); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.space-toggle button[aria-pressed="true"] { background: var(--accent); color: var(--white); }
+.space-toggle button:disabled { cursor: default; opacity: .6; }
+.live-3d, .live-3d canvas { display: block; width: 100%; height: 100%; }
+.tile img, .trigger img { border-radius: var(--r-md); }
+.tile-blank { width: 84px; height: 84px; }
+.scene-setup-page { grid-template-columns: minmax(0, 1fr); max-width: 1440px; }
+.scene-setup { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; align-items: start; min-width: 0; margin: 20px 0; padding: 0; border: 0; }
+.scene-setup > div { display: grid; gap: 24px; min-width: 0; }
+.scene-setup section { min-width: 0; margin: 0; }
+.scene-setup .tabs { flex-wrap: wrap; margin-bottom: 8px; border-radius: 26px; }
+.scene-setup .tiles { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+.scene-setup .tile { min-height: 0; padding: 8px 4px; }
+.scene-setup textarea { width: 100%; margin: 12px 0 0; line-height: 1.55; }
+.scene-setup summary { cursor: pointer; margin: 12px 0; font-weight: 600; }
+.scene-setup > div > .btn { justify-self: start; }
+.scene-setup > aside { position: sticky; top: 12px; min-width: 0; }
+@media (max-width: 900px) { .scene-setup { grid-template-columns: minmax(0, 1fr); } .scene-setup > aside { order: -1; z-index: 1; } }

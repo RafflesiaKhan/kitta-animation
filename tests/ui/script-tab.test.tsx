@@ -45,10 +45,10 @@ it('expression dropdown lists EXPRESSIONS', async () => {
 it('shows the notice and disables Generate when gemini is not configured', async () => {
   vi.mocked(api.health).mockResolvedValue({ rhubarb: true, gemini: false });
   await open();
-  expect(screen.getByText('Add GEMINI_API_KEY, OPENAI_API_KEY, ELEVENLABS_API_KEY or VOICESTUDIO_URL to .env to generate voices.')).toBeTruthy();
+  expect(screen.getByText(/To speak with Gemini, add your Gemini key/)).toBeTruthy();
   const gen = screen.getByRole('button', { name: 'Generate voice' }) as HTMLButtonElement;
   expect(gen.disabled).toBe(true);
-  expect(gen.title).toBe('Needs GEMINI_API_KEY, OPENAI_API_KEY, ELEVENLABS_API_KEY or VOICESTUDIO_URL');
+  expect(gen.title).toBe('To speak with Gemini, add your Gemini key');
 });
 
 it('delivery note input is capped at 200 characters', async () => {

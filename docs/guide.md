@@ -15,10 +15,44 @@ Choose the actors and set. Type or import a UTF-8 text file with one speech per 
 [Narrator] And the mystery was solved.
 ```
 
-- **Silent rehearsal** estimates line lengths without generating speech. **Project recording** uses one audio track. Add a start in seconds such as `[Rafi] [at: 2.505] Hello!` for precise speaker changes. Unmarked boundaries use text length. Only the active actor lip-syncs. Narration leaves the cast silent.
+- **Silent rehearsal** estimates line lengths without generating speech. **Project recording** uses one audio track. Add a start in seconds such as `[Rafi] [at: 2.505] Hello!` for precise speaker changes. Kitta estimates unmarked starts from the pauses in the recording and the length of each line. Only the active actor lip-syncs. Narration leaves the cast silent.
 - **Cast voices** sends the spoken lines to the characters’ configured providers and may incur costs. Visual edits can reuse the previous generated dialogue. A change to spoken text or voice settings regenerates the dialogue.
 - Directions follow relative text position, not measured word times. **Adjust cue timing** overrides a cue with a percentage of the line. **Auto** restores its text position. A cue after the last word or at 100% of the final line extends the rehearsal or generated audio. Recordings have a fixed length, so move that cue earlier. Use `[ac: walk right]` for movement. The camera widens when the actor in close-up crosses the stage. Available poses depend on the character.
 - Save to see the scene, click a line to jump to it, then **Render scene → Download MP4**. Each episode currently supports up to 12 actors, 50 spoken lines and three minutes.
+
+## 3D videos
+
+Use the **2D / 3D** switch at the top of the page. It changes the whole app, and Kitta remembers it.
+
+**One person, in Character Studio.** The steps are the same as in 2D. Choose someone, add a voiceover, then pick the room, camera, expressions and actions in **Animate** and export an MP4. Your 2D characters, backgrounds and body moves are kept for when you switch back. **Circle** has see-through corners and saves as WebM or MOV. A see-through video of only the character is 2D only.
+
+**Make your own background.** In **Animate**, or in a 3D project's **Assets**, select **+ New background**, name it and describe the place. You can also add a **Reference picture**: AI follows its furniture, colours and light in Kitta's simple cartoon style, so it won't be an exact copy. The picture is sent to OpenAI or Anthropic with your request, and Kitta doesn't save it. AI builds the place from simple 3D shapes with your OpenAI or Anthropic key, then looks at a picture of it and improves it, up to 4 tries in total. Kitta shows the estimated cost of each try first. Keep Kitta open while it works, because the open page draws the picture AI looks at. When it is ready, it appears next to **Living room** and **Park** in Character Studio and every 3D project. **Change** makes a changed copy and keeps the old one. **Delete** removes it from the list; saved scenes that use it keep it.
+
+**Several people, in Projects:**
+
+1. Switch to **3D** and create a project. It opens on **New scene**.
+2. Choose how many people there are, pick each one and name them.
+3. Choose a background: **Living room**, **Park** or one you made. The picture beside the page shows everyone in it.
+4. Write one speech per line, select **Import .txt** to load it from a file, or with two people select **Use the Spanish lesson sample**. For example:
+
+```
+[Milo] [camera: wide] [ex: happy] [ac: wave] Hey everyone! We just moved into three D.
+[Ira] [camera: Ira] [ex: happy] [ac: explain] Same style, same us. Just a little more grown up.
+[Walter] [camera: Walter] [ex: surprised] And I was made from one sentence!
+[Milo] [camera: group] [ex: happy] [ac: explain] So, who should we make next?
+```
+
+5. Choose the sound. **Upload a voiceover** takes one recording with everyone in it; write the script in the same words and order. **Give each person a voice** makes the speech for you. On a Mac, **Mac voices** are free, and ElevenLabs voices are listed by name when its key is in Settings.
+6. Select **Make the scene** and watch the preview. A minute of speech takes about 20 seconds. If someone starts too early or late, add `[at: 12.9]` to that line and select **Save & preview**.
+7. Select **Render scene**, then **Download MP4**. Keep the page open while it renders.
+
+Change someone's hair, clothes, body or voice in **Characters**. The scene stays in **Episodes**, where you can edit the script again.
+
+![New scene page](review/3d/scene-setup.jpg)
+
+`[camera: group]` shows everyone a little closer than `wide`. `[scene: Park]` changes the room. Walking, sitting and other body moves are not available in 3D yet; Kitta tells you when it skips one.
+
+Your browser draws the 3D pictures, so it needs WebGL (hardware acceleration).
 
 ## Setup
 

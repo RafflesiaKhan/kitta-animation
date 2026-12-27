@@ -8,11 +8,15 @@ import { motionFraming } from '../shared/types';
 import { isRigMove, canDraw, legacyExpression, legacyGesture } from '../shared/catalog';
 import { SIT_TRANSITION_MS } from '../shared/types';
 import { TRANSITION_MS } from '../shared/timeline';
-import { concatWithGaps, normalizeAudio, MAX_AUDIO_MS, AudioError } from './audio';
+import { concatWithGaps, normalizeAudio, speechParts, MAX_AUDIO_MS, AudioError } from './audio';
 import { ensureVoiceStudio } from './launch';
 import { runRhubarb } from './rhubarb';
 import { libraryCharacter, MissingSceneCharacterError } from './scene';
+import { macVoices, speakMac } from './mac-voice';
 import { speakLine, ttsProviders } from './speech';
+
+// 3D scenes breathe a little between lines and hold the last picture.
+const GAP_3D = 300, HOLD_3D = 900;
 
 const fraction = (n: unknown) => typeof n === 'number' && n >= 0 && n <= 1;
 function validate(input: PerformanceInput, project: Project): PerformanceInput {
@@ -40,10 +44,11 @@ function validate(input: PerformanceInput, project: Project): PerformanceInput {
 
 /** Resolve only server-owned assets. Do not write to the project until every stage succeeds. */
 export async function buildPerformance(input: PerformanceInput, project: Project, episode: Episode,
-  audioPath: (id: string) => string | undefined, checkScene?: (picture: import("../shared/scenes").Picture) => Promise<void>) {
+  audioPath: (id: string) => string | undefined, checkScene?: (picture: import("../shared/scenes").Picture) => Promise<void>, rooms3D: import("../shared/scenes").Picture[] = []) {
   const draft = validate(input, project);
   const { cast, source, recordingId } = draft;
-  const lines = parsePerformance(draft.script, cast, project.assets.filter(a => a.kind === 'image' || a.kind === 'svg'));
+  const in3D = project.style === '3d';
+  const lines = parsePerformance(draft.script, cast, in3D ? rooms3D : project.assets.filter(a => a.kind === 'image' || a.kind === 'svg'));
   const rooms = new Map(lines.flatMap(l => l.scene ? [[l.scene.id, l.scene] as const] : []));
   for (const room of rooms.values()) await checkScene?.(room);
   const character = (id: string) => project.characters!.find(c => c.id === id)!;
@@ -63,11 +68,14 @@ export async function buildPerformance(input: PerformanceInput, project: Project
         warnings.add(prefix + (fallback && caps.gestures.has(fallback) ? ' uses ' + fallback + '.' : ' is unavailable.'));
       }
       if ('body' in exact && isRigMove(exact.body.state) && !caps.body.has(exact.body.state))
-        warnings.add(prefix + ('fallback' in exact.body ? ' uses celebrate.' : ' requires a reference SVG character.'));
+        warnings.add(prefix + ('fallback' in exact.body ? ' uses celebrate.' : in3D ? ' is not available in 3D yet.' : ' requires a reference SVG character.'));
       if ('body' in exact && ['sit', 'stand'].includes(exact.body.state) && !caps.body.has('sit'))
-        warnings.add(prefix + ' needs a seated rig.');
+        warnings.add(prefix + (in3D ? ' is not available in 3D yet.' : ' needs a seated rig.'));
+      if (in3D && 'body' in exact && ['walk', 'run', 'tiptoe'].includes(exact.body.state)) warnings.add(prefix + ' is not available in 3D yet.');
     }
   }
+  // Skip moves the 3D body can't do, so nobody slides across the floor. A long-form jump still becomes a celebration.
+  if (in3D) for (const line of lines) line.cues = line.cues.filter(c => !('body' in c.exact!) || 'fallback' in c.exact.body);
   if (source !== 'recording' && lines.some(l => l.start !== undefined)) throw new ScriptError('[at: seconds] is for recordings only.');
   if (source === 'voices' && lines.some(l => !l.actor) && !draft.narratorId) throw new ScriptError('Choose a voice for [Narrator].');
   const speech = source === 'voices' ? lines.map(l => ({ text: l.text, voice: character(l.actor ?? draft.narratorId).voice })) : [];
@@ -86,7 +94,7 @@ export async function buildPerformance(input: PerformanceInput, project: Project
   let spans: Span[];
   const trailing = lines.at(-1)!.cues.filter(c => c.at === 1);
   // Measure unclipped marks. Leave a frame after movement and time to see the new face.
-  const minimum = (timing: Span[]) => Math.max(0, ...cast.map(actor => {
+  const minimum = (timing: Span[]) => Math.max(in3D && source !== 'recording' ? timing.at(-1)!.endMs + HOLD_3D : 0, ...cast.map(actor => {
     const marks = actorMarks(actor, lines, timing, Infinity);
     const last = marks.body?.at(-1);
     const stand = last && (last.state === 'sit' || (source !== 'recording' && isRigMove(last.state)))
@@ -111,7 +119,7 @@ export async function buildPerformance(input: PerformanceInput, project: Project
       spans = lines.map(l => {
         const startMs = cursor;
         const endMs = startMs + Math.max(1100, l.text.length * 75);
-        cursor = endMs + 250;
+        cursor = endMs + (in3D ? GAP_3D : 250);
         return { startMs, endMs };
       });
       durationMs = Math.max(cursor, minimum(spans));
@@ -122,8 +130,8 @@ export async function buildPerformance(input: PerformanceInput, project: Project
       const wav = await normalizeAudio(file, randomUUID());
       path = scratch = wav.path;
       durationMs = wav.durationMs;
-      spans = recordingSpans(lines, durationMs);
-      if (lines.slice(1).some(l => l.start === undefined)) warnings.add('Speaker boundaries are estimated. Add [at: seconds] to each line to correct them.');
+      spans = recordingSpans(lines, durationMs, await speechParts(wav.path));
+      if (lines.slice(1).some(l => l.start === undefined)) warnings.add('Line starts are estimated from the pauses and the length of each line. If one is off, add its start in seconds, for example [at: 2.5].');
       for (const cue of trailing) warnings.add('“' + cue.phrase + '” starts at the end of the recording. Move it earlier to fit.');
       for (const actor of cast) {
         const marks = actorMarks(actor, lines, spans, Infinity);
@@ -155,6 +163,10 @@ export async function buildPerformance(input: PerformanceInput, project: Project
         throw new ScriptError('Estimated dialogue exceeds three minutes even at twice rehearsal speed. Shorten the script.');
       const providers = ttsProviders();
       for (const { voice } of speech) {
+        if (voice.provider === 'mac') {
+          if (!(await macVoices()).some(v => v.id === voice.voice)) throw new ScriptError('Choose a Mac voice installed on this computer.');
+          continue;
+        }
         if (!providers.includes(voice.provider)) throw new ScriptError('Set up ' + voice.provider + ' in Settings or choose another voice for this cast.');
         if (voice.engine && !/^[\w.-]{1,64}$/.test(voice.engine)) throw new ScriptError('Invalid voice engine.');
       }
@@ -163,10 +175,10 @@ export async function buildPerformance(input: PerformanceInput, project: Project
       async function* clips() {
         for (const { text, voice } of speech) {
           const { provider, engine, ...options } = voice;
-          yield speakLine(provider, { ...options, text, expression: 'neutral', gesture: 'none' }, engine || undefined);
+          yield provider === 'mac' ? speakMac(text, voice.voice) : speakLine(provider, { ...options, text, expression: 'neutral', gesture: 'none' }, engine || undefined);
         }
       }
-      const wav = await concatWithGaps(clips(), 250, minimum);
+      const wav = await concatWithGaps(clips(), in3D ? GAP_3D : 250, minimum);
       path = scratch = wav.path;
       spans = wav.spans;
       durationMs = wav.durationMs;
@@ -178,8 +190,14 @@ export async function buildPerformance(input: PerformanceInput, project: Project
     }
     const cues = path && lines.some(l => l.actor) ? await runRhubarb(path, lines.map(l => l.text).join(' ')) : [];
     const { tracks, shots } = performanceTracks(cast, lines, spans, durationMs, cues, draft.followSpeaker);
+    // A 3D gesture that opens a line lasts as long as the line, so hands don't drop mid-sentence.
+    if (in3D) for (const { lines: own, marks } of tracks) for (const [i, action] of marks!.actions.entries()) {
+      const line = own.find(l => Math.abs(l.startMs - action.startMs) < 2);
+      if (line) action.endMs = Math.max(action.endMs, Math.min(line.endMs, marks!.actions[i + 1]?.startMs ?? durationMs));
+    }
     const scenes = lines.flatMap((line, i) => line.scene ? [{ ...line.scene, startMs: i ? spans[i].startMs : 0 }] : []);
     const record: ProjectScene = {
+      ...(in3D ? { space: '3d' as const } : {}),
       ...(scenes.length ? { scenes } : {}),
       id: randomUUID(), audioAssetId, title: episode.title, durationMs, shots, backgroundAssetId: draft.backgroundAssetId,
       performance: { ...draft, spans, audioKey, warnings: [...warnings] },
