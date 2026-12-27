@@ -1,6 +1,6 @@
 # 3D in Kitta: characters, backgrounds and videos
 
-**Status:** 27 December 2026. 3D people, two rooms, scripts, voices and export are built into Projects (steps 2 to 4, without the AI parts). Making a character from a photo or description comes next. See [how to use it](../docs/guide.md#3d-videos).
+**Status:** 27 December 2026. 3D people, two rooms, scripts, voices and export are built into Kitta behind a 2D / 3D switch (steps 2 to 4, without the AI parts). Making a character from a photo or description comes next. See [how to use it](../docs/guide.md#3d-videos).
 **Reads with:** [avatar-studio-plan.md](avatar-studio-plan.md) and [background-plan.md](background-plan.md).
 
 ## 1. The goal

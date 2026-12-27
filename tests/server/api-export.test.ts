@@ -25,6 +25,15 @@ beforeAll(() => {
 afterAll(() => { rmSync(wav, { force: true }); made.forEach((f) => rmSync(join('data', 'exports', f), { force: true })); });
 
 describe('export API', () => {
+  it('starts a 3D video for a saved voiceover', async () => {
+    const app = createApp();
+    await request(app).post('/api/export3d').send({ audioId: '22222222-2222-4222-8222-222222222222', durationMs: 600 }).expect(404);
+    await request(app).post('/api/export3d').send({ audioId: id, durationMs: 1e9 }).expect(400);
+    const { body: job } = await request(app).post('/api/export3d').send({ audioId: id, durationMs: 600 }).expect(201);
+    expect(job).toEqual({ id: expect.any(String), total: 18 });
+    await request(app).post(`/api/projects/render3d/${job.id}/finish`).expect(400); // the browser must send its frames first
+  });
+
   it('404s an unknown audioId and 400s bad bodies', async () => {
     const app = createApp();
     await request(app).post('/api/export').send({ ...body, audioId: '22222222-2222-4222-8222-222222222222' }).expect(404, { error: 'Audio not found' });

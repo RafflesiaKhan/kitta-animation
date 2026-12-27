@@ -2,8 +2,11 @@ import { ScenesLane } from './ScenesLane';
 import { NewAction } from './NewAction';
 import { BodyLane, placeBody } from './BodyLane';
 import { useEffect, useMemo, useRef, useState, type DragEvent, type PointerEvent, type RefObject } from 'react';
-import { EXPRESSIONS, isArt, isSvgRig, isVector } from '../../shared/types';
-import { DEFAULT_COMPOSITION, type BackgroundRecord, type ActionMark, type AnyCharacter, type FrameState, type Marks, type StudioComposition, type Timeline } from '../../shared/types';
+import type { ReactNode } from 'react';
+import { ROOMS_3D } from '../../shared/people3d';
+import { useThumbs3D } from '../useThumbs3D';
+import { EXPRESSIONS, is3D, isArt, isSvgRig, isVector } from '../../shared/types';
+import { DEFAULT_COMPOSITION, type BackgroundRecord, type ActionMark, type AnyCharacter, type Expression, type FrameState, type Gesture, type Marks, type StudioComposition, type Timeline } from '../../shared/types';
 import { ALL_EXPRESSIONS, ALL_GESTURES, type AnyExpression } from '../../shared/catalog';
 import { isDeletedAction, missingActions, actionsForLibrary, LEGACY_ACTION_IDS, parseActions, replaceActions, type Action as LibraryAction } from '../../shared/actions';
 import { CharacterView } from '../../shared/character/CharacterView';
@@ -22,6 +25,8 @@ interface Props {
   onMarks: (edit: (m: Marks) => Marks) => void; // applied to the marks as they are then, so quick edits never undo each other
   composition?: StudioComposition;
   onComposition?: (composition: StudioComposition) => void;
+  /** Replaces the background panel (3D has rooms instead of pictures). */
+  background?: ReactNode;
 }
 
 type ActionId = ActionMark['gesture'];
@@ -37,22 +42,23 @@ const pct = (ms: number, total: number) => `${(100 * ms) / total}%`;
 const said = (text: string) => text.replace(/\[[^\]]*\]|<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim(); // words only, no pause or cue tags
 
 /** A palette tile: the user's own character showing that expression, or caught early in that action. */
-export function Tile({ character, kind, value, label, disabled, reason, onAdd }: { character: AnyCharacter; kind: Kind; value: AnyExpression | ActionId; label?: string; disabled?: boolean; reason?: string; onAdd?: () => void }) {
+export function Tile({ character, kind, value, label, disabled, reason, onAdd, picture }: { /** A ready picture, for characters that aren't drawn as SVG. */ picture?: string; character: AnyCharacter; kind: Kind; value: AnyExpression | ActionId; label?: string; disabled?: boolean; reason?: string; onAdd?: () => void }) {
   const frame = kind === 'expression' ? { ...STILL, expression: value as AnyExpression } : { ...STILL, gesture: value as ActionId, gestureProgress: 0.25 };
+  const drawing = picture ? <img src={picture} alt="" width={56} height={56} draggable={false} /> : <CharacterView config={character} frame={frame} width={56} height={56} />;
   if (!onAdd) return <figure className="expression">
-    <CharacterView config={character} frame={frame} width={56} height={56} />
+    {drawing}
     <figcaption>{label ?? name(value)}</figcaption>
   </figure>;
   return (
     <button className="trigger" disabled={disabled} draggable={!disabled} aria-label={`Add ${label ?? name(value)}`} title={reason ?? `Drag onto the timeline, or click to add at the playhead`}
       onDragStart={(e) => e.dataTransfer.setData('text/plain', `${kind}:${value}`)} onClick={onAdd}>
-      <CharacterView config={character} frame={frame} width={56} height={56} />
+      {drawing}
       <span>{label ?? name(value)}</span>
     </button>
   );
 }
 
-export function AnimateStep({ character, timeline, audioUrl, audioRef, onMarks, onScenes, composition = DEFAULT_COMPOSITION, onComposition = () => {} }: Props) {
+export function AnimateStep({ character, timeline, audioUrl, audioRef, onMarks, onScenes, composition = DEFAULT_COMPOSITION, onComposition = () => {}, background }: Props) {
   const [palette,setPalette] = useState<HTMLDivElement|null>(null);
   const [now, setNow] = useState(0);
   const [wave, setWave] = useState<number[] | null>(null);
@@ -79,15 +85,18 @@ export function AnimateStep({ character, timeline, audioUrl, audioRef, onMarks, 
     }).catch(() => {});
   };
   useEffect(refresh, []);
-  const rig = isSvgRig(character);
+  const rig = isSvgRig(character), in3D = is3D(character);
   const paletteExpressions = rig ? ALL_EXPRESSIONS : EXPRESSIONS;
-  const paletteActions = isVector(character) ? library.filter((a) => a.name !== 'none' && a.name !== 'starterWalk') : library.filter((a) => (a.name === 'starterWalk' && !isArt(character)) || LEGACY_ACTION_IDS.includes(a.name as typeof LEGACY_ACTION_IDS[number]));
+  const paletteActions = isVector(character) ? library.filter((a) => a.name !== 'none' && a.name !== 'starterWalk') : library.filter((a) => (a.name === 'starterWalk' && !isArt(character) && !in3D) || LEGACY_ACTION_IDS.includes(a.name as typeof LEGACY_ACTION_IDS[number]));
 
   const rigActions = rig ? [...ALL_GESTURES,...library.filter(a=>a.supports.includes('svg-rig')).map(a=>a.name)] : [];
   const startX = composition.placement.x;
   const body = useMemo(() => placeBody(marks?.body ?? [], startX), [marks?.body, startX]);
 
-  const backgroundPanel = <BackgroundPanel onPictures={setBackgrounds} character={character} composition={composition} onComposition={onComposition} />;
+  const looks = in3D ? [...paletteExpressions.map(x => ({ expression: x as Expression })), ...paletteActions.map(a => ({ gesture: a.name as Gesture }))] : [];
+  const pictures = useThumbs3D(is3D(character) ? looks.map(look => ({ character, look })) : []);
+
+  const backgroundPanel = background ?? <BackgroundPanel onPictures={setBackgrounds} character={character} composition={composition} onComposition={onComposition} />;
 
   // The playhead follows the audio clock.
   useEffect(() => {
@@ -192,21 +201,21 @@ export function AnimateStep({ character, timeline, audioUrl, audioRef, onMarks, 
         <h2>Animate</h2>
         <h3>Expressions</h3>
         <div className="triggers">
-          {paletteExpressions.map((x) => <Tile key={x} character={character} kind="expression" value={x} label={x} onAdd={() => add('expression', x, at())} />)}
+          {paletteExpressions.map((x, i) => <Tile key={x} picture={pictures[i]} character={character} kind="expression" value={x} label={x} onAdd={() => add('expression', x, at())} />)}
         </div>
         <h3>Actions</h3>
         <div className="triggers">
-          {rig ? rigActions.map((id) => <Tile key={id} character={character} kind="action" value={id} label={ALL_GESTURES.includes(id)?id:name(id, library)} onAdd={() => add('action', id, at())} />) : paletteActions.map((a) => {
+          {rig ? rigActions.map((id) => <Tile key={id} character={character} kind="action" value={id} label={ALL_GESTURES.includes(id)?id:name(id, library)} onAdd={() => add('action', id, at())} />) : paletteActions.map((a, i) => {
             const capabilities = isVector(character) ? new Set(character.capabilities ?? []) : new Set<string>();
             const missing = a.needs.filter((need) => !capabilities.has(need));
             const reason = !a.supports.includes('vector') ? 'Only available on a reference SVG character' : missing.length ? `Needs ${missing.join(', ')}, which this character does not have` : undefined;
-            return <Tile key={a.name} character={character} kind="action" value={a.name} label={a.name === 'starterWalk' ? 'Walk in place' : a.label} disabled={!!reason} reason={reason} onAdd={() => !reason && add('action', a.name, at())} />;
+            return <Tile key={a.name} picture={pictures[paletteExpressions.length + i]} character={character} kind="action" value={a.name} label={a.name === 'starterWalk' ? 'Walk in place' : a.label} disabled={!!reason} reason={reason} onAdd={() => !reason && add('action', a.name, at())} />;
           })}
         </div>
-        <NewAction character={character} refresh={refresh}/>
-        {!rig && library.some(a=>a.supports.includes('svg-rig')) && <p className="hint">Reference SVG only · {library.filter(a=>a.supports.includes('svg-rig')).map(a=>a.label).join(', ')}</p>}
-        <h3>Body moves</h3>
-        <div ref={setPalette}/>
+        {!in3D && <NewAction character={character} refresh={refresh}/>}
+        {!rig && !in3D && library.some(a=>a.supports.includes('svg-rig')) && <p className="hint">Reference SVG only · {library.filter(a=>a.supports.includes('svg-rig')).map(a=>a.label).join(', ')}</p>}
+        {!in3D && <><h3>Body moves</h3>
+        <div ref={setPalette}/></>}
         <p className="hint">Drag onto the timeline, or click to add at the playhead.</p>
       </section>
       <section className="panel timeline" data-testid="tracks">
@@ -240,8 +249,8 @@ export function AnimateStep({ character, timeline, audioUrl, audioRef, onMarks, 
               {marks.actions.map((a, i) => block('action', i, a.startMs, a.endMs, isDeletedAction(a.gesture) ? a.gesture + ' (unavailable)' : name(a.gesture)))}
             </div>
           </div>
-          {!!timeline.scenes?.length && onScenes && <ScenesLane cuts={timeline.scenes} pictures={backgrounds} total={total} change={onScenes}/>}
-          <BodyLane palette={palette} character={character} body={body} startX={startX} total={total} onMarks={onMarks} at={at} seek={seek}/>
+          {!!timeline.scenes?.length && onScenes && <ScenesLane cuts={timeline.scenes} pictures={in3D ? ROOMS_3D : backgrounds} total={total} change={onScenes}/>}
+          {!in3D && <BodyLane palette={palette} character={character} body={body} startX={startX} total={total} onMarks={onMarks} at={at} seek={seek}/>}
           <div className="playhead-area" aria-hidden><div className="playhead" style={{ left: pct(Math.min(now, total), total) }} /></div>
         </div>
       </section>

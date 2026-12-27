@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import type { Episode, EpisodeScene, EpisodeSceneInput, Project, ProjectScenePreview, ProjectStyle } from '../shared/projects';
 import { EXPRESSIONS, GESTURES, type ArtCharacter } from '../shared/types';
 import { ProjectCharacters } from './ProjectCharacters';
+import { SpaceToggle, useSpace } from './SpaceToggle';
 import { ScenePlayer } from './ScenePreview';
 import { PerformanceEditor } from './PerformanceEditor';
 import { renameProjectPicture, savePerformance } from './api';
@@ -10,6 +11,7 @@ import { createEpisode, createProject, getEpisodeScene, getProject, importProjec
   listProjectCharacters, listProjects, renderEpisodeScene, saveEpisodeScene, saveFirstScene, saveProjectCharacter } from './api';
 
 export function Projects() {
+  const [space, setSpace] = useSpace();
   const [projects, setProjects] = useState<Project[]>([]);
   const [project, setProject] = useState<Project>();
   const [episode, setEpisode] = useState<Episode>();
@@ -159,6 +161,7 @@ export function Projects() {
     </div>;
   }
 
+  const mine = projects.filter(p => (p.style === '3d') === (space === '3d'));
   return (
     <div className="app">
       <header>
@@ -167,19 +170,25 @@ export function Projects() {
         {project && <button className="pill" disabled={busy} onClick={() => void run(async () => {
           setProjects(await listProjects()); setProject(undefined);
         })}>All projects</button>}
+        <SpaceToggle space={project ? project.style === '3d' ? '3d' : '2d' : space} disabled={busy} onChange={next => {
+          setSpace(next);
+          // A project keeps its own style, so go back to the list for the other one.
+          if (project) void run(async () => { setProjects(await listProjects()); setProject(undefined); });
+        }} />
       </header>
       <main>
         <section className="panel">
           {error && <p className="error" role="alert">{error}</p>}
           {!project ? <>
-            <h2>Create a cartoon project</h2>
+            <h2>Create a {space === '3d' ? '3D' : 'cartoon'} project</h2>
             <p>Build a cast and a world you can bring back in every episode.</p>
             <form className="project-form" onSubmit={event => submit(event, async data => {
               open(await createProject({ name: String(data.get('name')), premise: String(data.get('premise')), style: data.get('style') as ProjectStyle }));
             })}>
               <label className="field">Project name <input name="name" required maxLength={100} /></label>
               <label className="field">Series premise <textarea name="premise" maxLength={2000} /></label>
-              <label className="field">Visual style <select name="style"><option value="svg">SVG</option><option value="ai">AI</option><option value="3d">3D</option></select></label>
+              {space === '3d' ? <input type="hidden" name="style" value="3d" />
+                : <label className="field">Visual style <select name="style"><option value="svg">SVG</option><option value="ai">AI</option></select></label>}
               <button className="btn" disabled={busy}>Create project</button>
             </form>
           </> : <>
@@ -245,8 +254,9 @@ export function Projects() {
         </section>
         {!project && <section className="panel">
           <h2>Your projects</h2>
-          {projects.length === 0 && <p>Your saved cartoon projects will appear here.</p>}
-          {projects.map(item => <button className="btn secondary project-row" disabled={busy} key={item.id} onClick={() => void run(async () => {
+          {mine.length === 0 && <p>Your saved {space === '3d' ? '3D' : 'cartoon'} projects will appear here.</p>}
+          {projects.length > mine.length && <p className="hint">{projects.length - mine.length} more in {space === '3d' ? '2D' : '3D'}. Use the switch at the top to see them.</p>}
+          {mine.map(item => <button className="btn secondary project-row" disabled={busy} key={item.id} onClick={() => void run(async () => {
             open(await getProject(item.id));
           })}>{item.name} · {item.episodes.length} episodes</button>)}
         </section>}

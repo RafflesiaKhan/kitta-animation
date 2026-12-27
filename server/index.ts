@@ -9,7 +9,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, rm } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { normalizeAudio, concatWithGaps, AudioError, AUDIO_DIR } from './audio';
+import { normalizeAudio, concatWithGaps, AudioError, AUDIO_DIR, MAX_AUDIO_MS } from './audio';
 import { autoTag, transcribe, GeminiError } from './gemini';
 import { OpenAIError, voiceStudioInfo, voiceStudioTranscribe, voiceStudioUrl } from './openai';
 import { isTransient, parseSegments, plainText, speakLine, ttsProviders } from './speech';
@@ -27,6 +27,8 @@ import { runRhubarb, rhubarbAvailable } from './rhubarb';
 import { renderVideo } from './render';
 import { loadScene, MissingSceneCharacterError } from './scene';
 import { projectRoutes } from './projects';
+import { startRender3D } from './render3d';
+import { ROOMS_3D } from '../shared/people3d';
 import { newActionRoutes } from './action-jobs';
 import { actionRoutes } from './actions';
 import { validateExport, validScriptLine } from './validate';
@@ -369,7 +371,7 @@ export function createApp(options: { backgroundsDir?: string; roomConnect?: Room
     if (emptyAt >= 0) return res.status(400).json({ error: `Line ${emptyAt + 1} is empty` });
     try {
       const texts = (raw as ScriptLineInput[]).map(l => l.text);
-      const pictures = texts.some(t => /\[\s*scene\s*:/i.test(t)) ? await listBackgrounds(backgroundsDir) : [];
+      const pictures = req.body.space === '3d' ? ROOMS_3D : texts.some(t => /\[\s*scene\s*:/i.test(t)) ? await listBackgrounds(backgroundsDir) : [];
       if (provider === 'voicestudio') await ensureVoiceStudio(); // opens the app if it's installed but not running
       const wavs: Buffer[] = [];
       for (const l of lines) wavs.push(await speakLine(provider, l, engine)); // sequential: kinder to free-tier limits
@@ -769,6 +771,15 @@ export function createApp(options: { backgroundsDir?: string; roomConnect?: Room
       send({ error: 'Export failed. Please try again.' });
     }
     res.end();
+  });
+
+  // 3D videos are drawn in the browser, which sends its frames to /api/projects/render3d/:id.
+  app.post('/api/export3d', (req, res) => {
+    const { audioId, durationMs } = req.body ?? {};
+    const p = audioPath(audioId);
+    if (!p || !existsSync(p)) return res.status(404).json({ error: 'Audio not found' });
+    if (typeof durationMs !== 'number' || !(durationMs > 0 && durationMs <= MAX_AUDIO_MS)) return res.status(400).json({ error: 'Invalid request' });
+    res.status(201).json(startRender3D(durationMs, p));
   });
 
   app.get('/api/exports/:file', (req, res) => {

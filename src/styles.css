@@ -362,8 +362,14 @@ main.animate .timeline { grid-column: 1 / -1; }
 .person-3d { display: grid; grid-template-columns: minmax(160px, 260px) minmax(0, 1fr); gap: 24px; align-items: start; }
 .person-3d canvas { display: block; width: 100%; height: auto; border-radius: var(--r-md); }
 .person-3d summary { cursor: pointer; margin: 8px 0 12px; }
-.person-3d .perf-row { display: flex; flex-wrap: wrap; gap: 14px; }
-.person-3d-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 18px; }
-.person-3d-list .pill { min-height: 30px; padding: 4px 12px; background: var(--cream); border: 1px solid var(--sand); color: var(--ink); }
-.person-3d-list .pill:hover, .person-3d-list .pill:focus-visible { background: var(--accent-tint); }
+.person-3d-checks { display: flex; flex-wrap: wrap; gap: 14px; }
 @media (max-width: 700px) { .person-3d { grid-template-columns: minmax(0, 1fr); } }
+
+.space-toggle { margin-left: auto; display: flex; padding: 3px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--charcoal); }
+.space-toggle + .usage { margin-left: 0; }
+.space-toggle button { min-width: 44px; height: 34px; border: 0; border-radius: 999px; background: none; color: var(--taupe); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.space-toggle button[aria-pressed="true"] { background: var(--accent); color: var(--white); }
+.space-toggle button:disabled { cursor: default; opacity: .6; }
+.live-3d, .live-3d canvas { display: block; width: 100%; height: 100%; }
+.tile img, .trigger img { border-radius: var(--r-md); }
+.tile-blank { width: 84px; height: 84px; }

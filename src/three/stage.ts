@@ -4,7 +4,7 @@ import type { Scene } from '../../shared/scene';
 import { camera3DAt, spotFor } from '../../shared/scene3d';
 import { sceneAt } from '../../shared/scenes';
 import { encodedFrameMs, frameAt } from '../../shared/timeline';
-import { is3D, type Character3D, type Timeline } from '../../shared/types';
+import { is3D, type Character3D, type Expression, type Gesture, type Timeline } from '../../shared/types';
 import { makePerson, paint, softLight, type Actor } from './body';
 import { faceWeights, fingerPose, poseAt } from './map';
 import { ROOMS } from './rooms';
@@ -20,6 +20,12 @@ function pose(actor: Actor, build: number, timeline: Timeline, ms: number, idleO
   for (const [side, s] of [['left', 1], ['right', -1]] as const) {
     const arm = bones[side + 'UpperArm'].quaternion, down = -new Vector3(s, 0, 0).applyQuaternion(arm).y, k = Math.max(0, Math.min(1, (down - .7) / .2));
     arm.premultiply(new Quaternion().setFromAxisAngle(Z, -s * k * (.17 - .12 * Math.max(0, build))));
+  }
+  // "celebrate" borrows the arms-out movement of "shrug": lift both arms up as well.
+  const { gesture, gestureProgress: p } = source(ms);
+  if (gesture === 'celebrate') {
+    const t = Math.max(0, Math.min(1, p / .2, (1 - p) / .2)), lift = t * t * (3 - 2 * t) * 1.05;
+    for (const [side, s] of [['left', 1], ['right', -1]] as const) bones[side + 'UpperArm'].quaternion.premultiply(new Quaternion().setFromAxisAngle(Z, s * lift));
   }
   bones.hips.position.copy(actor.hips).add(new Vector3(...pose.hips));
   actor.face(faceWeights(source, ms));
@@ -41,7 +47,7 @@ function setUp(canvas: HTMLCanvasElement, width: number, height: number) {
   world.add(softLight(), sun);
   const camera = new PerspectiveCamera(30, width / height, .05, 50);
   const dispose = () => {
-    world.traverse((o: Object3D) => { if (o instanceof Mesh) { o.geometry.dispose(); for (const m of [o.material].flat()) m.dispose(); } });
+    discard(world);
     sun.shadow.map?.dispose();
     renderer.dispose();
     renderer.forceContextLoss();
@@ -49,28 +55,42 @@ function setUp(canvas: HTMLCanvasElement, width: number, height: number) {
   return { renderer, world, camera, dispose };
 }
 
-export interface Stage3D { draw(ms: number): void; dispose(): void }
+export interface Stage3D { draw(ms: number): void; /** Show a changed scene without starting 3D again. */ update(scene: Scene): void; dispose(): void }
 
-export function openScene(canvas: HTMLCanvasElement, scene: Scene, width: number, height: number): Stage3D {
+function discard(o: Object3D) {
+  o.traverse(m => { if (m instanceof Mesh) { m.geometry.dispose(); for (const x of [m.material].flat()) x.dispose(); } });
+}
+
+export function openScene(canvas: HTMLCanvasElement, first: Scene, width: number, height: number): Stage3D {
   const { renderer, world, camera, dispose } = setUp(canvas, width, height);
   const rooms: Record<string, Group> = {};
-  for (const id of new Set([scene.background, ...(scene.scenes ?? []).map(s => s.id)])) if (ROOMS[id]) world.add(rooms[id] = ROOMS[id]());
-  const cast = scene.actors.flatMap(a => {
-    if (!is3D(a.character)) return [];
-    const actor = makePerson(a.character.person), spot = spotFor(a);
-    actor.root.position.set(spot.x, 0, spot.z);
-    actor.root.rotation.y = spot.turn;
-    actor.root.scale.multiplyScalar(a.scale);
-    world.add(actor.root);
-    return [{ ...a, actor, build: a.character.person.build }];
-  });
+  let scene = first, cast: { actor: Actor; look: string; source: Scene['actors'][number]; build: number }[] = [];
+  const update = (next: Scene) => {
+    scene = next;
+    for (const id of new Set([scene.background, ...(scene.scenes ?? []).map(s => s.id)])) if (!rooms[id] && ROOMS[id]) world.add(rooms[id] = ROOMS[id]());
+    const before = cast;
+    cast = scene.actors.flatMap((source, i) => {
+      if (!is3D(source.character)) return [];
+      const { person } = source.character, look = JSON.stringify(person), same = before[i]?.look === look;
+      const actor = same ? before[i].actor : makePerson(person), size = same ? actor.root.userData.size as number : actor.root.scale.x;
+      if (!same) { actor.root.userData.size = size; world.add(actor.root); }
+      const spot = spotFor(source);
+      actor.root.position.set(spot.x, 0, spot.z);
+      actor.root.rotation.y = spot.turn;
+      actor.root.scale.setScalar(size * source.scale);
+      return [{ actor, look, source, build: person.build }];
+    });
+    for (const { actor } of before) if (!cast.some(c => c.actor === actor)) { world.remove(actor.root); discard(actor.root); }
+  };
+  update(first);
   return {
+    update,
     draw(playheadMs) {
       const ms = encodedFrameMs(playheadMs, scene.durationMs); // the preview shows exactly the exported frames
       const room = sceneAt(scene.scenes, ms, scene.durationMs)?.id ?? scene.background;
       for (const [id, group] of Object.entries(rooms)) group.visible = id === room;
-      for (const c of cast) pose(c.actor, c.build, c.timeline, ms, c.idleOffsetMs);
-      const { eye, look, fov } = camera3DAt(scene, ms);
+      for (const { actor, build, source } of cast) pose(actor, build, source.timeline, ms, source.idleOffsetMs);
+      const { eye, look, fov } = camera3DAt(scene, ms, width / height);
       camera.position.set(...eye);
       camera.fov = fov;
       camera.updateProjectionMatrix();
@@ -90,19 +110,23 @@ export function openPortrait(canvas: HTMLCanvasElement, width: number, height: n
   const floor = new Mesh(new PlaneGeometry(40, 40).rotateX(-Math.PI / 2), paint('#ffbd8f'));
   floor.receiveShadow = true;
   world.add(floor);
-  camera.position.set(0, 1.15, 8);
-  camera.fov = 15.5;
-  camera.updateProjectionMatrix();
-  camera.lookAt(0, .98, 0);
   return {
-    draw({ person }: Character3D, turn: number) {
+    canvas,
+    /** The whole person, or closer for a `look`: the face for an expression, head and hands for a gesture. */
+    draw({ person }: Character3D, turn: number, look?: { expression?: Expression; gesture?: Gesture }) {
+      const [eye, middle, fov] = !look ? [1.15, .98, 15.5] : look.expression ? [1.6, 1.57 * person.height, 3.6] : look.gesture ? [1.4, 1.36 * person.height, 8.6] : [1.4, 1.42 * person.height, 6.6];
+      camera.position.set(0, eye, 8);
+      camera.fov = fov;
+      camera.updateProjectionMatrix();
+      camera.lookAt(0, middle, 0);
+      const timeline: Timeline = look ? { ...RESTING, marks: { expressions: [{ startMs: 0, expression: look.expression ?? 'happy' }], actions: look.gesture ? [{ startMs: 0, endMs: 2000, gesture: look.gesture }] : [] } } : RESTING;
       const actor = makePerson(person);
       actor.root.rotation.y = turn;
-      pose(actor, person.build, RESTING, 1000, 0);
+      pose(actor, person.build, timeline, 1000, 0);
       world.add(actor.root);
       renderer.render(world, camera);
       world.remove(actor.root);
-      actor.root.traverse(o => { if (o instanceof Mesh) { o.geometry.dispose(); for (const m of [o.material].flat()) m.dispose(); } });
+      discard(actor.root);
     },
     dispose,
   };

@@ -22,11 +22,15 @@ Choose the actors and set. Type or import a UTF-8 text file with one speech per 
 
 ## 3D videos
 
-3D works in **Projects**. Character Studio is still 2D.
+Use the **2D / 3D** switch at the top of the page. It changes the whole app, and Kitta remembers it.
 
-1. Create a project and choose **3D** as the visual style.
+**One person, in Character Studio.** The steps are the same as in 2D. Choose someone, add a voiceover, then pick the room, camera, expressions and actions in **Animate** and export an MP4. Your 2D characters, backgrounds and body moves are kept for when you switch back. Transparent and circle videos are 2D only.
+
+**Several people, in Projects:**
+
+1. Switch to **3D** and create a project.
 2. In **Characters**, choose someone, change what you like, pick a voice and select **Save character**. Repeat for each person. On a Mac, **Mac voices** are free. ElevenLabs voices are listed by name when its key is in Settings.
-3. In **Episodes**, create and open an episode. Choose a 3D background: **Living room** or **Park**.
+3. In **Episodes**, create and open an episode. Choose a background: **Living room** or **Park**.
 4. Write one speech per line. For example:
 
 ```

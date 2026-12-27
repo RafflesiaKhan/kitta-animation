@@ -19,6 +19,7 @@ export function ProjectCharacters({ project, library, busy, onSave }: {
   const [selectedId, setSelectedId] = useState('');
   const [character, setCharacter] = useState<AnyCharacter | undefined>(() => blank(project));
   const nameField = useRef<HTMLInputElement>(null);
+  const [picked, setPicked] = useState<string | undefined>(STARTERS_3D[0].name);
   const rigs = useRigCharacters(made => setCharacter(made));
   const selected = project.characters?.find(item => item.id === selectedId);
   // a saved library reference: an AI character in AI projects, a reference-made SVG one (with its options) in SVG projects
@@ -32,6 +33,7 @@ export function ProjectCharacters({ project, library, busy, onSave }: {
     const saved = item?.character;
     if (!saved) setCharacter(blank(project));
     else setCharacter('artId' in saved ? fromRef(saved) : saved);
+    setPicked(saved ? undefined : STARTERS_3D[0].name);
   }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -53,8 +55,9 @@ export function ProjectCharacters({ project, library, busy, onSave }: {
     {project.style === 'ai' && !busy && library.length === 0 && <p className="hint">No painted characters in the saved library.</p>}
     <form key={selectedId} className="project-form" onSubmit={submit}>
       <fieldset className="project-character-fields" disabled={busy}>
-        {character && is3D(character) ? <Person3D character={character} onChange={setCharacter} onPick={(name, picked) => {
-          setCharacter(picked);
+        {character && is3D(character) ? <Person3D character={character} selected={picked} onChange={setCharacter} onPick={(name, next) => {
+          setCharacter(next);
+          setPicked(name);
           // Offer the ready-made name, but keep one the user typed.
           const field = nameField.current;
           if (field && (!field.value || STARTERS_3D.some(s => s.name === field.value))) field.value = name;

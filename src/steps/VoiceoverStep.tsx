@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { EXPRESSIONS, GESTURES } from '../../shared/types';
+import { EXPRESSIONS, GESTURES, is3D } from '../../shared/types';
 import type { AnyCharacter, Expression, Gesture, Line, ScriptLineInput } from '../../shared/types';
 import { CUES, DEFAULT_SPEAKER, LANGUAGES, OPENAI_VOICES, PAUSES, PITCH_RANGE, SOUND_TAGS, SPEAKERS, SPEED_RANGE, TTS_PROVIDER_NAMES, VOICES, type TtsProvider, type VoiceStudioInfo } from '../../shared/voices';
 import * as api from '../api';
 import { SceneMenu } from '../SceneMenu';
 import { studioScenes, type Picture } from '../../shared/scenes';
 import { prepareLine, splitScript, tagWarnings } from '../../shared/direction';
+import { ROOMS_3D } from '../../shared/people3d';
 import { isRigMove, canDraw, legacyExpression, legacyGesture } from '../../shared/catalog';
 import { STARTERS } from '../../shared/character/starters';
 import { Icon } from '../Icon';
@@ -139,7 +140,7 @@ function useElevenVoices(active: boolean): VoiceOption[] | null {
 
 function ScriptTags({ character, texts, warnings }: { character: AnyCharacter; texts: string[]; warnings: string[] }) {
   const { expressions, gestures, body } = canDraw(character);
-  const name = 'name' in character ? character.name : 'starter' in character ? STARTERS[character.starter].name : '3D person';
+  const name = 'name' in character ? character.name : 'starter' in character ? STARTERS[character.starter].name : 'This character';
   const tags = texts.map((text, i) => prepareLine(text, i).tags);
   const drawableWarnings = tags.flat().flatMap(({ exact }) => {
     if (!exact || 'unknown' in exact) return [];
@@ -150,6 +151,7 @@ function ScriptTags({ character, texts, warnings }: { character: AnyCharacter; t
       const fallback = legacyGesture(exact.gesture);
       return [`${name} can't draw ${exact.gesture}; it will ${fallback && gestures.has(fallback) ? `use ${fallback}` : 'skip the gesture'}`];
     }
+    if ('body' in exact && is3D(character) && !('fallback' in exact.body)) return [`${name} can't ${exact.body.state} in 3D yet`];
     if ('body' in exact && isRigMove(exact.body.state) && !body.has(exact.body.state))
       return ['fallback' in exact.body ? name + ' will celebrate instead of jumping.' : name + ' cannot perform ' + exact.body.state + '. Choose a reference SVG character.'];
     if ('body' in exact && exact.body.state === 'sit' && !body.has('sit')) {
@@ -179,9 +181,11 @@ function ScriptTags({ character, texts, warnings }: { character: AnyCharacter; t
 function ScriptTab({ character, busy, error, scriptLines: lines, onScriptLines: setLines, onGenerate, onAutoTag, geminiOk, ttsProviders, ttsProvider, onTtsProvider, ttsEngine, onTtsEngine, notice, warnings = [] }: TabProps) {
   const [pasted, setPasted] = useState<string | null>(null); // the Paste-script box, open while not null
   const [pictures, setPictures] = useState<Picture[] | null>(null);
+  const in3D = is3D(character);
   useEffect(() => {
+    if (in3D) return setPictures(ROOMS_3D);
     Promise.resolve(api.listBackgrounds?.() ?? []).then(setPictures, () => setPictures([]));
-  }, []);
+  }, [in3D]);
   const texts = pasted === null ? lines.map(l => l.text) : splitScript(pasted);
   const waitingForPictures = !pictures && lines.some(l => /\[\s*scene\s*:/i.test(l.text));
   const voiceOk = ttsProviders.length > 0;

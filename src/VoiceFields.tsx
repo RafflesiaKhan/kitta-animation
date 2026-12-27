@@ -18,7 +18,13 @@ export function VoiceFields({ saved, preferMac }: { saved?: ProjectVoice; prefer
       if (preferMac && !saved && voices.length) setProvider(now => now === 'voicestudio' ? 'mac' : now);
     });
   }, []);
-  useEffect(() => { if (provider === 'elevenlabs') void elevenVoices().then(setEleven); }, [provider]);
+  useEffect(() => {
+    if (provider !== 'elevenlabs') return;
+    const load = () => void elevenVoices().then(setEleven);
+    load();
+    window.addEventListener('focus', load); // back from adding the key in Settings
+    return () => window.removeEventListener('focus', load);
+  }, [provider]);
   const list = provider === 'mac' ? mac : provider === 'elevenlabs' ? eleven : provider === 'gemini' ? named(VOICES) : provider === 'openai' ? named(OPENAI_VOICES) : undefined;
   const current = saved?.provider === provider ? saved.voice : undefined;
   // Never swap a saved voice for another one just because the list doesn't have it.
@@ -30,7 +36,7 @@ export function VoiceFields({ saved, preferMac }: { saved?: ProjectVoice; prefer
       <label className="field">Provider <select name="provider" value={provider} onChange={e => setProvider(e.target.value as Provider)}>
         {(mac.length > 0 || provider === 'mac') && <option value="mac">Mac voices (free)</option>}
         {TTS_PROVIDERS.map(value => <option key={value} value={value}>{TTS_PROVIDER_NAMES[value]}</option>)}</select></label>
-      {choices?.length ? <label className="field">Voice <select key={provider + choices.length} name="voice" defaultValue={first}>{choices.map(v => <option key={v.id} value={v.id}>{v.label}</option>)}</select></label>
+      {provider === 'elevenlabs' && eleven === undefined ? <p className="hint" role="status">Loading your voices…</p> : choices?.length ? <label className="field">Voice <select key={provider + choices.length} name="voice" defaultValue={first}>{choices.map(v => <option key={v.id} value={v.id}>{v.label}</option>)}</select></label>
         : <label className="field">Voice <input key={provider} name="voice" required maxLength={100} defaultValue={current ?? (provider === 'voicestudio' ? 'default' : '')} /></label>}
       {plain ? <><input type="hidden" name="engine" value="" /><input type="hidden" name="speaker" value="" /><input type="hidden" name="variability" value="steady" /></> : <>
       <label className="field">Engine <input name="engine" maxLength={100} defaultValue={saved?.engine ?? ''} /></label>
@@ -38,6 +44,6 @@ export function VoiceFields({ saved, preferMac }: { saved?: ProjectVoice; prefer
       <label className="field">Delivery <select name="variability" defaultValue={saved?.variability ?? 'steady'}><option value="steady">Steady</option><option value="varied">Varied</option></select></label>
       </>}
     </div>
-    {provider === 'elevenlabs' && eleven === null && <p className="hint">Couldn’t load your ElevenLabs voices. Check the key in <a href="/?settings">Settings</a>, or paste a voice ID.</p>}
+    {provider === 'elevenlabs' && eleven === null && <p className="hint">To choose from your ElevenLabs voices, add a working key in <a href="/?settings" target="_blank" rel="noreferrer">Settings</a>, then come back here. You can also paste a voice ID above.</p>}
   </>;
 }

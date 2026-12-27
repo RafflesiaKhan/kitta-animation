@@ -14,12 +14,35 @@ import { ExportStep } from './steps/ExportStep';
 import { UsagePanel } from './UsagePanel';
 import { RUNNING_STAGES, type VectorJob } from '../shared/vector-job';
 import { useRigCharacters } from './useRigCharacters';
+import { STARTERS_3D } from '../shared/people3d';
+import { timelineIn, withScenes, type Studio3D } from '../shared/studio3d';
+import { SpaceToggle, useSpace, type Space } from './SpaceToggle';
+import { Preview3D } from './Preview3D';
+import { CharacterStep3D, ExportStep3D, RoomPanel3D } from './steps/Studio3DSteps';
 
-export interface State { character: AnyCharacter; timeline: Timeline | null; audioId: string | null; source: 'upload' | 'script' | null; composition?: StudioComposition }
+export interface State { character: AnyCharacter; timeline: Timeline | null; audioId: string | null; source: 'upload' | 'script' | null; composition?: StudioComposition; studio3d?: Studio3D }
 
 const NEW_LINE: ScriptLineInput = { text: '', voice: VOICES[0], expression: 'neutral', gesture: 'none' };
 const STEPS = ['Character', 'Voiceover', 'Animate', 'Export'];
 const { name: _name, ...KIT } = STARTERS.kit;
+const nameIn2D = (c: AnyCharacter) => 'starter' in c ? STARTERS[c.starter].name : undefined;
+
+/** The same person in 3D: a 2D starter becomes its 3D self, unless that person is already chosen (and maybe changed). */
+function studio3DFor(s: State): Studio3D {
+  const now = s.studio3d, name = nameIn2D(s.character);
+  const same = name !== now?.name ? STARTERS_3D.find(p => p.name === name) : undefined;
+  if (now && !same) return now;
+  return { room: 'living-room', shot: 'medium', ...now, ...(same ?? STARTERS_3D[0]) };
+}
+
+/** Back to 2D: the same starter, when there is one. */
+function character2DFor(s: State): AnyCharacter {
+  if (!s.studio3d || !('starter' in s.character) || nameIn2D(s.character) === s.studio3d.name) return s.character;
+  const found = Object.values(STARTERS).find(c => c.name === s.studio3d!.name);
+  if (!found) return s.character;
+  const { name: _name, ...character } = found;
+  return character;
+}
 
 /**
  * Applies tagged lines only if the timeline still belongs to the audio the request started with.
@@ -40,6 +63,7 @@ export function pictureTimeline(timeline: Timeline | null, kind: StudioCompositi
 
 export function App() {
   const [step, setStep] = useState(0);
+  const [space, setSpace] = useSpace();
   const [aspect, setAspect] = useState<ExportFormat['aspect']>('16:9');
   const audioRef = useRef<HTMLAudioElement>(null); // the preview's audio, shared with the Animate timeline
   const [state, setState] = useState<State>(() => {
@@ -54,6 +78,14 @@ export function App() {
     try { sessionStorage.setItem('kitta.studio.v1', JSON.stringify(state)); }
     catch { /* In-memory editing remains available when the tab has no storage. */ }
   },[state]);
+  const in3D = space === '3d';
+  const studio = useMemo(() => studio3DFor(state), [state.character, state.studio3d]);
+  const setStudio = (studio3d: Studio3D) => setState(s => ({ ...s, studio3d }));
+  const switchSpace = (next: Space) => {
+    setState(s => next === '3d' ? { ...s, studio3d: studio3DFor(s) } : { ...s, character: character2DFor(s) });
+    if (next === '3d' && aspect === 'circle') setAspect('1:1');
+    setSpace(next);
+  };
   const [status, setStatus] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null); // how a directed script's directions were matched
@@ -148,7 +180,7 @@ export function App() {
     setState((s) => (s.timeline ? { ...s, timeline: { ...s.timeline, lines: s.timeline.lines.map((l, j) => (j === i ? { ...l, ...patch } : l)) } } : s));
 
   // Hand-placed animation from the Animate step.
-  const editMarks = useCallback((edit: (m: Marks) => Marks) => setState((s) => (s.timeline ? { ...s, timeline: { ...s.timeline, marks: edit(marksOf(s.timeline)) } } : s)), []);
+  const editMarks = useCallback((edit: (m: Marks) => Marks) => setState((s) => (s.timeline ? { ...s, timeline: { ...s.timeline, marks: in3D ? { ...edit(marksOf(s.timeline)), ...(s.timeline.marks?.body ? { body: s.timeline.marks.body } : {}) } : edit(marksOf(s.timeline)) } } : s)), [in3D]);
 
   // ---------- AI characters ----------
   // Stores a created/updated AI character in the library and, if it is the one in use, in the state too.
@@ -240,12 +272,13 @@ export function App() {
       setNotice(null);
       setWarnings([]);
       const startX = (state.composition ?? DEFAULT_COMPOSITION).placement.x;
+      // The server already defaults to this position.
+      const where: [startX?: number, space?: '3d'] = in3D ? [undefined, '3d'] : startX === DEFAULT_COMPOSITION.placement.x ? [] : [startX];
       const { audioId, durationMs, cues, lines, marks, scenes, warnings = [], directedBy } = await api.tts(
         scriptLines.map((l) => (l.note?.trim() ? l : { ...l, note: undefined })),
         ttsProvider,
         ttsProvider === 'voicestudio' ? ttsEngine : undefined,
-        // The server already defaults to this position.
-        ...(startX === DEFAULT_COMPOSITION.placement.x ? [] : [startX]),
+        ...where,
       );
       const animation = marks ?? (isSvgRig(state.character) ? { ...marksFromLines(lines), body: [] } : undefined);
       setState((s) => ({ ...s, audioId, timeline: { durationMs, cues, lines, ...(scenes && { scenes }), ...(animation && { marks: animation }) }, source: 'script' }));
@@ -263,7 +296,10 @@ export function App() {
   const audioUrl = state.audioId ? `/api/audio/${state.audioId}` : null;
   const actor = motionFraming(state.character, state.timeline?.marks);
   const composition = state.composition ?? DEFAULT_COMPOSITION;
-  const previewTimeline = useMemo(() => pictureTimeline(state.timeline, composition.background.kind), [state.timeline, composition.background.kind]);
+  const timeline = useMemo(() => timelineIn(space, state.timeline), [space, state.timeline]);
+  const previewTimeline = useMemo(() => pictureTimeline(timeline, composition.background.kind), [timeline, composition.background.kind]);
+  const preview = in3D ? <Preview3D studio={studio} timeline={timeline} audioUrl={audioUrl} status={status} audioRef={audioRef} aspect={aspect} />
+    : <Preview character={actor} timeline={previewTimeline} audioUrl={audioUrl} status={status} audioRef={audioRef} composition={composition} aspect={aspect} onComposition={(next) => setState((s) => ({ ...s, composition: next }))} />;
   return (
     <div className="app">
       <header>
@@ -279,24 +315,27 @@ export function App() {
             <button key={label} className={`pill${i === step ? ' active' : ''}`} aria-current={i === step ? 'step' : undefined} onClick={() => setStep(i)}><span className="step-n">{i + 1}</span> {label}</button>
           ))}
         </nav>
+        <SpaceToggle space={space} onChange={switchSpace} disabled={busy} />
         <UsagePanel refreshKey={busy} />
       </header>
       {step === 2 ? (
         <main className="animate">
-          <Preview character={actor} timeline={previewTimeline} audioUrl={audioUrl} status={status} audioRef={audioRef} composition={composition} aspect={aspect} onComposition={(next) => setState((s) => ({ ...s, composition: next }))} />
-          <AnimateStep character={actor} timeline={state.timeline} audioUrl={audioUrl} audioRef={audioRef} onMarks={editMarks} onScenes={scenes => setState(s => s.timeline ? { ...s, timeline: { ...s.timeline, scenes } } : s)} composition={composition} onComposition={(next) => setState((s) => ({ ...s, composition: next }))} />
+          {preview}
+          <AnimateStep character={in3D ? studio.character : actor} background={in3D ? <RoomPanel3D studio={studio} onChange={setStudio} /> : undefined} timeline={timeline} audioUrl={audioUrl} audioRef={audioRef} onMarks={editMarks} onScenes={scenes => setState(s => s.timeline ? { ...s, timeline: withScenes(space, s.timeline, scenes) } : s)} composition={composition} onComposition={(next) => setState((s) => ({ ...s, composition: next }))} />
         </main>
       ) : (
         <main className={step === 3 ? 'export' : undefined}>
           <section className="panel">
-            {step === 0 && <CharacterStep character={state.character} onChange={(character) => setState((s) => ({ ...s, character }))}
+            {step === 0 && in3D && <CharacterStep3D studio={studio} onChange={setStudio} />}
+            {step === 0 && !in3D && <CharacterStep character={state.character} onChange={(character) => setState((s) => ({ ...s, character }))}
               library={library} vectors={vectors} onImportVector={addVector} onDeleteVector={deleteVector} imageProviders={imageProviders} busy={busy} error={error} onCreate={createArt} onDraw={drawPoses} onFindMouths={findMouths} onSetMouth={setMouth} onDelete={deleteArt}
               vectorJobs={vectorJobs} vectorDraw={vectorDraw.ok} vectorDrawBy={vectorDraw.by} onCreateVector={createVector} onJob={vectorJob}
               rigs={rigs} onRigAction={(work) => run('Working…', async () => { await work(); })} />}
-            {step === 1 && <VoiceoverStep character={state.character} warnings={warnings} geminiOk={geminiOk} ttsProviders={ttsProviders} ttsProvider={ttsProvider} onTtsProvider={setTtsProvider} ttsEngine={ttsEngine} onTtsEngine={setTtsEngine} busy={busy} error={error} onUpload={upload} scriptLines={scriptLines} onScriptLines={setScriptLines} onGenerate={generate} onAutoTag={autoTagScript} onAddExpressions={addExpressions} uploadLines={state.source === 'upload' ? state.timeline?.lines ?? null : null} onEditUploadLine={editUploadLine} handAnimated={!!state.timeline?.marks} notice={notice} />}
-            {step === 3 && <ExportStep character={actor} timeline={state.timeline} audioId={state.audioId} composition={composition} aspect={aspect} onAspect={setAspect} />}
+            {step === 1 && <VoiceoverStep character={in3D ? studio.character : state.character} warnings={warnings} geminiOk={geminiOk} ttsProviders={ttsProviders} ttsProvider={ttsProvider} onTtsProvider={setTtsProvider} ttsEngine={ttsEngine} onTtsEngine={setTtsEngine} busy={busy} error={error} onUpload={upload} scriptLines={scriptLines} onScriptLines={setScriptLines} onGenerate={generate} onAutoTag={autoTagScript} onAddExpressions={addExpressions} uploadLines={state.source === 'upload' ? state.timeline?.lines ?? null : null} onEditUploadLine={editUploadLine} handAnimated={!!state.timeline?.marks} notice={notice} />}
+            {step === 3 && in3D && <ExportStep3D studio={studio} timeline={timeline} audioId={state.audioId} aspect={aspect} onAspect={setAspect} />}
+            {step === 3 && !in3D && <ExportStep character={actor} timeline={timeline} audioId={state.audioId} composition={composition} aspect={aspect} onAspect={setAspect} />}
           </section>
-          <Preview character={actor} timeline={previewTimeline} audioUrl={audioUrl} status={status} audioRef={audioRef} composition={composition} aspect={aspect} onComposition={(next) => setState((s) => ({ ...s, composition: next }))} />
+          {preview}
         </main>
       )}
     </div>
