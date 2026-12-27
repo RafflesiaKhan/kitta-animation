@@ -199,7 +199,7 @@ export function openPortrait(canvas: HTMLCanvasElement, width: number, height: n
     canvas,
     /** The whole person, or closer for a `look`: the face for an expression, head and hands for a gesture. */
     draw({ person }: Character3D, turn: number, look?: { expression?: Expression; gesture?: Gesture }) {
-      const [eye, middle, fov] = !look ? [1.15, .98, 15.5] : look.expression ? [1.6, 1.57 * person.height, 3.6] : look.gesture ? [1.4, 1.36 * person.height, 8.6] : [1.4, 1.42 * person.height, 6.6];
+      const [eye, middle, fov] = !look ? [1.15, 1.1, 17.6] : look.expression ? [1.6, 1.57 * person.height, 3.6] : look.gesture ? [1.4, 1.36 * person.height, 8.6] : [1.4, 1.42 * person.height, 6.6];
       camera.position.set(0, eye, 8);
       camera.fov = fov;
       camera.updateProjectionMatrix();

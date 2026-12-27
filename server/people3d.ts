@@ -30,14 +30,14 @@ Describe only how they look. Never say or guess who a real person is, and don't 
 build -1 skinny, 0 average, 1 heavy. height ${HEIGHTS.min} short, 1 average, ${HEIGHTS.max} tall; use 1 when you can't tell.
 skin: the clear mid colour of their skin in even daylight, not a shadow or highlight. ${NEUTRAL_SKIN} when nothing is said.
 hair style: short, spiky, curly, bob (chin length), long, bun, ponytail or bald. Pick the nearest shape. A hat or scarf over the hair isn't available: use the nearest hair and say so in note.
-beard: none, moustache or full. glasses: true only when they wear them.
+beard: none, moustache or full. glasses: true only when they wear them; they are round with a dark frame.
 top kind: tshirt, hoodie, jacket (open, with a shirt of colour under below it; also for coats and suits), overalls (with a shirt of colour under) or sweater (also for shirts and dresses). legs: the trousers.
 extras, only when asked for or seen: goggles, headphones, plaster (on the cheek). cat only when they want a cat: skin is then the fur and light its muzzle.
 Use clean, slightly soft cartoon colours that stay close to the real ones, with clear differences between skin, hair, top and legs.
 note: one short plain sentence to the user about what is missing, like "Kitta has no hats yet, so I left it out." No sentence about the person.
 The description wins where it disagrees with the picture. With several people in the picture, use the one described, otherwise the most prominent.`;
 
-const offerPerson = () => { const now = offer(); return { ...now, room: costOf(now.provider, now.model, { input: 2500, output: 1200 }) }; };
+const offerPerson = () => { const now = offer(); return { ...now, room: costOf(now.provider, now.model, { input: 1200, output: 150 }) }; };
 
 /** A photo or a few words become a person made of Kitta's own choices, so they can be changed by hand afterwards. Nothing is stored here. */
 export function person3DRoutes(writer: RoomConnect = connect) {
