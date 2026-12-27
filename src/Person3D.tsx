@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { EXTRAS, HAIR_STYLES, HEIGHTS, STARTERS_3D, TOPS, type Person } from '../shared/people3d';
 import type { Character3D } from '../shared/types';
+import { DescribePerson } from './DescribePerson';
 import { useThumbs3D } from './useThumbs3D';
 
 const Portrait3D = lazy(() => import('./three/Scene3D').then(m => ({ default: m.Portrait3D })));
@@ -13,11 +14,15 @@ const ORDER = ['Kit', 'Milo', 'Pip', 'Kai', 'Ira', 'Rohan', 'Baba', 'Mochi'];
 const PEOPLE = [...STARTERS_3D].sort((a, b) => (ORDER.indexOf(a.name) + 1 || 99) - (ORDER.indexOf(b.name) + 1 || 99));
 const PICTURES = PEOPLE.map(({ character }) => ({ character, look: {} }));
 
-/** The ready-made 3D people as pictures to choose from. */
+/** What a person from a photo or words is called until they get a name. */
+export const MADE = 'New person';
+
+/** The ready-made 3D people as pictures to choose from, or someone new. */
 export function PersonTiles({ selected, onPick }: { selected?: string; onPick: (name: string, character: Character3D) => void }) {
   const pictures = useThumbs3D(PICTURES);
-  return <div className="tiles">{PEOPLE.map((s, i) => <button type="button" key={s.name} className={`tile${s.name === selected ? ' selected' : ''}`} aria-pressed={s.name === selected} onClick={() => onPick(s.name, s.character)}>
-    {pictures[i] ? <img src={pictures[i]} alt="" width={84} height={84} /> : <span className="tile-blank" />}<span>{s.name}</span></button>)}</div>;
+  return <><div className="tiles">{PEOPLE.map((s, i) => <button type="button" key={s.name} className={`tile${s.name === selected ? ' selected' : ''}`} aria-pressed={s.name === selected} onClick={() => onPick(s.name, s.character)}>
+    {pictures[i] ? <img src={pictures[i]} alt="" width={84} height={84} /> : <span className="tile-blank" />}<span>{s.name}</span></button>)}</div>
+    <DescribePerson onMade={character => onPick(MADE, character)} /></>;
 }
 
 /** Pick a ready-made 3D person, then change only what you want. */

@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { actionsForLibrary } from '../shared/actions';
+import { floorOf, PLACE_3D, settle, toMetres } from '../shared/floor3d';
 import { ROOMS_3D } from '../shared/people3d';
 import { roomChoices, type Room3D } from '../shared/rooms3d';
-import { EXPRESSIONS, GESTURES } from '../shared/types';
+import { EXPRESSIONS, GESTURES, is3D } from '../shared/types';
 import { RIG_MOVES, ALL_EXPRESSIONS, ALL_GESTURES } from '../shared/catalog';
 import { parsePerformance, type CastMember, type Performance, type PerformanceInput } from '../shared/performance';
 import type { Project, ProjectScenePreview } from '../shared/projects';
 import { ImportScript } from './ImportScript';
+import { PlaceStage, renameSpot } from './PlaceStage';
 import { SceneMenu } from './SceneMenu';
 import { ScenePlayer } from './ScenePreview';
 import './performance.css';
@@ -66,11 +68,13 @@ const availableActions = () => [...actionsForLibrary().filter(a=>a.supports.incl
 
 export function PerformanceEditor({ project, rooms3D = [], saved, preview, busy, onDirty, onSave, onLoad, onRender, video, progress }: Props) {
   const in3D = project.style === '3d';
-  const actions = in3D ? GESTURES.filter(g => g !== 'none') : availableActions();
+  const actions = in3D ? [...GESTURES.filter(g => g !== 'none'), 'walk left', 'walk right', 'run right', 'tiptoe left', 'sit', 'stand'] : availableActions();
   const faces: readonly string[] = in3D ? EXPRESSIONS : ALL_EXPRESSIONS;
   const [draft, setDraft] = useState(() => draftFor(project, saved));
   const editor = useRef<HTMLTextAreaElement>(null);
   const { cast, source, script } = draft;
+  const spots = draft.spots ?? [];
+  const [placing, setPlacing] = useState(false);
   const dirty = JSON.stringify(draft) !== JSON.stringify(draftFor(project, saved));
   useEffect(() => {
     onDirty(dirty);
@@ -88,7 +92,7 @@ export function PerformanceEditor({ project, rooms3D = [], saved, preview, busy,
   let lines: ReturnType<typeof parsePerformance> = [];
   let problem = '';
   try {
-    lines = parsePerformance(script, cast, sets);
+    lines = parsePerformance(script, cast, sets, spots);
     if (source !== 'recording' && lines.some(l => l.start !== undefined)) problem = 'Only recordings use [at: seconds].';
     if (source === 'voices' && lines.some(l => !l.actor) && !draft.narratorId) problem = 'Select a narrator voice below.';
     if (source === 'recording' && !draft.recordingId) problem = 'Choose an audio file from Assets.';
@@ -109,19 +113,20 @@ export function PerformanceEditor({ project, rooms3D = [], saved, preview, busy,
     <fieldset disabled={busy}>
       <div className="perf-row"><h3>Direct a scene</h3>
         {preview && <a className="perf-jump" href="#stage">View stage ↓</a>}
-        <select aria-label="Scene background" value={draft.backgroundAssetId} onChange={e => update({ backgroundAssetId: e.target.value })}>
+        <select aria-label="Scene background" value={draft.backgroundAssetId} onChange={e => update({ backgroundAssetId: e.target.value, ...(in3D ? { cast: cast.map(({ sitting, ...c }) => ({ ...c, ...settle(floorOf(e.target.value, rooms3D), toMetres(c), !!sitting) })) } : {}) })}>
           {sets.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
         </select>
       </div>
       <div className="perf-row"><strong>Cast</strong>
         {project.characters?.map(({ id, name }) => <label key={id}><input type="checkbox" checked={cast.some(c => c.id === id)}
           onChange={e => update({ cast: e.target.checked ? [...cast, in3D ? { ...place3D(0), id, name, x: freeSpot(cast) } : { id, name, x: .5, scale: .9, groundY: .97, flip: false }] : cast.filter(c => c.id !== id) })} /> {name}</label>)}
+        {in3D && saved && <button className="pill" aria-pressed={placing} onClick={() => setPlacing(!placing)}>{placing ? 'Back to the scene' : 'Place people'}</button>}
       </div>
       <details><summary>Position &amp; rename actors</summary>
         {cast.map(c => <div className="perf-actor" key={c.id}>
           <input aria-label="Script name" maxLength={100} value={c.name} onChange={e => changeActor(c.id, { name: e.target.value })}/>
           {(['x', 'scale', 'groundY'] as const).map((field, i) => <label key={field}>{['Left / right', 'Size', in3D ? 'Nearer' : 'Ground'][i]}
-            <input type="range" min={i === 1 ? .1 : 0} max={i === 1 ? 2 : 1} step=".01" value={c[field]}
+            <input type="range" min={i === 1 ? .1 : in3D ? PLACE_3D[field as 'x'][0] : 0} max={i === 1 ? 2 : in3D ? PLACE_3D[field as 'x'][1] : 1} step=".01" value={c[field]}
               onChange={e => changeActor(c.id, { [field]: Number(e.target.value) })} /></label>)}
           {!in3D && <label><input type="checkbox" checked={c.flip} onChange={e => changeActor(c.id, { flip: e.target.checked })} /> Flip</label>}
         </div>)}
@@ -136,7 +141,7 @@ export function PerformanceEditor({ project, rooms3D = [], saved, preview, busy,
         <select aria-label="Insert expression" value="" onChange={e => insert('ex: ' + e.target.value)}><option disabled value="">+ Face</option>
           {faces.map(a => <option key={a}>{a}</option>)}</select>
         <select aria-label="Insert action" value="" onChange={e => insert('ac: ' + e.target.value)}><option disabled value="">+ Action</option>
-          {actions.map(a => <option key={a}>{a}</option>)}</select>
+          {spots.map(s => <option key={s.name}>walk to {s.name}</option>)}{actions.map(a => <option key={a}>{a}</option>)}</select>
         <select aria-label="Insert reaction" value="" onChange={e => insert('react: ' + e.target.value)}><option disabled value="">+ Reaction</option>
           {cast.map(c => <optgroup key={c.id} label={c.name}>{[...new Set([...faces, ...actions])].map(a =>
             <option key={a} value={c.name + ', ' + a}>{a}</option>)}</optgroup>)}</select>
@@ -186,7 +191,11 @@ export function PerformanceEditor({ project, rooms3D = [], saved, preview, busy,
       </div>
     </fieldset>
     <aside id="stage">
-      {preview && saved ? <>
+      {in3D && (placing || !saved) && !!cast.length ? <PlaceStage room={draft.backgroundAssetId} rooms={rooms3D}
+        people={cast.flatMap(c => { const character = project.characters?.find(p => p.id === c.id)?.character; return character && 'kind' in character && is3D(character) ? [{ ...c, character }] : []; })}
+        onPlace={(id, place) => changeActor(id, { sitting: undefined, ...place })}
+        spots={spots} onSpots={(next, renamed) => update({ spots: next.length ? next : undefined, ...(renamed ? { script: renameSpot(script, renamed) } : {}) })} />
+      : preview && saved ? <>
         <ScenePlayer scene={preview.scene} audioUrl={preview.audioUrl} performance={saved}/>
         {saved.warnings.map(w => <p key={w}>{w}</p>)}
         {dirty ? <p>Showing the saved version. Save your changes to update the preview and export.</p>

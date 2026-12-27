@@ -1,8 +1,8 @@
 // Draws a whole 3D scene: the room, everyone in it, one light and one camera. Preview and export share it.
-import { Color, DirectionalLight, type Group, CylinderGeometry, Mesh, type Object3D, PerspectiveCamera, PlaneGeometry, Quaternion, Scene as World, Vector3, WebGLRenderer } from 'three';
+import { Color, DirectionalLight, type Group, CylinderGeometry, Mesh, type Object3D, PerspectiveCamera, PlaneGeometry, Quaternion, Raycaster, Scene as World, Vector2, Vector3, WebGLRenderer } from 'three';
 import type { Light3D } from '../../shared/rooms3d';
 import type { Scene } from '../../shared/scene';
-import { floorOf, movesOf, type Moment, type Moves } from '../../shared/floor3d';
+import { floorOf, movesOf, type Moment, type Moves, type Spot } from '../../shared/floor3d';
 import { camera3DAt } from '../../shared/scene3d';
 import { sceneAt } from '../../shared/scenes';
 import { encodedFrameMs, frameAt } from '../../shared/timeline';
@@ -85,7 +85,18 @@ function setUp(canvas: HTMLCanvasElement, width: number, height: number) {
   return { renderer, world, camera, light, dispose };
 }
 
-export interface Stage3D { draw(ms: number): void; /** Show a changed scene without starting 3D again. */ update(scene: Scene): void; dispose(): void }
+export interface Stage3D {
+  /** `still` keeps the camera where it was. */
+  draw(ms: number, still?: boolean): void;
+  /** Where a place on the floor is in the picture, 0..1 from the top left. */
+  onScreen(spot: Spot): [number, number];
+  /** The place on the floor under a point of the picture. */
+  floorAt(x: number, y: number): Spot | undefined;
+  personAt(x: number, y: number): number;
+  feet(i: number): Spot | undefined;
+  /** Show a changed scene without starting 3D again. */ update(scene: Scene): void;
+  dispose(): void;
+}
 
 function discard(o: Object3D) {
   o.traverse(m => { if (m instanceof Mesh) { m.geometry.dispose(); for (const x of [m.material].flat()) x.dispose(); } });
@@ -115,10 +126,25 @@ export function openScene(canvas: HTMLCanvasElement, first: Scene, width: number
     for (const { stool } of before) if (stool && !cast.some(c => c.stool === stool)) { world.remove(stool); discard(stool); }
   };
   update(first);
+  const ray = new Raycaster(), aim = (x: number, y: number) => ray.setFromCamera(new Vector2(x * 2 - 1, 1 - y * 2), camera);
+  let shownMs = 0;
   return {
     update,
-    draw(playheadMs) {
+    onScreen({ x, z }) { const p = new Vector3(x, 0, z).project(camera); return [(p.x + 1) / 2, (1 - p.y) / 2]; },
+    floorAt(x, y) {
+      aim(x, y);
+      const { origin: o, direction: d } = ray.ray;
+      return d.y < -.01 ? { x: o.x - d.x * o.y / d.y, z: o.z - d.z * o.y / d.y } : undefined;
+    },
+    personAt(x, y) {
+      aim(x, y);
+      const hits = cast.map(c => ray.intersectObject(c.actor.root, true)[0]?.distance ?? Infinity), near = Math.min(...hits);
+      return near < Infinity ? hits.indexOf(near) : -1;
+    },
+    feet: i => cast[i]?.moves.at(shownMs),
+    draw(playheadMs, still) {
       const ms = encodedFrameMs(playheadMs, scene.durationMs); // the preview shows exactly the exported frames
+      shownMs = ms;
       const room = sceneAt(scene.scenes, ms, scene.durationMs)?.id ?? scene.background;
       for (const [id, group] of Object.entries(rooms)) group.visible = id === room;
       light(rooms[room]?.userData.light);
@@ -136,11 +162,14 @@ export function openScene(canvas: HTMLCanvasElement, first: Scene, width: number
         if (person.stool) person.stool.visible = !!now.stool;
         if (now.stool) { person.stool!.position.set(now.stool.x, 0, now.stool.z); person.stool!.scale.y = now.seat; }
       }
-      const { eye, look, fov } = camera3DAt(scene, ms, width / height, cast.map(c => c.moves));
-      camera.position.set(...eye);
-      camera.fov = fov;
-      camera.updateProjectionMatrix();
-      camera.lookAt(...look);
+      if (!still) {
+        const { eye, look, fov } = camera3DAt(scene, ms, width / height, cast.map(c => c.moves));
+        camera.position.set(...eye);
+        camera.fov = fov;
+        camera.updateProjectionMatrix();
+        camera.lookAt(...look);
+        camera.updateMatrixWorld();
+      }
       renderer.render(world, camera);
     },
     dispose,

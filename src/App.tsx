@@ -16,6 +16,7 @@ import { RUNNING_STAGES, type VectorJob } from '../shared/vector-job';
 import { useRigCharacters } from './useRigCharacters';
 import { STARTERS_3D } from '../shared/people3d';
 import { timelineIn, withScenes, type Studio3D } from '../shared/studio3d';
+import { MADE } from './Person3D';
 import { onSettingsChanged } from './settingsChanged';
 import { SpaceToggle, useSpace, type Space } from './SpaceToggle';
 import { Preview3D } from './Preview3D';
@@ -33,7 +34,7 @@ const nameIn2D = (c: AnyCharacter) => 'starter' in c ? STARTERS[c.starter].name 
 function studio3DFor(s: State): Studio3D {
   const now = s.studio3d, name = nameIn2D(s.character);
   const same = name !== now?.name ? STARTERS_3D.find(p => p.name === name) : undefined;
-  if (now && !same) return now;
+  if (now && (!same || now.name === MADE)) return now; // never lose someone made from a photo
   return { room: 'living-room', shot: 'medium', ...now, ...(same ?? STARTERS_3D[0]) };
 }
 
@@ -82,8 +83,13 @@ export function App() {
   },[state]);
   const in3D = space === '3d';
   const studio = useMemo(() => state.studio3d ?? studio3DFor(state), [state.character, state.studio3d]) // matched to 2D only when switching;
-  const setStudio = (studio3d: Studio3D) => setState(s => ({ ...s, studio3d }));
-  const rooms3D = useRooms3D(in3D, room => setState(s => ({ ...s, studio3d: { ...(s.studio3d ?? studio3DFor(s)), room } })));
+  const setStudio = (studio3d: Studio3D) => setState(s => {
+    const body = s.timeline?.marks?.body;
+    // A script made while they sat keeps them sitting: moving them to their feet ends that.
+    const upright = !studio3d.place?.sitting && body?.some(m => m.startMs < 0) ? { timeline: { ...s.timeline!, marks: { ...s.timeline!.marks!, body: body.filter(m => m.startMs >= 0) } } } : {};
+    return { ...s, studio3d, ...upright };
+  });
+  const rooms3D = useRooms3D(in3D, room => setState(s => ({ ...s, studio3d: { ...(s.studio3d ?? studio3DFor(s)), room, place: undefined } })));
   const switchSpace = (next: Space) => {
     setState(s => next === '3d' ? { ...s, studio3d: studio3DFor(s) } : { ...s, character: character2DFor(s) });
     setSpace(next);
@@ -184,7 +190,7 @@ export function App() {
     setState((s) => (s.timeline ? { ...s, timeline: { ...s.timeline, lines: s.timeline.lines.map((l, j) => (j === i ? { ...l, ...patch } : l)) } } : s));
 
   // Hand-placed animation from the Animate step.
-  const editMarks = useCallback((edit: (m: Marks) => Marks) => setState((s) => (s.timeline ? { ...s, timeline: { ...s.timeline, marks: in3D ? { ...edit(marksOf(s.timeline)), ...(s.timeline.marks?.body ? { body: s.timeline.marks.body } : {}) } : edit(marksOf(s.timeline)) } } : s)), [in3D]);
+  const editMarks = useCallback((edit: (m: Marks) => Marks) => setState((s) => (s.timeline ? { ...s, timeline: { ...s.timeline, marks: edit(marksOf(s.timeline)) } } : s)), []);
 
   // ---------- AI characters ----------
   // Stores a created/updated AI character in the library and, if it is the one in use, in the state too.
@@ -277,7 +283,7 @@ export function App() {
       setWarnings([]);
       const startX = (state.composition ?? DEFAULT_COMPOSITION).placement.x;
       // The server already defaults to this position.
-      const where: [startX?: number, space?: '3d'] = in3D ? [undefined, '3d'] : startX === DEFAULT_COMPOSITION.placement.x ? [] : [startX];
+      const where: Parameters<typeof api.tts> extends [unknown, unknown?, unknown?, ...infer R] ? R : never = in3D ? [undefined, '3d', { room: studio.room, ...studio.place }] : startX === DEFAULT_COMPOSITION.placement.x ? [] : [startX];
       const { audioId, durationMs, cues, lines, marks, scenes, warnings = [], directedBy } = await api.tts(
         scriptLines.map((l) => (l.note?.trim() ? l : { ...l, note: undefined })),
         ttsProvider,
@@ -325,7 +331,7 @@ export function App() {
       {step === 2 ? (
         <main className="animate">
           {preview}
-          <AnimateStep character={in3D ? studio.character : actor} background={in3D ? <RoomPanel3D studio={studio} library={rooms3D} onChange={setStudio} /> : undefined} rooms3D={rooms3D.rooms} timeline={timeline} audioUrl={audioUrl} audioRef={audioRef} onMarks={editMarks} onScenes={scenes => setState(s => s.timeline ? { ...s, timeline: withScenes(space, s.timeline, scenes) } : s)} composition={composition} onComposition={(next) => setState((s) => ({ ...s, composition: next }))} />
+          <AnimateStep character={in3D ? studio.character : actor} background={in3D ? <RoomPanel3D studio={studio} library={rooms3D} onChange={setStudio} /> : undefined} rooms3D={rooms3D.rooms} startX={in3D ? studio.place?.x ?? .5 : undefined} timeline={timeline} audioUrl={audioUrl} audioRef={audioRef} onMarks={editMarks} onScenes={scenes => setState(s => s.timeline ? { ...s, timeline: withScenes(space, s.timeline, scenes) } : s)} composition={composition} onComposition={(next) => setState((s) => ({ ...s, composition: next }))} />
         </main>
       ) : (
         <main className={step === 3 ? 'export' : undefined}>

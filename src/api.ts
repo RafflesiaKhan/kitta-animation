@@ -67,8 +67,8 @@ export async function health(): Promise<{ rhubarb: boolean; gemini: boolean; ima
 }
 
 /** Script directions can return marks and a match source, or warnings on their own. */
-export function tts(lines: ScriptLineInput[], provider?: TtsProvider, engine?: string, startX?: number, space?: '3d'): Promise<{ audioId: string; durationMs: number; lines: Line[]; cues: MouthCue[]; marks?: Marks; scenes?: Timeline["scenes"]; warnings?: string[]; directedBy?: 'exact' | 'gemini' | 'openai' | 'keywords' }> {
-  return post('/api/tts', { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lines, provider, engine: engine || undefined, startX, space }) });
+export function tts(lines: ScriptLineInput[], provider?: TtsProvider, engine?: string, startX?: number, space?: '3d', /** Where a 3D person starts. */ stage?: { room: string } & Partial<import('../shared/floor3d').Place>): Promise<{ audioId: string; durationMs: number; lines: Line[]; cues: MouthCue[]; marks?: Marks; scenes?: Timeline["scenes"]; warnings?: string[]; directedBy?: 'exact' | 'gemini' | 'openai' | 'keywords' }> {
+  return post('/api/tts', { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lines, provider, engine: engine || undefined, startX, space, stage }) });
 }
 
 /** Speaks one script line and returns its audio, for the per-line preview (no lip sync). */
@@ -354,6 +354,9 @@ export function startRigJob({ ageGroup = 'auto', description, name, provider, mo
 }
 
 export const roomLibrary = () => getJson<import('../shared/rooms').RoomLibrary>('/api/rooms');
+export interface PersonOffer { provider: string; model: string; available: boolean; room: number | null }
+export const personOffer = () => getJson<PersonOffer>('/api/people3d');
+export const describePerson = (body: object) => post<{ character: import('../shared/types').Character3D; note: string }>('/api/people3d', projectJson(body));
 export const rooms3D = () => getJson<import('../shared/rooms3d').RoomLibrary3D>('/api/rooms3d');
 export const updateRooms3D = (body: object) => post<import('../shared/rooms3d').RoomLibrary3D & { started?: string }>('/api/rooms3d', projectJson(body));
 export const roomUpdate = (body: object) => post<import('../shared/rooms').RoomLibrary>('/api/rooms', projectJson(body));

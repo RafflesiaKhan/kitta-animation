@@ -3,7 +3,7 @@ import { Quaternion, Vector3 } from 'three';
 import { GAIT, type Moment } from '../../shared/floor3d';
 import type { Actor } from './body';
 
-const X = new Vector3(1, 0, 0);
+const X = new Vector3(1, 0, 0), Y = new Vector3(0, 1, 0);
 const THIGH = .41, SHIN = .405, ANKLE = .085, HIPS = .95, SOCKET = .05; // of the skeleton in body.ts
 const SEAT = .085; // from the hips' middle down to what they sit on
 const lift = Math.PI / 2;
@@ -39,16 +39,17 @@ export function moveLegs({ bones, root }: Actor, { gait, sit, seat }: Moment, fr
     const down = Math.acos(Math.max(-.5, Math.min(.98, (seat / size + SEAT - SOCKET - SHIN - ANKLE) / THIGH)));
     const angle = mix(0, down, sit);
     for (const side of ['left', 'right']) {
-      const out = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), (side === 'left' ? 1 : -1) * .1 * sit);
+      const out = new Quaternion().setFromAxisAngle(Y, (side === 'left' ? 1 : -1) * .1 * sit);
       bones[side + 'UpperLeg'].quaternion.setFromAxisAngle(X, -angle).premultiply(out);
       bones[side + 'LowerLeg'].quaternion.setFromAxisAngle(X, angle);
       // Hands rest on the thighs instead of hanging through the seat.
       turnX(side + 'UpperArm', -.42 * sit * free);
-      turnX(side + 'LowerArm', -.75 * sit * free);
+      turnX(side + 'LowerArm', -.85 * sit * free);
+      bones[side + 'LowerArm'].quaternion.premultiply(new Quaternion().setFromAxisAngle(Y, (side === 'left' ? -1 : 1) * .55 * sit * free));
     }
     bones.hips.position.y += (THIGH * Math.cos(angle) + SHIN + ANKLE + SOCKET) - HIPS;
     bones.hips.position.z -= THIGH * Math.sin(angle);
-    turnX('spine', .55 * Math.sin(sit * lift * 2) ); // lean forward on the way down and up
+    turnX('spine', .55 * Math.sin(sit * lift * 2)); // lean forward on the way down and up
   }
 }
 /** How far someone's head is lowered by sitting. */

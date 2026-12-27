@@ -63,7 +63,7 @@ After a valid room you get a check picture of it, with two people for scale. Com
 const offer3D = () => { const now = offer(); return { ...now, room: costOf(now.provider, now.model, { input: 8000, output: 6000 }) }; };
 
 /** A picture from the page as PNG. Drawing it again also proves it is a real picture. */
-async function pngOf(data: unknown): Promise<Buffer> {
+export async function pngOf(data: unknown): Promise<Buffer> {
   const match = typeof data === 'string' && data.length < 900_000 && /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(data);
   const picture = match && await loadImage(Buffer.from(match[1], 'base64')).catch(() => undefined);
   if (!picture || picture.width > 1024 || picture.height > 1024) throw new RoomError('This picture can’t be used. Choose another one.');

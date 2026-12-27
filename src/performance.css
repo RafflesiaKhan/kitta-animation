@@ -39,3 +39,9 @@
 }
 .stage-3d { margin-bottom:12px }
 .stage-3d canvas { display:block; width:100%; height:auto; aspect-ratio:16/9; border-radius:12px }
+.stage-3d.placing { position:relative; touch-action:none; cursor:grab; user-select:none }
+.stage-3d.placing:active { cursor:grabbing }
+.place-tag { position:absolute; transform:translate(-50%, 2px); max-width:120px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:2px 9px; border:0; border-radius:999px; background:#fffcf2; color:#252422; font-size:12px; font-weight:600; cursor:inherit; box-shadow:0 1px 4px #0005 }
+.place-tag.spot { background:#252422; color:#fffcf2 }
+.place-row { display:flex; flex-wrap:wrap; align-items:center; gap:6px 14px; margin:8px 0; font-size:14px }
+.place-row input:not([type=checkbox]) { width:130px; padding:5px 8px; font-size:14px }

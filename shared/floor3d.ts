@@ -10,6 +10,13 @@ const STAGE_WIDTH = 4, STAGE_DEPTH = 2;
 export const PLACE_3D = { x: [-.1, 1.1], groundY: [-.35, 1] } as const;
 export interface Place { x: number; groundY: number; /** Starts the scene sitting down. */ sitting?: boolean }
 
+/** Where the home page's person starts, from a request. Anything unusable means the middle. */
+export function stagePlace(v: unknown): Place & { room: string } {
+  const { room, x, groundY, sitting } = (typeof v === 'object' && v || {}) as Record<string, unknown>;
+  const inside = (n: unknown, [min, max]: readonly [number, number]): n is number => typeof n === 'number' && n >= min && n <= max;
+  return { room: typeof room === 'string' ? room : '', x: inside(x, PLACE_3D.x) ? x : .5, groundY: inside(groundY, PLACE_3D.groundY) ? groundY : .5, ...(sitting === true ? { sitting } : {}) };
+}
+
 export const toMetres = ({ x, groundY = .5 }: { x: number; groundY?: number }) => ({ x: (x - .5) * STAGE_WIDTH, z: (groundY - .5) * STAGE_DEPTH });
 const within = (n: number, [min, max]: readonly [number, number]) => Math.max(min, Math.min(max, n));
 export const fromMetres = ({ x, z }: Spot): Place => ({ x: +within(x / STAGE_WIDTH + .5, PLACE_3D.x).toFixed(3), groundY: +within(z / STAGE_DEPTH + .5, PLACE_3D.groundY).toFixed(3) });
@@ -65,19 +72,29 @@ export function seatNear({ seats }: Floor, { x, z }: Spot, far = .75) {
   return best;
 }
 
-/** Where someone dropped here ends up: sitting on a seat, or standing on the nearest free floor. */
-export function settle(floor: Floor, at: Spot, stay = false): Place {
-  const on = floor.seats.some(s => at.x > s.x0 - .1 && at.x < s.x1 + .1 && at.z < s.z1 && at.z > s.z0 - .4) && seatNear(floor, at, .3);
+/** Where someone whose feet are dropped here ends up: sitting on a seat, or standing on the nearest free floor. */
+export function settle(floor: Floor, feet: Spot, canSit = true): Place {
+  const on = canSit && floor.seats.some(s => feet.x > s.x0 - .1 && feet.x < s.x1 + .1 && feet.z < s.hip + THIGH + .05 && feet.z > s.z0 - .4) && seatNear(floor, feet, .5);
   if (on) return { ...fromMetres({ x: on.x, z: on.seat.hip }), sitting: true };
-  let best = at;
-  if (!stay && blocked(floor, at)) {
+  let best = feet;
+  if (blocked(floor, feet)) {
     let least = Infinity;
     for (const p of cells()) {
-      const away = Math.hypot(p.x - at.x, p.z - at.z);
-      if (away < least && p.x > -2.45 && p.x < 2.45 && !blocked(floor, p)) { least = away; best = p; }
+      const away = Math.hypot(p.x - feet.x, p.z - feet.z);
+      if (away < least && Math.abs(p.x) < 2.4 && !blocked(floor, p)) { least = away; best = p; }
     }
   }
   return fromMetres(best);
+}
+
+/** One step with an arrow key, over whatever is in the way. */
+export function nudge(floor: Floor, from: Place, by: Spot, canSit = true): Place {
+  const at = toMetres(from), feet = from.sitting ? { x: at.x, z: at.z + THIGH } : at;
+  for (let k = 1; k <= 25; k++) {
+    const place = settle(floor, { x: feet.x + by.x * k, z: feet.z + by.z * k }, canSit), to = toMetres(place);
+    if (!!place.sitting !== !!from.sitting || (to.x - at.x) * by.x + (to.z - at.z) * by.z > .003) return place;
+  }
+  return from;
 }
 
 const COLUMNS = Math.round(2 * SIDE / CELL) + 1, ROWS = Math.round((FRONT - BACK) / CELL) + 1;

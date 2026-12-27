@@ -5,7 +5,7 @@ import { is3D, isArt, isSvgRig, isVector, type AnyCharacter, type ArtCharacter }
 import { rigOptions } from '../shared/svg-rig';
 import { useRigCharacters } from './useRigCharacters';
 import { STARTERS_3D } from '../shared/people3d';
-import { Person3D } from './Person3D';
+import { MADE, Person3D } from './Person3D';
 import { VoiceFields } from './VoiceFields';
 import { CharacterStep } from './steps/CharacterStep';
 
@@ -60,7 +60,7 @@ export function ProjectCharacters({ project, library, busy, onSave }: {
           setPicked(name);
           // Offer the ready-made name, but keep one the user typed.
           const field = nameField.current;
-          if (field && (!field.value || STARTERS_3D.some(s => s.name === field.value))) field.value = name;
+          if (field && name !== MADE && (!field.value || STARTERS_3D.some(s => s.name === field.value))) field.value = name;
         }} />
           : project.style !== '3d' && <CharacterStep projectStyle={project.style} character={character} onChange={setCharacter} library={library} busy={busy} rigs={rigs} />}
         <div className="fields">

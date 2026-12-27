@@ -48,7 +48,7 @@ it('switches the same person between 2D and 3D and remembers the choice', async 
   expect(pressed('3D')).toBe('true');
 });
 
-it('offers only what 3D can do in every step, and keeps 2D body moves safe', async () => {
+it('offers only what 3D can do in every step, and walks and sits in 3D', async () => {
   const body = [{ startMs: 0, endMs: 500, state: 'walk', fromX: .5, toX: .8 }];
   sessionStorage.setItem('kitta.studio.v1', JSON.stringify({ character: { starter: 'kit' }, audioId: 'a', source: 'upload',
     timeline: { durationMs: 3000, cues: [], lines: [], scenes: [{ id: 'mine', name: 'My room', startMs: 0 }], marks: { expressions: [{ startMs: 0, expression: 'neutral' }], actions: [], body } } }));
@@ -57,12 +57,17 @@ it('offers only what 3D can do in every step, and keeps 2D body moves safe', asy
   await vi.waitFor(() => expect(shown).toBeTruthy());
   click('3 Animate');
   expect(screen.getByRole('button', { name: 'Park' })).toBeTruthy();
-  expect(screen.queryByText('Body moves')).toBeNull();
+  expect(screen.getByLabelText('Add walk')).toBeTruthy();
+  expect(screen.queryByLabelText('Add jump')).toBeNull();
   expect(screen.queryByTestId('row-scenes')).toBeNull();
   click(/^Add wave/i);
   click('Park');
-  expect(shown!.timeline!.marks).toEqual({ expressions: [{ startMs: 0, expression: 'neutral' }], actions: [expect.objectContaining({ gesture: 'wave' })] });
+  expect(shown!.timeline!.marks).toEqual({ expressions: [{ startMs: 0, expression: 'neutral' }], actions: [expect.objectContaining({ gesture: 'wave' })], body });
   expect(shown!.studio.room).toBe('park');
+  fireEvent.click(screen.getByLabelText(/starts sitting/));
+  expect(shown!.studio.place).toEqual({ x: .5, groundY: .5, sitting: true });
+  click('Living room');
+  expect(shown!.studio.place).toBeUndefined(); // the furniture is elsewhere there
   const saved = JSON.parse(sessionStorage.getItem('kitta.studio.v1')!);
   expect(saved.timeline.marks.body).toEqual(body);
   expect(saved.timeline.scenes).toHaveLength(1);
