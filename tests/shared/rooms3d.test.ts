@@ -28,3 +28,9 @@ it('hides a deleted room from the choices but never mixes it up with a 2D pictur
   expect(timelineIn('3d', timeline)!.scenes).toHaveLength(1);
   expect(timelineIn('2d', timeline)!.scenes).toBeUndefined();
 });
+it('keeps a room’s light and glowing shapes, and refuses a light it cannot use', () => {
+  const light = { from: 'left', warmth: .5, brightness: .9 };
+  expect(room3DFrom({ ...shop, light }).light).toEqual(light);
+  expect(room3DFrom(with1({ shape: 'softbox', glow: true })).shapes.at(-1)).toMatchObject({ shape: 'softbox', glow: true });
+  for (const bad of [{ ...light, from: 'up' }, { ...light, warmth: 3 }, { ...light, brightness: 0 }]) expect(() => room3DFrom({ ...shop, light: bad })).toThrow(/light/);
+});

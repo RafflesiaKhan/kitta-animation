@@ -4,13 +4,17 @@ import { ROOMS_3D } from './people3d';
 // 3D backgrounds people make in Kitta: a floor, a wall or sky, and simple coloured shapes. Metres; x is right, y is up,
 // z is towards the camera. Saved rooms never change, so finished videos keep their look.
 
-export const SHAPES_3D = ['box', 'cylinder', 'cone', 'ball'] as const;
+export const SHAPES_3D = ['box', 'softbox', 'cylinder', 'cone', 'ball'] as const;
 type V3 = [number, number, number];
 /** `at` is the middle of the shape's underside before turning; `turn` is in degrees, around its centre. */
-export interface Shape3D { shape: typeof SHAPES_3D[number]; color: string; size: V3; at: V3; turn?: V3 }
-export interface RoomDraft3D { floor: string; /** Indoors. */ wall?: string; /** Outdoors. */ sky?: string; shapes: Shape3D[] }
+export interface Shape3D { shape: typeof SHAPES_3D[number]; color: string; size: V3; at: V3; turn?: V3; /** Lit from inside: a lamp, a screen, a bright window. */ glow?: boolean }
+/** Which side the light comes from, -1 cool to 1 warm, and how bright (1 = the built-in rooms). */
+export interface Light3D { from: 'left' | 'right'; warmth: number; brightness: number }
+export interface RoomDraft3D { floor: string; /** Indoors. */ wall?: string; /** Outdoors. */ sky?: string; light?: Light3D; shapes: Shape3D[] }
 export interface Room3D extends RoomDraft3D { id: string; name: string; /** Deleted from the list, but saved scenes still use it. */ hidden?: boolean }
-export interface RoomLibrary3D { rooms: Room3D[]; making: { id: string; name: string; error?: string }[]; offer: RoomLibrary['offer'] }
+/** `look` = the AI is waiting for a picture of `draft`, its room so far. */
+export interface Making3D { id: string; name: string; error?: string; look?: number; draft?: RoomDraft3D }
+export interface RoomLibrary3D { rooms: Room3D[]; making: Making3D[]; offer: RoomLibrary['offer'] }
 
 const PREFIX = 'room3d-';
 export const newRoomId = (uuid: string) => PREFIX + uuid;
@@ -39,21 +43,24 @@ function reach({ size, turn = [0, 0, 0] }: Shape3D) {
 /** Keep only a complete, drawable room, or say what to fix. */
 export function room3DFrom(v: unknown): RoomDraft3D {
   if (!object(v)) throw new RoomShapeError('Return floor, wall or sky, and shapes.');
-  const { floor, wall, sky, shapes } = v;
+  const { floor, wall, sky, light, shapes } = v;
   if (!colour(floor)) throw new RoomShapeError('floor must be a #rrggbb colour.');
   if (!colour(wall) === !colour(sky)) throw new RoomShapeError('Give one #rrggbb colour: wall for indoors or sky for outdoors.');
-  if (!Array.isArray(shapes) || shapes.length < 5 || shapes.length > 160) throw new RoomShapeError('Use 5 to 160 shapes.');
+  const within = (n: unknown, min: number, max: number) => typeof n === 'number' && n >= min && n <= max;
+  if (light !== undefined && !(object(light) && (light.from === 'left' || light.from === 'right') && within(light.warmth, -1, 1) && within(light.brightness, .6, 1.1)))
+    throw new RoomShapeError('light needs from (left or right), warmth [-1..1] and brightness [.6..1.1].');
+  if (!Array.isArray(shapes) || shapes.length < 5 || shapes.length > 240) throw new RoomShapeError('Use 5 to 240 shapes.');
   const problems: string[] = [];
   const kept = shapes.map((s: unknown, i): Shape3D => {
     const shape = object(s) && SHAPES_3D.find(k => k === s.shape);
     if (!object(s) || !shape || !colour(s.color) || !triple(s.size, .004, 16) || !triple(s.at, -12, 12) || (s.turn !== undefined && !triple(s.turn, -360, 360)))
       throw new RoomShapeError('Shape ' + i + ' needs shape, a #rrggbb color, size [.004..16], at [-12..12] and, if turned, turn in degrees.');
-    const made: Shape3D = { shape, color: s.color, size: s.size, at: s.at, ...(s.turn ? { turn: s.turn } : {}) };
+    const made: Shape3D = { shape, color: s.color, size: s.size, at: s.at, ...(s.turn ? { turn: s.turn } : {}), ...(s.glow === true ? { glow: true } : {}) };
     const { up, out } = reach(made), top = made.at[1] + made.size[1] / 2 + up;
     if (top > .04 && made.at[2] + out > STAGE_BACK + 1e-6) problems.push('shape ' + i + ' reaches z ' + (made.at[2] + out).toFixed(2));
     if (colour(wall) && made.at[2] < WALL_Z) problems.push('shape ' + i + ' is behind the wall');
     return made;
   });
   if (problems.length) throw new RoomShapeError('People stand in front of z ' + STAGE_BACK + ', and an indoor wall is at z ' + WALL_Z + '. Fix: ' + problems.slice(0, 12).join('; ') + '.');
-  return { floor, ...(colour(wall) ? { wall } : { sky: sky as string }), shapes: kept };
+  return { floor, ...(colour(wall) ? { wall } : { sky: sky as string }), ...(object(light) ? { light: { from: light.from, warmth: light.warmth, brightness: light.brightness } as Light3D } : {}), shapes: kept };
 }

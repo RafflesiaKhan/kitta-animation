@@ -8,6 +8,8 @@ import type { Studio3D } from '../../shared/studio3d';
 import type { Room3D } from '../../shared/rooms3d';
 import type { Timeline } from '../../shared/types';
 
+vi.mock('../../src/smallPicture', () => ({ smallPicture: async () => 'data:image/jpeg;base64,small' }));
+vi.mock('../../src/three/look', () => ({ pictureOf: () => 'data:image/jpeg;base64,room' }));
 vi.mock('../../src/api');
 // jsdom has no WebGL; the drawing itself is checked in the browser.
 let shown: { studio: Studio3D; rooms: Room3D[]; timeline: Timeline | null } | undefined;
@@ -123,6 +125,28 @@ it('makes a 3D background in Animate and switches to it when it is ready', async
   await vi.waitFor(() => expect(shown!.studio.room).toBe(shop.id));
   expect(shown!.rooms).toEqual([shop]);
   expect(pressed('Coffee shop')).toBe('true');
+});
+
+it('sends a reference picture with the request, and shows AI the room it made', async () => {
+  localStorage.setItem('kitta.space', '3d');
+  const { shapes, floor, wall } = shop, draft = { floor, wall, shapes };
+  vi.mocked(api.rooms3D).mockResolvedValue({ rooms: [], making: [], offer });
+  vi.mocked(api.updateRooms3D).mockResolvedValue({ rooms: [], making: [{ id: shop.id, name: shop.name, look: 5, draft }], offer, started: shop.id });
+  render(<App />);
+  click('3 Animate');
+  click('+ New background');
+  await screen.findByText(/estimated \$0.30/);
+  fireEvent.change(screen.getByLabelText('Background name'), { target: { value: 'Coffee shop' } });
+  const make = screen.getByRole('button', { name: 'Create background' }) as HTMLButtonElement;
+  expect(make.disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText('Reference picture (optional)'), { target: { files: [new File(['x'], 'office.jpg', { type: 'image/jpeg' })] } });
+  await screen.findByAltText('Your reference');
+  expect(make.disabled).toBe(false); // the picture is enough
+  await act(async () => { fireEvent.click(make); });
+  expect(api.updateRooms3D).toHaveBeenCalledWith(expect.objectContaining({ op: 'create', picture: 'data:image/jpeg;base64,small' }));
+  expect(screen.getByText(/AI is checking how it looks/)).toBeTruthy();
+  await vi.waitFor(() => expect(api.updateRooms3D).toHaveBeenCalledWith({ op: 'look', id: shop.id, look: 5, picture: 'data:image/jpeg;base64,room' }));
+  expect(vi.mocked(api.updateRooms3D).mock.calls.filter(([body]) => (body as { op: string }).op === 'look')).toHaveLength(1);
 });
 
 it('always lists the voice providers and says how to set one up', async () => {

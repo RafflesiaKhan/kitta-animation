@@ -1,5 +1,6 @@
 // 3D places, built from simple shapes. The front of the stage is +z; people stand around z = 0 on the floor (y = 0).
-import { BoxGeometry, type BufferGeometry, CylinderGeometry, Group, Mesh, PlaneGeometry, SphereGeometry } from 'three';
+import { BoxGeometry, type BufferGeometry, CylinderGeometry, Group, Mesh, MeshBasicMaterial, PlaneGeometry, SphereGeometry } from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { WALL_Z, type Room3D } from '../../shared/rooms3d';
 import { paint } from './body';
 
@@ -66,18 +67,20 @@ function park() {
 }
 
 /** A room someone made: its floor, wall or sky, then every shape. */
-export function madeRoom({ floor, wall, sky, shapes }: Room3D) {
+export function madeRoom({ floor, wall, sky, light, shapes }: Room3D) {
   const { g, put } = kit();
   put(new PlaneGeometry(40, 16).rotateX(-Math.PI / 2), floor, 0, 0, 0, false);
   if (wall) { put(new BoxGeometry(40, 3.4, 0.1), wall, 0, 1.7, WALL_Z - 0.05, false); }
   else put(new PlaneGeometry(40, 14), sky!, 0, 6, -7, false);
-  for (const { shape, color, size: [w, h, d], at: [x, y, z], turn } of shapes) {
-    const geo = shape === 'box' ? new BoxGeometry(w, h, d) : shape === 'ball' ? new SphereGeometry(0.5, 32, 24).scale(w, h, d)
+  for (const { shape, color, size: [w, h, d], at: [x, y, z], turn, glow } of shapes) {
+    const geo = shape === 'box' ? new BoxGeometry(w, h, d) : shape === 'softbox' ? new RoundedBoxGeometry(w, h, d, 4, Math.min(.08, Math.min(w, h, d) * .4)) : shape === 'ball' ? new SphereGeometry(0.5, 32, 24).scale(w, h, d)
       : (shape === 'cone' ? new CylinderGeometry(0, 0.5, 1, 32) : new CylinderGeometry(0.5, 0.5, 1, 32)).scale(w, h, d);
-    const mesh = put(geo, color, x, y + h / 2, z, y + h > 0.04);
+    const mesh: Mesh = put(geo, color, x, y + h / 2, z, !glow && y + h > 0.04);
+    if (glow) mesh.material = new MeshBasicMaterial({ color });
     if (turn) mesh.rotation.set(...(turn.map(a => a * Math.PI / 180) as [number, number, number]));
   }
   g.userData.backdrop = wall ?? sky;
+  g.userData.light = light;
   return g;
 }
 

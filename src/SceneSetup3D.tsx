@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { lessonScript } from '../shared/lesson';
 import { character3DFrom, STARTERS_3D } from '../shared/people3d';
 import { parsePerformance, type PerformanceInput } from '../shared/performance';
@@ -38,6 +38,7 @@ export function SceneSetup3D({ project, rooms, busy, onProject, onMake }: {
   const [count, setCount] = useState(2);
   const choices = roomChoices(rooms.rooms);
   const [picked, setPicked] = useState(choices[0].id);
+  useEffect(() => { if (rooms.fresh) setPicked(rooms.fresh); }, [rooms.fresh]);
   const room = choices.some(r => r.id === picked) ? picked : choices[0].id;
   const [script, setScript] = useState('');
   const [source, setSource] = useState<PerformanceInput['source']>('recording');

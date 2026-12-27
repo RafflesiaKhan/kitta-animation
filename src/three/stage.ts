@@ -1,5 +1,6 @@
 // Draws a whole 3D scene: the room, everyone in it, one light and one camera. Preview and export share it.
 import { Color, DirectionalLight, type Group, Mesh, type Object3D, PerspectiveCamera, PlaneGeometry, Quaternion, Scene as World, Vector3, WebGLRenderer } from 'three';
+import type { Light3D } from '../../shared/rooms3d';
 import type { Scene } from '../../shared/scene';
 import { camera3DAt, spotFor } from '../../shared/scene3d';
 import { sceneAt } from '../../shared/scenes';
@@ -11,6 +12,7 @@ import { madeRoom, ROOMS } from './rooms';
 
 const Z = new Vector3(0, 0, 1);
 const BACKDROP = '#ffd2a6';
+const SUN = new Color(.4, .53, .53);
 
 function pose(actor: Actor, build: number, timeline: Timeline, ms: number, idleOffsetMs: number) {
   const source = (t: number) => frameAt(timeline, Math.max(0, t), idleOffsetMs);
@@ -55,14 +57,21 @@ function setUp(canvas: HTMLCanvasElement, width: number, height: number) {
   renderer.shadowMap.enabled = true;
   const world = new World();
   world.background = new Color(BACKDROP);
-  const sun = new DirectionalLight(new Color(.4, .53, .53), Math.PI);
+  const sun = new DirectionalLight(SUN, Math.PI), soft = softLight(), shade = soft.color.clone();
   sun.position.set(2.2, 4.2, 4);
   sun.castShadow = true;
   sun.shadow.mapSize.set(4096, 4096);
   Object.assign(sun.shadow.camera, { left: -3.6, right: 3.6, top: 3.6, bottom: -3.6, near: .5, far: 12 });
   sun.shadow.normalBias = .022;
   sun.shadow.radius = 1.5;
-  world.add(softLight(), sun);
+  world.add(soft, sun);
+  /** A made room can have its own light. It falls on the people too, so everyone belongs in the room. */
+  const light = ({ from, warmth, brightness }: Light3D = { from: 'right', warmth: 0, brightness: 1 }) => {
+    const tint = new Color(1 + .06 * warmth, 1, 1 - .16 * warmth).multiplyScalar(brightness);
+    sun.position.x = from === 'left' ? -2.2 : 2.2;
+    sun.color.copy(SUN).multiply(tint);
+    soft.color.copy(shade).multiply(tint);
+  };
   const camera = new PerspectiveCamera(30, width / height, .05, 50);
   const dispose = () => {
     discard(world);
@@ -70,7 +79,7 @@ function setUp(canvas: HTMLCanvasElement, width: number, height: number) {
     renderer.dispose();
     renderer.forceContextLoss();
   };
-  return { renderer, world, camera, dispose };
+  return { renderer, world, camera, light, dispose };
 }
 
 export interface Stage3D { draw(ms: number): void; /** Show a changed scene without starting 3D again. */ update(scene: Scene): void; dispose(): void }
@@ -80,7 +89,7 @@ function discard(o: Object3D) {
 }
 
 export function openScene(canvas: HTMLCanvasElement, first: Scene, width: number, height: number): Stage3D {
-  const { renderer, world, camera, dispose } = setUp(canvas, width, height);
+  const { renderer, world, camera, light, dispose } = setUp(canvas, width, height);
   const rooms: Record<string, Group> = {};
   let scene = first, cast: { actor: Actor; look: string; source: Scene['actors'][number]; build: number }[] = [];
   const update = (next: Scene) => {
@@ -110,6 +119,7 @@ export function openScene(canvas: HTMLCanvasElement, first: Scene, width: number
       const ms = encodedFrameMs(playheadMs, scene.durationMs); // the preview shows exactly the exported frames
       const room = sceneAt(scene.scenes, ms, scene.durationMs)?.id ?? scene.background;
       for (const [id, group] of Object.entries(rooms)) group.visible = id === room;
+      light(rooms[room]?.userData.light);
       (world.background as Color).set(rooms[room]?.userData.backdrop ?? BACKDROP); // beyond the edges of the wall or sky
       for (const { actor, build, source } of cast) pose(actor, build, source.timeline, ms, source.idleOffsetMs);
       const { eye, look, fov } = camera3DAt(scene, ms, width / height);

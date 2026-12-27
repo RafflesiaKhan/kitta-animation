@@ -7,6 +7,7 @@ import { onSettingsChanged } from './settingsChanged';
 export function useRooms3D(active: boolean, onMade?: (id: string) => void) {
   const [library, setLibrary] = useState<RoomLibrary3D>();
   const [error, setError] = useState('');
+  const [fresh, setFresh] = useState<string>();
   const mine = useRef(''), made = useRef(onMade);
   made.current = onMade;
   const load = useCallback(() => Promise.resolve(api.rooms3D()).then(next => { if (next) setLibrary(next); }, () => setError('Could not load your 3D backgrounds.')), []);
@@ -25,7 +26,17 @@ export function useRooms3D(active: boolean, onMade?: (id: string) => void) {
     if (!mine.current || !library?.rooms.some(r => r.id === mine.current)) return;
     const id = mine.current;
     mine.current = '';
+    setFresh(id);
     made.current?.(id);
+  }, [library]);
+  // The server can't draw 3D, so this page shows the AI what its room looks like.
+  const shown = useRef(0);
+  useEffect(() => {
+    const job = library?.making.find(j => j.look && j.draft);
+    if (!job?.look || !job.draft || shown.current === job.look) return;
+    const { id, look, draft } = job;
+    shown.current = look;
+    void import('./three/look').then(({ pictureOf }) => api.updateRooms3D({ op: 'look', id, look, picture: pictureOf({ ...draft, id, name: '' }) })).catch(() => {}); // it is kept as it is
   }, [library]);
   const update = async (body: object) => {
     setError('');
@@ -36,7 +47,7 @@ export function useRooms3D(active: boolean, onMade?: (id: string) => void) {
       return true;
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not update your 3D backgrounds.'); return false; }
   };
-  return { rooms: library?.rooms ?? NONE, making: library?.making ?? [], offer: library?.offer, error, update };
+  return { rooms: library?.rooms ?? NONE, making: library?.making ?? [], offer: library?.offer, /** The last one finished here. */ fresh, error, update };
 }
 const NONE: RoomLibrary3D['rooms'] = [];
 export type Rooms3D = ReturnType<typeof useRooms3D>;
