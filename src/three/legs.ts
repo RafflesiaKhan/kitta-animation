@@ -42,10 +42,6 @@ export function moveLegs({ bones, root }: Actor, { gait, sit, seat }: Moment, fr
       const out = new Quaternion().setFromAxisAngle(Y, (side === 'left' ? 1 : -1) * .1 * sit);
       bones[side + 'UpperLeg'].quaternion.setFromAxisAngle(X, -angle).premultiply(out);
       bones[side + 'LowerLeg'].quaternion.setFromAxisAngle(X, angle);
-      // Hands rest on the thighs instead of hanging through the seat.
-      turnX(side + 'UpperArm', -.42 * sit * free);
-      turnX(side + 'LowerArm', -.85 * sit * free);
-      bones[side + 'LowerArm'].quaternion.premultiply(new Quaternion().setFromAxisAngle(Y, (side === 'left' ? -1 : 1) * .55 * sit * free));
     }
     bones.hips.position.y += (THIGH * Math.cos(angle) + SHIN + ANKLE + SOCKET) - HIPS;
     bones.hips.position.z -= THIGH * Math.sin(angle);

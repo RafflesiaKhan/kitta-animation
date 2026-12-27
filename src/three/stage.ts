@@ -34,24 +34,34 @@ function pose(actor: Actor, build: number, timeline: Timeline, ms: number, idleO
     for (const [side, s] of [['left', 1], ['right', -1]] as const) bones[side + 'UpperArm'].quaternion.premultiply(new Quaternion().setFromAxisAngle(Z, s * lift));
   }
   bones.hips.position.copy(actor.hips).add(new Vector3(...pose.hips));
-  if (moment) moveLegs(actor, moment, 1 - (gesture === 'none' ? 0 : t));
-  if (gesture === 'think') handToChin(actor, t);
+  const free = 1 - (gesture === 'none' ? 0 : t);
+  if (moment) moveLegs(actor, moment, free);
+  // Hands rest on the thighs instead of hanging through the seat.
+  if (moment?.sit) for (const side of ['left', 'right'] as const) reach(actor, side, side + 'UpperLeg', [0, -.27, .1], moment.sit * free, true);
+  if (gesture === 'think') reach(actor, 'right', 'head', [-.015, -.075, .125], t);
   actor.face(faceWeights(source, ms));
 }
 
-/** Bends the right arm until the knuckles rest under the chin, whatever the person's size. `t` is how far along. */
-function handToChin({ root, bones }: Actor, t: number) {
-  const arm = [bones.rightLowerArm, bones.rightUpperArm], before = arm.map(b => b.quaternion.clone());
-  const joint = new Vector3(), knuckles = new Vector3(), chin = new Vector3(), above = new Quaternion();
-  for (let i = 0; i < 12; i++) for (const bone of arm) {
+/** Bends an arm until its knuckles reach a place on another bone, whatever the person's size. `t` is how far along. */
+function reach({ root, bones }: Actor, side: 'left' | 'right', bone: string, place: [number, number, number], t: number, palmDown = false) {
+  const lower = bones[side + 'LowerArm'], arm = [lower, bones[side + 'UpperArm']], before = arm.map(b => b.quaternion.clone());
+  const joint = new Vector3(), knuckles = new Vector3(), goal = new Vector3(), above = new Quaternion();
+  for (let i = 0; i < 12; i++) for (const part of arm) {
     root.updateWorldMatrix(true, true);
-    bones.head.localToWorld(chin.set(-.015, -.075, .125));
-    bones.rightMiddleProximal.getWorldPosition(knuckles).sub(bone.getWorldPosition(joint)).normalize();
-    bone.parent!.getWorldQuaternion(above);
-    const turn = new Quaternion().setFromUnitVectors(knuckles, chin.sub(joint).normalize());
-    bone.quaternion.premultiply(above).premultiply(turn).premultiply(above.invert());
+    bones[bone].localToWorld(goal.set(...place));
+    bones[side + 'MiddleProximal'].getWorldPosition(knuckles).sub(part.getWorldPosition(joint)).normalize();
+    part.parent!.getWorldQuaternion(above);
+    const turn = new Quaternion().setFromUnitVectors(knuckles, goal.sub(joint).normalize());
+    part.quaternion.premultiply(above).premultiply(turn).premultiply(above.invert());
   }
-  arm.forEach((bone, i) => bone.quaternion.copy(before[i].slerp(bone.quaternion.clone(), t)));
+  if (palmDown) {
+    // Roll the forearm along its own length until the palm faces the floor.
+    root.updateWorldMatrix(true, true);
+    const hand = bones[side + 'Hand'].getWorldQuaternion(above), along = new Vector3(1, 0, 0).applyQuaternion(hand);
+    const palm = new Vector3(0, -1, 0).applyQuaternion(hand).projectOnPlane(along), down = new Vector3(0, -1, 0).projectOnPlane(along);
+    lower.quaternion.multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.atan2(palm.clone().cross(down).dot(along), palm.dot(down))));
+  }
+  arm.forEach((part, i) => part.quaternion.copy(before[i].slerp(part.quaternion.clone(), t)));
 }
 
 function setUp(canvas: HTMLCanvasElement, width: number, height: number) {

@@ -259,8 +259,10 @@ export function performanceTracks(cast: CastMember[], lines: ScriptLine[], spans
     const shot = actor ? { name: actor.name, zoom: 1.65, ...(floor ? { actor: actor.id } : {}),
       focusX: pose?.stageX ?? actor.x,
       focusY: Math.max(0, actor.groundY - actor.scale * (seated ? .36 : .48)) } : !moving && focused === 'group' ? group : wide;
-    if (!startMs) shots.length = 0;
-    shots.push({ ...shot, startMs });
+    // In a 3D room, wait for whoever is still walking past the camera.
+    const past = floor && actor ? Math.max(startMs, ...tracks.flatMap(t => t.marks!.body!.filter(m => m.state !== 'sit' && m.startMs < startMs && m.endMs < until - 500).map(m => m.endMs))) : startMs;
+    if (!past) shots.length = 0;
+    shots.push({ ...shot, startMs: past });
   });
   return { tracks, shots };
 }

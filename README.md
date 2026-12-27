@@ -1,6 +1,6 @@
 # Kitta Animation
 
-Turn a voice recording or script into a 2D or 3D cartoon video with characters that talk and gesture on cue. 2D characters can also walk and sit.
+Turn a voice recording or script into a 2D or 3D cartoon video with characters that talk, gesture, walk and sit on cue.
 
 ![Ira walks across the market to greet Haru, who listens and reacts](docs/images/scene.gif)
 
@@ -30,7 +30,12 @@ Use the **2D / 3D** switch at the top of the page. It changes the whole app, and
 
 This podcast office came from one photo and one sentence. It took under 3 minutes and cost about $0.58 with OpenAI. Yours may cost more or less, and Kitta shows an estimate first. With your own recording, everything else in this section is free.
 
-3D people can't walk, sit or use other full-body moves yet. Your browser draws the 3D pictures, so it needs WebGL. See the [3D guide](docs/guide.md#3d-videos).
+- **People where you want them.** Drag someone beside the plant, or drop them on a chair and they sit. Name a spot, then write `[ac: walk to plant]`. They walk around the furniture to get there.
+- **Your own people.** Select **+ From a photo or words** and AI picks the closest hair, clothes, colours and build that Kitta has. You can change everything afterwards.
+
+![Nina walks from the plant to the desk and sits down while Milo waits in his chair](docs/images/walk-3d.gif)
+
+3D people can walk, run, tiptoe, sit and stand. Jumps, turns and other full-body moves are 2D only for now. Your browser draws the 3D pictures, so it needs WebGL. See the [3D guide](docs/guide.md#3d-videos).
 
 ## Make matching rooms
 

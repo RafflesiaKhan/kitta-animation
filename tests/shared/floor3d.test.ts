@@ -78,3 +78,10 @@ it('ignores an unusable place in a request', () => {
   expect(stagePlace(undefined)).toEqual({ room: '', x: .5, groundY: .5 });
   expect(stagePlace({ room: 'park', x: 9, groundY: .2, sitting: 'yes' })).toEqual({ room: 'park', x: .5, groundY: .2 });
 });
+
+it('never puts a stool inside the furniture', () => {
+  const beside = moves(settle(living, { x: 2.3, z: -.75 }), [mark('sit', 1000, 6000)], living).at(4000).stool!;
+  expect(living.blocks.some(b => beside.x > b.x0 && beside.x < b.x1 && beside.z > b.z0 && beside.z < b.z1)).toBe(false);
+  const desk = floorOf('office', [office]), { stool } = moves({ x: .72, groundY: .2 }, [mark('sit', 1000, 6000)], desk).at(4000);
+  expect(stool!.z).toBeGreaterThan(-.7);
+});

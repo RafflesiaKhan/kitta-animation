@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, expect, it, vi } from 'vitest';
 import { PerformanceEditor } from '../../src/PerformanceEditor';
 import { ProjectCharacters } from '../../src/ProjectCharacters';
+import { ScenePlayer } from '../../src/ScenePreview';
 import { STARTERS_3D } from '../../shared/people3d';
 import type { Project } from '../../shared/projects';
 
@@ -77,4 +78,12 @@ it('makes a person from a photo or words, showing the price first and what was l
   fireEvent.click(screen.getByText('Save character'));
   await waitFor(() => expect(onSave).toHaveBeenCalled());
   expect((onSave.mock.calls[0] as unknown[])[0]).toMatchObject({ character: made });
+});
+
+it('plays a saved scene that walks to a named spot', () => {
+  const cast = [{ id: 'c0', name: 'Nina', x: .5, scale: 1, groundY: .5, flip: false }];
+  const script = { script: '[Nina] [ac: walk to desk] Hi.', cast, spots: [{ name: 'desk', x: .8, groundY: .2 }], spans: [{ startMs: 0, endMs: 900 }], warnings: [] } as never;
+  const scene = { space: '3d', title: 'Office', audioId: '', durationMs: 1000, background: 'park', actors: [], shots: [{ startMs: 0, name: 'Wide', zoom: 1, focusX: .5, focusY: .5 }] } as never;
+  render(<ScenePlayer scene={scene} audioUrl={null} performance={script} />);
+  expect(screen.getByText('Office')).toBeTruthy();
 });

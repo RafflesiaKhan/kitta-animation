@@ -55,6 +55,15 @@ it('aims wide, group and close shots from the script', () => {
   expect(camera3DAt({ shots, actors: spread }, 0).eye[2]).toBeGreaterThan(at(0).eye[2]);
 });
 
+it('waits for someone walking past before a close-up in a 3D room', () => {
+  const lines = parsePerformance('[Milo] [ac: walk to 0.8] Hi.\n[Walter] [camera: Walter] Hello.', cast);
+  const spans = [{ startMs: 0, endMs: 900 }, { startMs: 1200, endMs: 5000 }];
+  const { shots, tracks } = performanceTracks(cast, lines, spans, 6000, [], false, { blocks: [], seats: [] });
+  const { endMs } = tracks[0].marks!.body![0];
+  expect(endMs).toBeGreaterThan(1200);
+  expect(shots.at(-1)).toMatchObject({ name: 'Walter', actor: 'c', startMs: endMs });
+});
+
 it('keeps a cast member who is called Group', () => {
   const [line] = parsePerformance('[Group] [camera: Group] Hi.', [{ ...cast[0], name: 'Group' }]);
   expect(line.camera).toBe('a');

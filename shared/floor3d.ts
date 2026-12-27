@@ -183,7 +183,10 @@ export function movesOf(start: Place, timeline: Pick<Timeline, 'marks' | 'durati
   const legs: Leg[] = [], sits: Sitting[] = [], marks = (timeline.marks?.body ?? []).filter(m => m.state === 'sit' || isStride(m.state));
   let place: Place = start, at = standing(floor, toMetres(start));
   const sitAt = (startMs: number, standMs: number, stool = true) => {
-    const near = seatNear(floor, at), hip = near?.seat.hip ?? at.z - THIGH;
+    const near = seatNear(floor, at);
+    let hip = near?.seat.hip ?? at.z - THIGH;
+    // A stool needs free floor: bring it forward, out of the furniture.
+    for (let k = 0; !near && k < 20 && blocked(floor, { x: at.x, z: hip }); k++) hip += .05;
     const feet = { x: near?.x ?? at.x, z: hip + THIGH };
     // A step to the seat that is a little to one side.
     if (startMs > 0 && Math.hypot(feet.x - at.x, feet.z - at.z) > .05) legs.push({ startMs: startMs - 1, endMs: startMs + 500, path: [at, feet], length: lengthOf([at, feet]), kind: 'walk' });

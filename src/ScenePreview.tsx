@@ -32,7 +32,7 @@ export function ScenePlayer({ scene, audioUrl, performance: script }: {
   const [playing, setPlaying] = useState(false);
   const loading = useRoomImages(scene.space === '3d' ? undefined : scene.scenes, scene.pictures);
   const lines = useMemo(() => script ? parsePerformance(script.script, script.cast,
-    [...new Map(scene.scenes?.map(c => [c.id, c])).values()]) : [], [script, scene.scenes]);
+    [...new Map(scene.scenes?.map(c => [c.id, c])).values()], script.spots) : [], [script, scene.scenes]);
   const frame = script ? encodedFrameMs(ms, scene.durationMs) : ms;
   const active = script?.spans.findIndex(s => s.startMs <= frame && s.endMs > frame) ?? -1;
   const name = (id: string | null) => script?.cast.find(c => c.id === id)?.name ?? 'Narrator';
