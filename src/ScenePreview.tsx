@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { parsePerformance, type Performance } from '../shared/performance';
 import { encodedFrameMs, FPS } from '../shared/timeline';
 import { cameraAt, type Scene } from '../shared/scene';
@@ -6,6 +6,8 @@ import { SceneView } from '../shared/SceneView';
 import { missingActions } from '../shared/actions';
 import { useRoomImages } from './SceneMenu';
 import { getScene } from './api';
+
+const Scene3D = lazy(() => import('./three/Scene3D'));
 
 // Plays a saved scene with its sound. As in Preview, the <audio> element is the only clock, read every animation
 // frame; unlike Preview, a paused scene holds still, so it can be compared with a frame of the exported video.
@@ -28,7 +30,7 @@ export function ScenePlayer({ scene, audioUrl, performance: script }: {
   const audioRef = useRef<HTMLAudioElement>(null);
   const [ms, setMs] = useState(0);
   const [playing, setPlaying] = useState(false);
-  const loading = useRoomImages(scene.scenes, scene.pictures);
+  const loading = useRoomImages(scene.space === '3d' ? undefined : scene.scenes, scene.pictures);
   const lines = useMemo(() => script ? parsePerformance(script.script, script.cast,
     [...new Map(scene.scenes?.map(c => [c.id, c])).values()]) : [], [script, scene.scenes]);
   const frame = script ? encodedFrameMs(ms, scene.durationMs) : ms;
@@ -66,7 +68,8 @@ export function ScenePlayer({ scene, audioUrl, performance: script }: {
       {[...new Set(scene.actors.flatMap(a => missingActions(a.timeline)))].map(id =>
         <p role="alert" key={id}>{id} is unavailable. Preview and export will skip this action.</p>)}
       <div className="preview-head"><span>{scene.title}</span><span className="ready">{cameraAt(scene, frame).name}</span></div>
-      <SceneView scene={scene} ms={ms} width={960} height={540} />
+      {scene.space === '3d' ? <Suspense fallback={<p role="status">Loading 3D…</p>}><Scene3D scene={scene} ms={ms} /></Suspense>
+        : <SceneView scene={scene} ms={ms} width={960} height={540} />}
       {loading ? <p role="status">{loading}</p> : audioUrl ? <audio ref={audioRef} src={audioUrl} controls onPlay={() => setPlaying(true)}
         onPause={e => { setPlaying(false); setMs(e.currentTarget.currentTime * 1000); }}
         onSeeked={e => setMs(e.currentTarget.currentTime * 1000)} /> : <>

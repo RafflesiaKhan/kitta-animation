@@ -37,3 +37,5 @@
   .performance-editor aside { position:static }
   .perf-actor { grid-template-columns:repeat(3,1fr) }
 }
+.stage-3d { margin-bottom:12px }
+.stage-3d canvas { display:block; width:100%; height:auto; aspect-ratio:16/9; border-radius:12px }

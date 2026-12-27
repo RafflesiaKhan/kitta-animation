@@ -64,6 +64,8 @@ In [Animate](docs/images/animate.png), click a move to add it at the playhead. D
 
 [Projects](http://localhost:5173/?projects) is in **beta**. Build a cast, choose a set and put each speaker on a new line. Try a silent rehearsal before using a recording or generating the cast’s voices.
 
+Choose **3D** as the visual style to make the same kind of scene with 3D people and rooms. See [3D videos](docs/guide.md#3d-videos).
+
 ```text
 [Ira] [ac: wave] Is this seat taken?
 [Haru] [camera: wide] [ex: happy] It’s yours. [react: Ira, delighted]

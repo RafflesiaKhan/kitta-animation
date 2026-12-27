@@ -359,3 +359,11 @@ main.animate .timeline { grid-column: 1 / -1; }
 .scene-cut:focus-within { outline: 2px solid #287766; }
 .scene-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding-left: 96px; font-size: 13px; }
 .scene-tools select { max-width: 100%; }
+.person-3d { display: grid; grid-template-columns: minmax(160px, 260px) minmax(0, 1fr); gap: 24px; align-items: start; }
+.person-3d canvas { display: block; width: 100%; height: auto; border-radius: var(--r-md); }
+.person-3d summary { cursor: pointer; margin: 8px 0 12px; }
+.person-3d .perf-row { display: flex; flex-wrap: wrap; gap: 14px; }
+.person-3d-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 18px; }
+.person-3d-list .pill { min-height: 30px; padding: 4px 12px; background: var(--cream); border: 1px solid var(--sand); color: var(--ink); }
+.person-3d-list .pill:hover, .person-3d-list .pill:focus-visible { background: var(--accent-tint); }
+@media (max-width: 700px) { .person-3d { grid-template-columns: minmax(0, 1fr); } }

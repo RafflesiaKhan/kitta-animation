@@ -85,6 +85,8 @@ export async function previewLine(line: ScriptLineInput, provider?: TtsProvider,
 }
 
 /** Status, engines and voices of the local VoiceStudio; null if our server can't be reached. */
+/** The voices built into this Mac; none on other computers. */
+export const macVoices = () => getJson<{ voices?: { id: string; label: string }[] }>('/api/projects/mac-voices').then(b => b.voices ?? [], () => []);
 /** The voices on the ElevenLabs account; null when they can't be loaded (no key, bad key, offline). */
 export async function elevenVoices(): Promise<{ id: string; label: string; kind: 'default' }[] | null> {
   try {

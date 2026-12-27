@@ -90,7 +90,8 @@ export function parsePerformance(script: string, cast: CastMember[], pictures: P
         const picture = matchScene(unquoteSceneName(value), pictures);
         line.scene = typeof picture === 'string' ? fail(picture) : picture;
       } else if (command === 'camera') {
-        line.camera = key(value) === 'wide' ? 'wide' : lookup(value);
+        // A cast member called Group keeps their name.
+        line.camera = key(value) === 'wide' || (key(value) === 'group' && !names.has('group')) ? key(value) : lookup(value);
       } else if (command === 'at') {
         if (!/^\d{1,3}(\.\d{1,3})?$/.test(value)) fail('Use a recording start in seconds, e.g. [at: 2.5].');
         line.start = Math.round(Number(value) * 1000);
@@ -175,6 +176,8 @@ export function performanceTracks(cast: CastMember[], lines: ScriptLine[], spans
         .map(c => ({ ...c, startMs: Math.max(s.startMs, c.startMs), endMs: Math.min(s.endMs, c.endMs) }))) };
   });
   const wide = { name: 'Wide', zoom: 1, focusX: .5, focusY: .5 };
+  /** Everyone, a little closer. */
+  const group = { name: 'Group', zoom: 1.2, focusX: .5, focusY: .55 };
   const shots: Shot[] = [{ ...wide, startMs: 0 }];
   let focused: string | undefined;
   lines.forEach((line, i) => {
@@ -194,7 +197,7 @@ export function performanceTracks(cast: CastMember[], lines: ScriptLine[], spans
     const actor = moving ? undefined : cast[index];
     const shot = actor ? { name: actor.name, zoom: 1.65,
       focusX: pose?.stageX ?? actor.x,
-      focusY: Math.max(0, actor.groundY - actor.scale * (seated ? .36 : .48)) } : wide;
+      focusY: Math.max(0, actor.groundY - actor.scale * (seated ? .36 : .48)) } : !moving && focused === 'group' ? group : wide;
     if (!startMs) shots.length = 0;
     shots.push({ ...shot, startMs });
   });

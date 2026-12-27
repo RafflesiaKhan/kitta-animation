@@ -19,6 +19,7 @@ export function Projects() {
   const [characters, setCharacters] = useState<ArtCharacter[]>([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<number>();
   const [scriptDirty, setScriptDirty] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [editorVersion, setEditorVersion] = useState(0);
@@ -77,14 +78,14 @@ export function Projects() {
     const scene = episode.projectScene;
     const edited = scene && 'characterId' in scene ? scene : undefined;
     const savedScript = scene && 'performance' in scene ? scene.performance : undefined;
-    const direct = savedScript || (!scene && !!project.characters?.length && project.assets.some(a => a.kind === 'image' || a.kind === 'svg'));
+    const direct = savedScript || (project.style === '3d' ? !scene && !!project.characters?.length : !scene && !!project.characters?.length && project.assets.some(a => a.kind === 'image' || a.kind === 'svg'));
     function remember(saved: Episode) {
       setEpisode(saved);
       setProject(current => current && {
         ...current, episodes: current.episodes.map(item => item.id === episodeId ? saved : item),
       });
     }
-    const simpleScene = (!scene || edited) && <EpisodeSceneForm key={episodeId} project={project} scene={edited} busy={busy}
+    const simpleScene = project.style === '3d' ? !direct && <p className="hint">To direct a script, save at least one person in Characters.</p> : (!scene || edited) && <EpisodeSceneForm key={episodeId} project={project} scene={edited} busy={busy}
       onSave={input => void run(async () => {
         const saved = await saveEpisodeScene(projectId, episodeId, input);
         remember(saved);
@@ -113,6 +114,7 @@ export function Projects() {
         {direct && <PerformanceEditor key={'script-' + editorVersion} project={project} saved={savedScript}
           onDirty={setScriptDirty}
           preview={preview} busy={busy} video={video}
+          progress={progress}
           onSave={input => void run(async () => {
             const next = await savePerformance(projectId, episodeId, input, scene?.id ?? null).catch(error => {
               if (error.status === 409) setConflict(true);
@@ -127,8 +129,15 @@ export function Projects() {
             setPreview(await getEpisodeScene(projectId, episodeId));
           })}
           onLoad={() => void run(async () => setPreview(await getEpisodeScene(projectId, episodeId)))}
-          onRender={() => void run(async () => setVideo(URL.createObjectURL(await renderEpisodeScene(projectId, episodeId))))} />}
-        {direct && !scene ? !scriptDirty && <details className="perf-legacy">
+          onRender={() => void run(async () => {
+            if (project.style !== '3d') return setVideo(URL.createObjectURL(await renderEpisodeScene(projectId, episodeId)));
+            setProgress(0);
+            try {
+              const { renderScene3D } = await import('./three/render');
+              setVideo(URL.createObjectURL(await renderScene3D(projectId, episodeId, setProgress)));
+            } finally { setProgress(undefined); }
+          })} />}
+        {direct && !scene ? !scriptDirty && project.style !== '3d' && <details className="perf-legacy">
           <summary>Make a single-character pose instead</summary>{simpleScene}
         </details> : simpleScene}
         {preview && !savedScript && <ScenePlayer scene={preview.scene} audioUrl={preview.audioUrl} />}
@@ -170,12 +179,12 @@ export function Projects() {
             })}>
               <label className="field">Project name <input name="name" required maxLength={100} /></label>
               <label className="field">Series premise <textarea name="premise" maxLength={2000} /></label>
-              <label className="field">Visual style <select name="style"><option value="svg">SVG</option><option value="ai">AI</option></select></label>
+              <label className="field">Visual style <select name="style"><option value="svg">SVG</option><option value="ai">AI</option><option value="3d">3D</option></select></label>
               <button className="btn" disabled={busy}>Create project</button>
             </form>
           </> : <>
             <h2>{project.name}</h2>
-            <p>Visual style {project.style === 'svg' ? 'SVG' : 'AI'}</p>
+            <p>Visual style {{ svg: 'SVG', ai: 'AI', '3d': '3D' }[project.style]}</p>
             {project.premise && <p>{project.premise}</p>}
             <nav className="project-tabs" aria-label="Project workspace">
               {['Overview', 'Characters', 'Assets', 'Episodes'].map(item => <button className={tab === item ? 'btn' : 'btn secondary'} key={item} disabled={busy}
@@ -183,7 +192,7 @@ export function Projects() {
             </nav>
             {tab === 'Overview' && <>
               <h3>Start with your cast</h3>
-              <p>{project.style === 'svg'
+              <p>{project.style === '3d' ? 'Choose a ready-made 3D person in Characters and change what you like. Then write a script in Episodes.' : project.style === 'svg'
                 ? 'Customize a reusable SVG starter in Characters.'
                 : 'Use an existing painted character from the saved library in Characters.'}</p>
               <button className="btn secondary" disabled={busy} onClick={showCharacters}>Open character editor</button>
@@ -195,12 +204,13 @@ export function Projects() {
                 return saved;
               })} />}
             {tab === 'Assets' && <>
-              <ProjectBackgrounds key={project.id} project={project} onProject={updated=>setProject(current=>current?.id===updated.id?updated:current)} />
+              {project.style === '3d' ? <p>3D rooms are built in. Choose one when you direct an episode. Import a recording here if you want to use your own voices.</p>
+                : <ProjectBackgrounds key={project.id} project={project} onProject={updated=>setProject(current=>current?.id===updated.id?updated:current)} />}
               <h3>Project assets</h3>
               <form className="project-form" onSubmit={event => submit(event, async data => {
                 setProject(await importProjectAsset(project.id, data));
               })}>
-                <label className="field">Image, SVG or audio <input type="file" name="media" accept="image/png,image/jpeg,image/webp,image/svg+xml,audio/wav,audio/x-wav,audio/mpeg,audio/mp4,audio/x-m4a,audio/ogg" required /></label>
+                <label className="field">{project.style === '3d' ? 'Audio' : 'Image, SVG or audio'} <input type="file" name="media" accept={(project.style === '3d' ? '' : 'image/png,image/jpeg,image/webp,image/svg+xml,') + 'audio/wav,audio/x-wav,audio/mpeg,audio/mp4,audio/x-m4a,audio/ogg'} required /></label>
                 <button className="btn" disabled={busy}>Import media</button>
               </form>
               {project.assets.length === 0 && <p>This project has no assets yet.</p>}

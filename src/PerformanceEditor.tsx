@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { actionsForLibrary } from '../shared/actions';
+import { ROOMS_3D } from '../shared/people3d';
+import { EXPRESSIONS, GESTURES } from '../shared/types';
 import { RIG_MOVES, ALL_EXPRESSIONS, ALL_GESTURES } from '../shared/catalog';
 import { parsePerformance, type CastMember, type Performance, type PerformanceInput } from '../shared/performance';
 import type { Project, ProjectScenePreview } from '../shared/projects';
@@ -17,7 +19,12 @@ interface Props {
   onLoad: () => void;
   onRender: () => void;
   video?: string;
+  /** 0..1 while a 3D video is being drawn. */
+  progress?: number;
 }
+
+/** Side by side, `step` places from the middle, with the outer people slightly nearer the camera. */
+const place3D = (step: number) => ({ x: Math.max(0, Math.min(1, .5 + step * .225)), scale: 1, groundY: step ? .55 : .5, flip: false });
 
 function draftFor(project: Project, saved?: Performance): PerformanceInput {
   if (saved) {
@@ -25,11 +32,23 @@ function draftFor(project: Project, saved?: Performance): PerformanceInput {
     return draft;
   }
   const people = project.characters?.slice(0, 4) ?? [];
+  if (project.style === '3d') return {
+    cast: people.map(({ id, name }, i) => ({ ...place3D(i - (people.length - 1) / 2), id, name })),
+    script: '', followSpeaker: false, backgroundAssetId: ROOMS_3D[0].id, source: 'silent', narratorId: '', recordingId: '',
+  };
   return {
     cast: people.map(({ id, name }, i) => ({ id, name, x: (i + 1) / (people.length + 1), scale: .9, groundY: .97, flip: i >= people.length / 2 })),
     script: '', followSpeaker: false, backgroundAssetId: project.assets.find(a => a.kind === 'image' || a.kind === 'svg')?.id ?? '',
     source: 'silent', narratorId: '', recordingId: '',
   };
+}
+
+/** The widest gap between people already placed, so a new person doesn't stand inside someone. */
+function freeSpot(cast: CastMember[]) {
+  if (!cast.length) return .5;
+  const spots = [...new Set([.5, .275, .725, .1625, .8375, .3875, .6125, .05, .95])];
+  const room = (x: number) => Math.min(...cast.map(c => Math.abs(c.x - x)));
+  return spots.find(x => room(x) > .2) ?? spots.reduce((a, b) => room(b) > room(a) ? b : a);
 }
 
 function example(cast: CastMember[]) {
@@ -41,8 +60,10 @@ function example(cast: CastMember[]) {
 
 const availableActions = () => [...actionsForLibrary().filter(a=>a.supports.includes('svg-rig')).map(a=>a.name), ...ALL_GESTURES, ...RIG_MOVES, 'walk left', 'walk right', 'run right', 'tiptoe left', 'sit', 'stand'];
 
-export function PerformanceEditor({ project, saved, preview, busy, onDirty, onSave, onLoad, onRender, video }: Props) {
-  const actions = availableActions();
+export function PerformanceEditor({ project, saved, preview, busy, onDirty, onSave, onLoad, onRender, video, progress }: Props) {
+  const in3D = project.style === '3d';
+  const actions = in3D ? GESTURES.filter(g => g !== 'none') : availableActions();
+  const faces: readonly string[] = in3D ? EXPRESSIONS : ALL_EXPRESSIONS;
   const [draft, setDraft] = useState(() => draftFor(project, saved));
   const [fileError, setFileError] = useState('');
   const editor = useRef<HTMLTextAreaElement>(null);
@@ -56,7 +77,7 @@ export function PerformanceEditor({ project, saved, preview, busy, onDirty, onSa
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty, onDirty]);
   const recordings = project.assets.filter(a => a.kind === 'audio');
-  const sets = project.assets.filter(a => a.kind === 'image' || a.kind === 'svg');
+  const sets = in3D ? ROOMS_3D : project.assets.filter(a => a.kind === 'image' || a.kind === 'svg');
   const update = (changes: Partial<PerformanceInput>) => setDraft(current => ({ ...current, ...changes }));
   const changeActor = (id: string, changes: Partial<CastMember>) =>
     update({ cast: cast.map(c => c.id === id ? { ...c, ...changes } : c) });
@@ -91,15 +112,15 @@ export function PerformanceEditor({ project, saved, preview, busy, onDirty, onSa
       </div>
       <div className="perf-row"><strong>Cast</strong>
         {project.characters?.map(({ id, name }) => <label key={id}><input type="checkbox" checked={cast.some(c => c.id === id)}
-          onChange={e => update({ cast: e.target.checked ? [...cast, { id, name, x: .5, scale: .9, groundY: .97, flip: false }] : cast.filter(c => c.id !== id) })} /> {name}</label>)}
+          onChange={e => update({ cast: e.target.checked ? [...cast, in3D ? { ...place3D(0), id, name, x: freeSpot(cast) } : { id, name, x: .5, scale: .9, groundY: .97, flip: false }] : cast.filter(c => c.id !== id) })} /> {name}</label>)}
       </div>
       <details><summary>Position &amp; rename actors</summary>
         {cast.map(c => <div className="perf-actor" key={c.id}>
           <input aria-label="Script name" maxLength={100} value={c.name} onChange={e => changeActor(c.id, { name: e.target.value })}/>
-          {(['x', 'scale', 'groundY'] as const).map((field, i) => <label key={field}>{['Left / right', 'Size', 'Ground'][i]}
+          {(['x', 'scale', 'groundY'] as const).map((field, i) => <label key={field}>{['Left / right', 'Size', in3D ? 'Nearer' : 'Ground'][i]}
             <input type="range" min={i === 1 ? .1 : 0} max={i === 1 ? 2 : 1} step=".01" value={c[field]}
               onChange={e => changeActor(c.id, { [field]: Number(e.target.value) })} /></label>)}
-          <label><input type="checkbox" checked={c.flip} onChange={e => changeActor(c.id, { flip: e.target.checked })} /> Flip</label>
+          {!in3D && <label><input type="checkbox" checked={c.flip} onChange={e => changeActor(c.id, { flip: e.target.checked })} /> Flip</label>}
         </div>)}
       </details>
       <div className="perf-row"><strong>Script</strong>
@@ -121,11 +142,11 @@ export function PerformanceEditor({ project, saved, preview, busy, onDirty, onSa
         <select aria-label="Insert speaker" value="" onChange={e => insert(e.target.value)}><option disabled value="">+ Speaker</option>
           {cast.map(c => <option key={c.id}>{c.name}</option>)}<option>Narrator</option></select>
         <select aria-label="Insert expression" value="" onChange={e => insert('ex: ' + e.target.value)}><option disabled value="">+ Face</option>
-          {ALL_EXPRESSIONS.map(a => <option key={a}>{a}</option>)}</select>
+          {faces.map(a => <option key={a}>{a}</option>)}</select>
         <select aria-label="Insert action" value="" onChange={e => insert('ac: ' + e.target.value)}><option disabled value="">+ Action</option>
           {actions.map(a => <option key={a}>{a}</option>)}</select>
         <select aria-label="Insert reaction" value="" onChange={e => insert('react: ' + e.target.value)}><option disabled value="">+ Reaction</option>
-          {cast.map(c => <optgroup key={c.id} label={c.name}>{[...new Set([...ALL_EXPRESSIONS, ...actions])].map(a =>
+          {cast.map(c => <optgroup key={c.id} label={c.name}>{[...new Set([...faces, ...actions])].map(a =>
             <option key={a} value={c.name + ', ' + a}>{a}</option>)}</optgroup>)}</select>
         <SceneMenu pictures={sets} insert={name => {
           const area = editor.current!;
@@ -135,7 +156,7 @@ export function PerformanceEditor({ project, saved, preview, busy, onDirty, onSa
           requestAnimationFrame(() => { area.focus(); area.setSelectionRange(before.length, before.length); });
         }}/>
         <select aria-label="Insert shot" value="" onChange={e => insert('camera: ' + e.target.value)}><option disabled value="">+ Shot</option>
-          <option>wide</option>{cast.map(c => <option key={c.id}>{c.name}</option>)}</select>
+          <option>wide</option>{in3D && <option>group</option>}{cast.map(c => <option key={c.id}>{c.name}</option>)}</select>
       </div>
       <textarea ref={editor} aria-label="Episode script" rows={7} maxLength={30000} value={script}
         placeholder={'[' + (cast[0]?.name || 'Name') + '] Oh my God, this is [ex: happy] very good!'}
@@ -179,11 +200,12 @@ export function PerformanceEditor({ project, saved, preview, busy, onDirty, onSa
         {saved.warnings.map(w => <p key={w}>{w}</p>)}
         {dirty ? <p>Showing the saved version. Save your changes to update the preview and export.</p>
           : <div className="perf-row"><button className="btn" disabled={busy} onClick={onRender}>Render scene</button>
+            {progress !== undefined && <span role="status">Making your video… {Math.round(progress * 100)}%</span>}
             {video && <a className="btn secondary" href={video} download="scene.mp4">Download MP4</a>}</div>}
       </> : saved ? <button className="btn secondary" disabled={busy} onClick={onLoad}>Load saved scene</button>
         : <div className="perf-empty">
-          <img alt="Selected set" src={'/api/projects/' + project.id + '/assets/' + draft.backgroundAssetId}/>
-          <p>Choose your cast and add dialogue. Save a rehearsal to see the action on this set.</p>
+          {!in3D && <img alt="Selected set" src={'/api/projects/' + project.id + '/assets/' + draft.backgroundAssetId}/>}
+          <p>Choose your cast and add dialogue. Save a rehearsal to see the action {in3D ? 'in 3D' : 'on this set'}.</p>
         </div>}
     </aside>
   </div>;

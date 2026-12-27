@@ -139,7 +139,7 @@ function useElevenVoices(active: boolean): VoiceOption[] | null {
 
 function ScriptTags({ character, texts, warnings }: { character: AnyCharacter; texts: string[]; warnings: string[] }) {
   const { expressions, gestures, body } = canDraw(character);
-  const name = 'name' in character ? character.name : STARTERS[character.starter].name;
+  const name = 'name' in character ? character.name : 'starter' in character ? STARTERS[character.starter].name : '3D person';
   const tags = texts.map((text, i) => prepareLine(text, i).tags);
   const drawableWarnings = tags.flat().flatMap(({ exact }) => {
     if (!exact || 'unknown' in exact) return [];

@@ -100,10 +100,13 @@ export interface ArtCharacter { kind: 'art'; id: string; name: string; prompt: s
  */
 export interface VectorCharacter { kind: 'vector'; id: string; name: string; capabilities?: string[] }
 /** Whatever the user picked in the Character step: a customised SVG starter, an AI-created, vector or reference-made SVG one. */
-export type AnyCharacter = CharacterConfig | ArtCharacter | VectorCharacter | SvgRigCharacter;
+/** A 3D person: a short description that Kitta's shared 3D body is built from. */
+export interface Character3D { kind: '3d'; person: import('./people3d').Person }
+export type AnyCharacter = CharacterConfig | ArtCharacter | VectorCharacter | SvgRigCharacter | Character3D;
 export const isArt = (c: AnyCharacter): c is ArtCharacter => (c as ArtCharacter).kind === 'art';
 export const isVector = (c: AnyCharacter): c is VectorCharacter => (c as VectorCharacter).kind === 'vector';
 export const isSvgRig = (c: AnyCharacter): c is SvgRigCharacter => (c as SvgRigCharacter).kind === 'svg-rig';
+export const is3D = (c: AnyCharacter): c is Character3D => (c as Character3D).kind === '3d';
 /** A customised SVG starter: the only kind without a `kind` (use this, not "not art and not vector"). */
 export const isStarter = (c: AnyCharacter): c is CharacterConfig => !('kind' in c);
 /** A character in the on-disk library (data/characters). */

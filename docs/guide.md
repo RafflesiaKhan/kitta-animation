@@ -20,6 +20,29 @@ Choose the actors and set. Type or import a UTF-8 text file with one speech per 
 - Directions follow relative text position, not measured word times. **Adjust cue timing** overrides a cue with a percentage of the line. **Auto** restores its text position. A cue after the last word or at 100% of the final line extends the rehearsal or generated audio. Recordings have a fixed length, so move that cue earlier. Use `[ac: walk right]` for movement. The camera widens when the actor in close-up crosses the stage. Available poses depend on the character.
 - Save to see the scene, click a line to jump to it, then **Render scene → Download MP4**. Each episode currently supports up to 12 actors, 50 spoken lines and three minutes.
 
+## 3D videos
+
+3D works in **Projects**. Character Studio is still 2D.
+
+1. Create a project and choose **3D** as the visual style.
+2. In **Characters**, choose someone, change what you like, pick a voice and select **Save character**. Repeat for each person. On a Mac, **Mac voices** are free. ElevenLabs voices are listed by name when its key is in Settings.
+3. In **Episodes**, create and open an episode. Choose a 3D background: **Living room** or **Park**.
+4. Write one speech per line. For example:
+
+```
+[Milo] [camera: wide] [ex: happy] [ac: wave] Hey everyone! We just moved into three D.
+[Ira] [camera: Ira] [ex: happy] [ac: explain] Same style, same us. Just a little more grown up.
+[Walter] [camera: Walter] [ex: surprised] And I was made from one sentence!
+[Milo] [camera: group] [ex: happy] [ac: explain] So, who should we make next?
+```
+
+5. Set **Scene sound** to **Cast voices** and select **Generate voices & save**.
+6. Watch the preview, then select **Render scene** and **Download MP4**. Keep the page open while it renders.
+
+`[camera: group]` shows everyone a little closer than `wide`. `[scene: Park]` changes the room. Walking, sitting and other body moves are not available in 3D yet; Kitta tells you when it skips one.
+
+Your browser draws the 3D pictures, so it needs WebGL (hardware acceleration).
+
 ## Setup
 
 ```
