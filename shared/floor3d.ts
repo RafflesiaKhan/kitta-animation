@@ -32,7 +32,7 @@ const plans = new WeakMap<Room3D, Floor>();
 
 export function floorOf(id: string, rooms: Room3D[] = []): Floor {
   const room = rooms.find(r => r.id === id);
-  if (!room) return BUILT_IN[id] ?? { blocks: [], seats: [] };
+  if (!room || BUILT_IN[id]) return BUILT_IN[id] ?? { blocks: [], seats: [] }; // a list of choices holds the built-in ones without shapes
   let floor = plans.get(room);
   if (!floor) plans.set(room, floor = planOf(room));
   return floor;
