@@ -36,6 +36,11 @@ it('accepts only a photo, and no beard', async () => {
   expect(sent[0]).toContain('like the person in the picture');
 });
 
+it('keeps a short beard', async () => {
+  const { post } = setUp({ ...person, beard: 'short' });
+  expect((await post({ picture: photo })).body.character.person.beard).toBe('short');
+});
+
 it('asks once more when the answer cannot be drawn, then says so', async () => {
   const { sent, post } = setUp({ ...person, skin: 'brown' }, person, {}, {});
   expect((await post({ description: 'A man' })).status).toBe(200);

@@ -8,7 +8,7 @@ export interface Person {
   height: number;
   skin: string;
   hair: { style: HairStyle; color: string };
-  beard?: 'full' | 'moustache';
+  beard?: typeof BEARDS[number];
   glasses?: boolean;
   top: { kind: TopKind; color: string; /** The shirt under a jacket or overalls. */ under?: string };
   /** Trousers. Absent = dark, or fur on a cat. */
@@ -19,6 +19,7 @@ export interface Person {
 }
 export const HAIR_STYLES = ['short', 'spiky', 'curly', 'bob', 'long', 'bun', 'ponytail', 'bald'] as const;
 export const TOPS = ['tshirt', 'hoodie', 'jacket', 'overalls', 'sweater'] as const;
+export const BEARDS = ['moustache', 'short', 'full'] as const;
 export const EXTRAS = ['goggles', 'headphones', 'plaster'] as const;
 type HairStyle = typeof HAIR_STYLES[number];
 type TopKind = typeof TOPS[number];
@@ -59,12 +60,13 @@ export function character3DFrom(v: unknown): Character3D | undefined {
   if (!between(build, -1, 1) || !between(height, HEIGHTS.min, HEIGHTS.max) || !colour(skin) || !object(hair) || !object(top)) return;
   const style = HAIR_STYLES.find(s => s === hair.style), kind = TOPS.find(t => t === top.kind);
   if (!style || !colour(hair.color) || !kind || !colour(top.color)) return;
-  if (beard !== undefined && beard !== 'full' && beard !== 'moustache') return;
+  const facial = BEARDS.find(b => b === beard);
+  if (beard !== undefined && !facial) return;
   if ((top.under !== undefined && !colour(top.under)) || (legs !== undefined && !colour(legs))) return;
   if (cat !== undefined && !(object(cat) && colour(cat.light))) return;
   if (extras !== undefined && !Array.isArray(extras)) return;
   return { kind: '3d', person: { build, height, skin, hair: { style, color: hair.color },
     top: { kind, color: top.color, ...(top.under ? { under: top.under as string } : {}) },
-    ...(beard ? { beard } : {}), ...(glasses === true ? { glasses: true } : {}), ...(legs ? { legs: legs as string } : {}),
+    ...(facial ? { beard: facial } : {}), ...(glasses === true ? { glasses: true } : {}), ...(legs ? { legs: legs as string } : {}),
     ...(extras?.length ? { extras: EXTRAS.filter(e => extras.includes(e)) } : {}), ...(cat ? { cat: { light: (cat as { light: string }).light } } : {}) } };
 }

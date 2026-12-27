@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { character3DFrom, EXTRAS, HAIR_STYLES, HEIGHTS, NEUTRAL_SKIN, TOPS } from '../shared/people3d';
+import { BEARDS, character3DFrom, EXTRAS, HAIR_STYLES, HEIGHTS, NEUTRAL_SKIN, TOPS } from '../shared/people3d';
 import { costOf } from '../shared/prices';
 import { checkQuote, connect, offer, requireKey, type RoomConnect } from './rooms';
 import { pngOf } from './rooms3d';
@@ -15,7 +15,7 @@ const spec: ToolSpec = {
       nobody: { type: 'boolean', description: 'true, and nothing else, when there is nobody to draw.' },
       build: { type: 'number' }, height: { type: 'number' }, skin: colour,
       hair: { type: 'object', properties: { style: { type: 'string', enum: [...HAIR_STYLES] }, color: colour }, required: ['style', 'color'] },
-      beard: { type: 'string', enum: ['none', 'moustache', 'full'] },
+      beard: { type: 'string', enum: ['none', ...BEARDS] },
       glasses: { type: 'boolean' },
       top: { type: 'object', properties: { kind: { type: 'string', enum: [...TOPS] }, color: colour, under: colour }, required: ['kind', 'color'] },
       legs: colour,
@@ -30,7 +30,7 @@ Describe only how they look. Never say or guess who a real person is, and don't 
 build -1 skinny, 0 average, 1 heavy. height ${HEIGHTS.min} short, 1 average, ${HEIGHTS.max} tall; use 1 when you can't tell.
 skin: the clear mid colour of their skin in even daylight, not a shadow or highlight. ${NEUTRAL_SKIN} when nothing is said.
 hair style: short, spiky, curly, bob (chin length), long, bun, ponytail or bald. Pick the nearest shape. A hat or scarf over the hair isn't available: use the nearest hair and say so in note.
-beard: none, moustache or full. glasses: true only when they wear them; they are round with a dark frame.
+beard: none, moustache, short (stubble or trimmed close to the face) or full (thick or long, standing out from the face). glasses: true only when they wear them; they are round with a dark frame.
 top kind: tshirt, hoodie, jacket (open, with a shirt of colour under below it; also for coats and suits), overalls (with a shirt of colour under) or sweater (also for shirts and dresses). legs: the trousers.
 extras, only when asked for or seen: goggles, headphones, plaster (on the cheek). cat only when they want a cat: skin is then the fur and light its muzzle.
 Use clean, slightly soft cartoon colours that stay close to the real ones, with clear differences between skin, hair, top and legs.

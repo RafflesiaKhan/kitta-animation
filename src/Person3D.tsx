@@ -49,7 +49,7 @@ export function Person3D({ character, selected, portrait = true, onChange, onPic
             {HAIR_STYLES.map(s => <option key={s} value={s}>{HAIR_NAMES[s]}</option>)}</select></label>
           {colour('Hair colour', person.hair.color, color => change({ hair: { ...person.hair, color } }))}
           <label className="field">Beard <select value={person.beard ?? ''} onChange={e => change({ beard: (e.target.value || undefined) as Person['beard'] })}>
-            <option value="">None</option><option value="moustache">Moustache</option><option value="full">Full beard</option></select></label>
+            <option value="">None</option><option value="moustache">Moustache</option><option value="short">Short beard</option><option value="full">Full beard</option></select></label>
           <label className="field">Top <select value={person.top.kind} onChange={e => change({ top: { ...person.top, kind: e.target.value as Person['top']['kind'] } })}>
             {TOPS.map(t => <option key={t} value={t}>{TOP_NAMES[t]}</option>)}</select></label>
           {colour('Top colour', person.top.color, color => change({ top: { ...person.top, color } }))}
