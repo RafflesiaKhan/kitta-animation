@@ -34,24 +34,27 @@ export function RoomPanel3D({ studio, library, onChange }: { studio: Studio3D; l
   </section>;
 }
 
-const FORMATS = [['16:9', 'Landscape', 'wide'], ['9:16', 'Vertical', 'tall'], ['1:1', 'Square', 'square']] as const;
+const FORMATS = [['16:9', 'Landscape', 'wide'], ['9:16', 'Vertical', 'tall'], ['1:1', 'Square', 'square'], ['circle', 'Circle', 'circle']] as const;
 
 export function ExportStep3D({ studio, rooms, timeline, audioId, aspect, onAspect }: {
   studio: Studio3D; rooms: Room3D[]; timeline: Timeline | null; audioId: string | null; aspect: ExportFormat['aspect']; onAspect: (aspect: ExportFormat['aspect']) => void;
 }) {
+  const [container, setContainer] = useState<'webm' | 'mov'>('webm');
+  const circle = aspect === 'circle' ? container : undefined;
   const [progress, setProgress] = useState<number | null>(null);
-  const [url, setUrl] = useState<string | null>(null);
+  const [video, setVideo] = useState<{ url: string; name: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const exporting = progress !== null, ready = timeline !== null && audioId !== null;
   const [width, height] = frameSize(aspect);
   const start = async () => {
     if (!timeline || !audioId) return;
     setError(null);
-    setUrl(null);
+    setVideo(null);
     setProgress(0);
     try {
       const { renderStudio3D } = await import('../three/render');
-      setUrl(URL.createObjectURL(await renderStudio3D(studioScene(studio, timeline, rooms), audioId, width, height, setProgress)));
+      const file = await renderStudio3D(studioScene(studio, timeline, rooms), audioId, width, height, setProgress, circle);
+      setVideo({ url: URL.createObjectURL(file), name: 'kitta-3d.' + (circle ?? 'mp4') });
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setProgress(null); }
   };
@@ -60,13 +63,17 @@ export function ExportStep3D({ studio, rooms, timeline, audioId, aspect, onAspec
     <h2>Export</h2>
     <div className="formats" role="group" aria-label="Aspect ratio">
       {FORMATS.map(([id, label, shape]) => <button key={id} className={`format${aspect === id ? ' active' : ''}`} aria-pressed={aspect === id} disabled={exporting} onClick={() => onAspect(id)}>
-        <span className={'shape ' + shape} /><span><strong>{label}</strong> <span className="hint">{id}</span></span></button>)}
+        <span className={'shape ' + shape} /><span><strong>{label}</strong> <span className="hint">{id === 'circle' ? '1:1 alpha' : id}</span></span></button>)}
     </div>
+    {circle && <div className="formats" role="group" aria-label="Transparent container">
+      {([['webm', 'WebM', 'Browsers, CapCut, DaVinci Resolve'], ['mov', 'MOV, ProRes 4444', 'Premiere, Final Cut, After Effects']] as const).map(([id, label, apps]) =>
+        <button key={id} className={`format${container === id ? ' active' : ''}`} aria-pressed={container === id} disabled={exporting} onClick={() => setContainer(id)}><span><strong>{label}</strong><span className="hint"> {apps}</span></span></button>)}
+    </div>}
     <dl className="facts">
       <div><dt>Character</dt><dd>{studio.name}</dd></div>
       <div><dt>Length</dt><dd>{timeline ? `${Math.round(timeline.durationMs / 1000)} s` : 'No voiceover yet'}</dd></div>
       <div><dt>Size</dt><dd>{width} × {height}</dd></div>
-      <div><dt>File</dt><dd>MP4</dd></div>
+      <div><dt>File</dt><dd>{circle === 'mov' ? 'MOV' : circle ? 'WebM' : 'MP4'}</dd></div>
     </dl>
     <p><button className="btn" disabled={!ready || exporting} onClick={start}>Export video</button>
       {!ready && <span className="hint"> Add a voiceover first</span>}</p>
@@ -74,7 +81,7 @@ export function ExportStep3D({ studio, rooms, timeline, audioId, aspect, onAspec
       <div><span>Rendering… keep this page open</span> <span>{Math.round(progress * 100)}%</span></div>
       <progress value={Math.round(progress * 100)} max={100} aria-label="Export progress" />
     </div>}
-    {url && <p><a className="btn" href={url} download="kitta-3d.mp4"><Icon name="download" /> Download video</a></p>}
+    {video && <p><a className="btn" href={video.url} download={video.name}><Icon name="download" /> Download video</a></p>}
     {error && <p role="alert" className="error">{error}</p>}
   </div>;
 }

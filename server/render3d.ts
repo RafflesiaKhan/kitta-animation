@@ -4,7 +4,9 @@ import { once } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { frameSize } from '../shared/scene3d';
 import { FPS, frameCount } from '../shared/timeline';
+import { SEE_THROUGH } from './render';
 
 // A 3D export: JPEG frames arrive from the browser in order and go straight into ffmpeg with the scene's sound.
 
@@ -27,13 +29,21 @@ function drop(id: string, job: Job) {
   job.cleanup();
 }
 
-export function startRender3D(durationMs: number, audioPath?: string): { id: string; total: number } {
-  const dir = mkdtempSync(join(tmpdir(), 'kitta-render3d-')), path = join(dir, 'scene.mp4'), id = randomUUID();
+// JPEG is full-range BT.601; players expect HD video to be BT.709.
+const COLOURS = 'scale=in_range=full:out_range=tv:in_color_matrix=bt601:out_color_matrix=bt709';
+const [SIZE] = frameSize('circle');
+/** Cuts the square picture into a circle with a soft one-pixel edge; the corners become see-through. */
+const CIRCLE = `color=black:s=${SIZE}x${SIZE}:r=1,trim=end_frame=1,format=gray,geq=lum='clip(255*(${SIZE / 2}-hypot(X-${(SIZE - 1) / 2},Y-${(SIZE - 1) / 2}))+127.5,0,255)'[circle];`
+  + `[0:v]${COLOURS},format=yuv444p[square];[square][circle]alphamerge[v]`;
+
+/** `circle` makes a round see-through video in that file type instead of an MP4. */
+export function startRender3D(durationMs: number, audioPath?: string, circle?: keyof typeof SEE_THROUGH): { id: string; total: number } {
+  const dir = mkdtempSync(join(tmpdir(), 'kitta-render3d-')), path = join(dir, 'scene.' + (circle ?? 'mp4')), id = randomUUID();
   const ffmpeg = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-c:v', 'mjpeg', '-r', String(FPS), '-i', '-',
     ...(audioPath ? ['-i', audioPath] : []),
-    // JPEG is full-range BT.601; players expect HD video to be BT.709.
-    '-vf', 'scale=in_range=full:out_range=tv:in_color_matrix=bt601:out_color_matrix=bt709', '-c:v', 'libx264', '-crf', '16', '-pix_fmt', 'yuv420p',
-    '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-c:a', 'aac', '-movflags', '+faststart', path],
+    ...(circle ? ['-filter_complex', CIRCLE, '-map', '[v]', ...(audioPath ? ['-map', '1:a'] : []), ...SEE_THROUGH[circle]]
+      : ['-vf', COLOURS, '-c:v', 'libx264', '-crf', '16', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-movflags', '+faststart']),
+    '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', path],
   { stdio: ['pipe', 'ignore', 'pipe'] });
   let stderr = '';
   ffmpeg.stderr!.on('data', d => { stderr = (stderr + d).slice(-4000); });

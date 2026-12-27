@@ -24,7 +24,7 @@ Choose the actors and set. Type or import a UTF-8 text file with one speech per 
 
 Use the **2D / 3D** switch at the top of the page. It changes the whole app, and Kitta remembers it.
 
-**One person, in Character Studio.** The steps are the same as in 2D. Choose someone, add a voiceover, then pick the room, camera, expressions and actions in **Animate** and export an MP4. Your 2D characters, backgrounds and body moves are kept for when you switch back. Transparent and circle videos are 2D only.
+**One person, in Character Studio.** The steps are the same as in 2D. Choose someone, add a voiceover, then pick the room, camera, expressions and actions in **Animate** and export an MP4. Your 2D characters, backgrounds and body moves are kept for when you switch back. **Circle** has see-through corners and saves as WebM or MOV. A see-through video of only the character is 2D only.
 
 **Make your own background.** In **Animate**, or in a 3D project's **Assets**, select **+ New background**, name it and describe the place. AI builds it from simple 3D shapes with your OpenAI or Anthropic key, and Kitta shows the estimated cost first. It takes a few minutes, then appears next to **Living room** and **Park** in Character Studio and every 3D project. **Change** makes a changed copy and keeps the old one. **Delete** removes it from the list; saved scenes that use it keep it.
 

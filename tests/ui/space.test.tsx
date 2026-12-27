@@ -32,6 +32,12 @@ it('switches the same person between 2D and 3D and remembers the choice', async 
   click('3D');
   await vi.waitFor(() => expect(shown!.studio.character.person.build).toBe(.5)); // changes survive a look at 2D
   click('Ira');
+  expect(pressed('Ira')).toBe('true');
+  expect(screen.getByTestId('stage').dataset.starter).toBe('3d:Ira');
+  expect(shown!.studio.name).toBe('Ira');
+  click('Walter'); // has no 2D version
+  expect(shown!.studio.name).toBe('Walter');
+  click('Ira');
   click('2D');
   expect(screen.getByTestId('stage').dataset.starter).toBe('ira');
   click('3D');
@@ -59,7 +65,11 @@ it('offers only what 3D can do in every step, and keeps 2D body moves safe', asy
   expect(saved.timeline.marks.body).toEqual(body);
   expect(saved.timeline.scenes).toHaveLength(1);
   click('4 Export');
-  expect(screen.queryByText('Circle')).toBeNull();
+  expect(screen.queryByText('WebM')).toBeNull();
+  click(/^Circle/);
+  click(/^MOV/);
+  expect(screen.getByText('MOV')).toBeTruthy();
+  expect(screen.getByTestId('stage').className).toContain('circle');
   expect(screen.queryByText(/Transparent background/)).toBeNull();
   expect((screen.getByRole('button', { name: 'Export video' }) as HTMLButtonElement).disabled).toBe(false);
 });

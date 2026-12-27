@@ -777,11 +777,12 @@ export function createApp(options: { backgroundsDir?: string; rooms3dDir?: strin
 
   // 3D videos are drawn in the browser, which sends its frames to /api/projects/render3d/:id.
   app.post('/api/export3d', (req, res) => {
-    const { audioId, durationMs } = req.body ?? {};
+    const { audioId, durationMs, circle } = req.body ?? {};
     const p = audioPath(audioId);
     if (!p || !existsSync(p)) return res.status(404).json({ error: 'Audio not found' });
+    if (circle !== undefined && circle !== 'webm' && circle !== 'mov') return res.status(400).json({ error: 'Invalid request' });
     if (typeof durationMs !== 'number' || !(durationMs > 0 && durationMs <= MAX_AUDIO_MS)) return res.status(400).json({ error: 'Invalid request' });
-    res.status(201).json(startRender3D(durationMs, p));
+    res.status(201).json(startRender3D(durationMs, p, circle));
   });
 
   app.get('/api/exports/:file', (req, res) => {

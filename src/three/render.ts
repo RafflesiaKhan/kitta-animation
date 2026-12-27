@@ -52,7 +52,7 @@ export async function renderScene3D(projectId: string, episodeId: string, onProg
 }
 
 /** The home page's video: one person and an uploaded or generated voiceover. */
-export async function renderStudio3D(scene: Scene, audioId: string, width: number, height: number, onProgress: (share: number) => void): Promise<Blob> {
-  const job = await (await send('/api/export3d', { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ audioId, durationMs: scene.durationMs }) })).json();
+export async function renderStudio3D(scene: Scene, audioId: string, width: number, height: number, onProgress: (share: number) => void, circle?: 'webm' | 'mov'): Promise<Blob> {
+  const job = await (await send('/api/export3d', { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ audioId, durationMs: scene.durationMs, circle }) })).json();
   return render(job, scene, width, height, onProgress);
 }

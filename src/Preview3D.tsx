@@ -11,7 +11,7 @@ export function Preview3D({ studio, rooms, timeline, audioUrl, status, audioRef,
 }) {
   return <div className="preview">
     <div className="preview-head"><span>Preview</span>{timeline && <span className="ready">Lip sync ready</span>}</div>
-    <div className={`stage${aspect === '9:16' ? ' portrait' : ''}`} style={{ aspectRatio: aspect === '16:9' ? '16 / 9' : aspect === '9:16' ? '9 / 16' : '1 / 1' }} data-testid="stage" data-starter={'3d:' + studio.name}>
+    <div className={`stage${aspect === '9:16' ? ' portrait' : ''}${aspect === 'circle' ? ' circle' : ''}`} style={{ aspectRatio: aspect === '16:9' ? '16 / 9' : aspect === '9:16' ? '9 / 16' : '1 / 1' }} data-testid="stage" data-starter={'3d:' + studio.name}>
       <Suspense fallback={<p>Loading 3D…</p>}><LiveScene3D studio={studio} rooms={rooms} timeline={timeline} audioRef={audioRef} aspect={aspect} /></Suspense>
       {status && <div className="status">{status}</div>}
     </div>

@@ -591,7 +591,7 @@ export function projectRoutes(root = resolve('data/projects'), {
   });
   router.post('/render3d/:renderId/finish', async (req, res, next) => {
     const { path, cleanup } = await finishRender3D(req.params.renderId);
-    res.download(path, 'scene.mp4', error => { cleanup(); if (error) next(error); });
+    res.download(path, basename(path), error => { cleanup(); if (error) next(error); });
   });
 
   router.use((error: unknown, _req: unknown, res: import('express').Response, next: import('express').NextFunction) => {

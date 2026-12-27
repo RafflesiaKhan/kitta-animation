@@ -80,12 +80,11 @@ export function App() {
     catch { /* In-memory editing remains available when the tab has no storage. */ }
   },[state]);
   const in3D = space === '3d';
-  const studio = useMemo(() => studio3DFor(state), [state.character, state.studio3d]);
+  const studio = useMemo(() => state.studio3d ?? studio3DFor(state), [state.character, state.studio3d]) // matched to 2D only when switching;
   const setStudio = (studio3d: Studio3D) => setState(s => ({ ...s, studio3d }));
-  const rooms3D = useRooms3D(in3D, room => setState(s => ({ ...s, studio3d: { ...studio3DFor(s), room } })));
+  const rooms3D = useRooms3D(in3D, room => setState(s => ({ ...s, studio3d: { ...(s.studio3d ?? studio3DFor(s)), room } })));
   const switchSpace = (next: Space) => {
     setState(s => next === '3d' ? { ...s, studio3d: studio3DFor(s) } : { ...s, character: character2DFor(s) });
-    if (next === '3d' && aspect === 'circle') setAspect('1:1');
     setSpace(next);
   };
   const [status, setStatus] = useState('');
