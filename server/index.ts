@@ -29,7 +29,7 @@ import { loadScene, MissingSceneCharacterError } from './scene';
 import { projectRoutes } from './projects';
 import { startRender3D } from './render3d';
 import { roomChoices } from '../shared/rooms3d';
-import { floorOf, stagePlace, walkMs } from '../shared/floor3d';
+import { floorAt, floorOf, stagePlace, walkMs } from '../shared/floor3d';
 import { listRooms3D, room3DRoutes } from './rooms3d';
 import { person3DRoutes } from './people3d';
 import { newActionRoutes } from './action-jobs';
@@ -396,9 +396,10 @@ export function createApp(options: { backgroundsDir?: string; rooms3dDir?: strin
       if (!directions.length) return res.json(result);
       const freeWording = directions.filter(tag => exactOf(tag) === null);
       const start = in3D ? stagePlace(req.body.stage) : undefined, floor = start && floorOf(start.room, rooms);
+      const cuts = floor ? scenes.map(s => ({ startMs: s.startMs, floor: floorOf(s.id, rooms) })) : [];
       const { matches, by } = freeWording.length ? await directAll(freeWording) : { matches: new Map(), by: 'exact' satisfies DirectedBy };
       const marks = marksFromDirections(spans.map((s, i) => ({ ...s, tags: tags[i] })), matches, durationMs, start?.x ?? startX,
-        floor && start && { groundY: start.groundY, sitting: start.sitting, walkMs: (from, to, state) => walkMs(floor, from, to, state) });
+        floor && start && { groundY: start.groundY, sitting: start.sitting, walkMs: (from, to, state, ms) => walkMs(floorAt(floor, cuts, ms), from, to, state) });
       res.json({ ...result, marks, directedBy: by });
     } catch (e) {
       sendTtsError(res, e, provider);

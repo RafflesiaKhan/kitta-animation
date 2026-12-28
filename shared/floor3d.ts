@@ -26,6 +26,8 @@ interface Block { x0: number; x1: number; z0: number; z1: number }
 /** `hip` is where a sitting person's hips are, front to back. */
 interface Seat extends Block { top: number; hip: number }
 export interface Floor { blocks: Block[]; seats: Seat[] }
+/** The scene moves to another room, with its own furniture. */
+export interface FloorCut { startMs: number; floor: Floor }
 
 const around = (x: number, z: number, w: number, d: number): Block => ({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2 });
 const seat = (b: Block, top: number): Seat => ({ ...b, top, hip: Math.max((b.z0 + b.z1) / 2 + .04, b.z1 - .3) });
@@ -146,6 +148,9 @@ export const GAIT = { walk: { speed: 1.15, stride: 1.25 }, run: { speed: 2.6, st
 type Gait = keyof typeof GAIT;
 const RAMP = 250; // starting and stopping
 
+/** The floor plan of the room on screen. */
+export const floorAt = (first: Floor, cuts: FloorCut[], ms: number) => cuts.reduce((found, c) => c.startMs <= ms ? c.floor : found, first);
+
 /** How long a walk takes at an easy pace. */
 export function walkMs(floor: Floor, from: Place, to: Place, gait: Gait) {
   const [a, b] = [from, to].map(p => standing(floor, toMetres(p)));
@@ -176,43 +181,32 @@ const resting = (x: number) => Math.max(-.6, Math.min(.6, -x / 3));
 const STOOL = .48;
 
 interface Leg { startMs: number; endMs: number; path: Spot[]; length: number; kind: Gait }
-interface Sitting { startMs: number; standMs: number; hip: number; x: number; top: number; stool: boolean; feet: Spot }
+/** `downMs` is when they sat down, `startMs` when they took this seat: a new room gives them another one. */
+interface Sitting { startMs: number; downMs: number; standMs: number; hip: number; x: number; top: number; stool: boolean; /** May bring a stool. */ bring: boolean; feet: Spot }
 
 /** Everything one person does with their feet in a scene. Work it out once, then ask for any moment. */
-export function movesOf(start: Place, timeline: Pick<Timeline, 'marks' | 'durationMs'>, floor: Floor) {
+export function movesOf(start: Place, timeline: Pick<Timeline, 'marks' | 'durationMs'>, floor: Floor, cuts: FloorCut[] = []) {
+  const changes = cuts.filter(c => c.startMs > 0);
+  floor = floorAt(floor, cuts, 0);
   const legs: Leg[] = [], sits: Sitting[] = [], marks = (timeline.marks?.body ?? []).filter(m => m.state === 'sit' || isStride(m.state));
-  let place: Place = start, at = standing(floor, toMetres(start));
-  const sitAt = (startMs: number, standMs: number, stool = true) => {
+  const begin = standing(floor, toMetres(start));
+  let place: Place = start, at = begin;
+  /** A seat near where they are, or else a stool. */
+  const seatHere = () => {
     const near = seatNear(floor, at);
     let hip = near?.seat.hip ?? at.z - THIGH;
     // A stool needs free floor: bring it forward, out of the furniture.
     for (let k = 0; !near && k < 20 && blocked(floor, { x: at.x, z: hip }); k++) hip += .05;
-    const feet = { x: near?.x ?? at.x, z: hip + THIGH };
+    const x = near?.x ?? at.x;
+    return { hip, x, top: near?.seat.top ?? STOOL, own: !near, feet: { x, z: hip + THIGH } };
+  };
+  const sitAt = (startMs: number, standMs: number, bring = true) => {
+    const { own, ...seat } = seatHere(), { feet } = seat;
     // A step to the seat that is a little to one side.
     if (startMs > 0 && Math.hypot(feet.x - at.x, feet.z - at.z) > .05) legs.push({ startMs: startMs - 1, endMs: startMs + 500, path: [at, feet], length: lengthOf([at, feet]), kind: 'walk' });
     at = feet;
-    sits.push({ startMs, standMs, hip, x: feet.x, top: near?.seat.top ?? STOOL, stool: !near && stool, feet });
+    sits.push({ ...seat, startMs, downMs: startMs, standMs, bring, stool: own && bring });
   };
-  const seated = marks.find((m): m is BodyMark => m.state === 'sit' && m.startMs < 0);
-  if (start.sitting && !seated) {
-    const next = marks[0]?.state === 'sit' ? marks.shift() : undefined; // already sitting
-    sitAt(-SIT_TRANSITION_MS, next ? standStartMs(next, timeline.durationMs) : marks[0] ? marks[0].startMs - SIT_TRANSITION_MS : Infinity);
-  }
-  marks.forEach((mark, i) => {
-    if (mark.state === 'sit') return sitAt(mark.startMs, standStartMs(mark, timeline.durationMs), mark.stool !== false);
-    const kind = mark.state as Gait;
-    const to: Place = { x: mark.by === undefined ? mark.toX : clampStageX(place.x + mark.by), groundY: mark.toY ?? place.groundY };
-    place = to;
-    const goal = standing(floor, toMetres(to)), path = walkPath(floor, at, goal), length = lengthOf(path);
-    at = goal;
-    if (length < .05) return;
-    // Near an easy pace, whatever length the block has on the timeline, but there before the next move.
-    const easy = length / GAIT[kind].speed * 1000 + RAMP;
-    const time = Math.max(easy * .65, Math.min(easy * 1.6, mark.endMs - mark.startMs)), until = Math.min(marks[i + 1]?.startMs ?? timeline.durationMs, timeline.durationMs);
-    legs.push({ startMs: mark.startMs, endMs: Math.max(mark.startMs + 100, Math.min(until, mark.startMs + time)), path, length, kind });
-  });
-  const first = sits[0]?.startMs < 0 ? sits[0].feet : standing(floor, toMetres(start));
-
   /** Distance along a leg, easing in and out. */
   const along = (leg: Leg, ms: number) => {
     const all = leg.endMs - leg.startMs, r = Math.min(RAMP, all / 2), t = Math.max(0, Math.min(all, ms - leg.startMs));
@@ -227,6 +221,46 @@ export function movesOf(start: Place, timeline: Pick<Timeline, 'marks' | 'durati
     }
     return { ...path[0], dx: 0, dz: 1 };
   };
+  /** The room changes: sit on what is there, step out of its furniture, or walk on around it. */
+  const enter = ({ startMs, floor: next }: FloorCut, until: number) => {
+    if (next === floor) return;
+    floor = next;
+    const sit = sits.at(-1), leg = legs.at(-1);
+    if (sit && startMs < sit.standMs + SIT_TRANSITION_MS) {
+      const { own, ...seat } = seatHere();
+      at = seat.feet;
+      sits.push({ ...sit, ...seat, startMs, stool: own && sit.bring });
+    } else if (leg && startMs < leg.endMs) {
+      const from = clear(spotOn(leg, along(leg, startMs))), goal = standing(floor, toMetres(place)), path = walkPath(floor, from, goal), length = lengthOf(path);
+      at = goal;
+      if (length >= .05) return void legs.push({ ...leg, startMs, endMs: Math.max(startMs + 100, Math.min(until, Math.max(leg.endMs, startMs + length / GAIT[leg.kind].speed * 650))), path, length });
+    } else at = clear(at);
+    legs.push({ startMs, endMs: startMs, path: [at], length: 0, kind: 'walk' }); // there at once
+  };
+  const clear = ({ x, z }: Spot) => blocked(floor, { x, z }) ? toMetres(settle(floor, { x, z }, false)) : { x, z };
+  const seated = marks.find((m): m is BodyMark => m.state === 'sit' && m.startMs < 0);
+  if (start.sitting && !seated) {
+    const next = marks[0]?.state === 'sit' ? marks.shift() : undefined; // already sitting
+    sitAt(-SIT_TRANSITION_MS, next ? standStartMs(next, timeline.durationMs) : marks[0] ? marks[0].startMs - SIT_TRANSITION_MS : Infinity);
+  }
+  marks.forEach((mark, i) => {
+    while (changes[0]?.startMs <= mark.startMs) enter(changes.shift()!, mark.startMs);
+    if (mark.state === 'sit') return sitAt(mark.startMs, standStartMs(mark, timeline.durationMs), mark.stool !== false);
+    const kind = mark.state as Gait;
+    const to: Place = { x: mark.by === undefined ? mark.toX : clampStageX(place.x + mark.by), groundY: mark.toY ?? place.groundY };
+    place = to;
+    const goal = standing(floor, toMetres(to)), path = walkPath(floor, at, goal), length = lengthOf(path);
+    at = goal;
+    if (length < .05) return;
+    // Near an easy pace, whatever length the block has on the timeline, but there before the next move.
+    const easy = length / GAIT[kind].speed * 1000 + RAMP;
+    const time = Math.max(easy * .65, Math.min(easy * 1.6, mark.endMs - mark.startMs)), until = Math.min(marks[i + 1]?.startMs ?? timeline.durationMs, timeline.durationMs);
+    legs.push({ startMs: mark.startMs, endMs: Math.max(mark.startMs + 100, Math.min(until, mark.startMs + time)), path, length, kind });
+  });
+  for (const change of changes) enter(change, timeline.durationMs);
+  const first = sits[0]?.startMs < 0 ? sits[0].feet : begin;
+
+  const cutAt = (ms: number) => cuts.reduce((found, c) => c.startMs <= ms ? c.startMs : found, -Infinity);
   const latest = <T extends { startMs: number }>(items: T[], ms: number) => items.reduce<T | undefined>((found, x) => x.startMs <= ms ? x : found, undefined);
   const feetAt = (ms: number) => { const leg = latest(legs, ms); return leg ? spotOn(leg, along(leg, ms)) : first; };
   const facing = (ms: number) => {
@@ -245,12 +279,14 @@ export function movesOf(start: Place, timeline: Pick<Timeline, 'marks' | 'durati
     places: [first, ...legs.map(l => l.path.at(-1)!), ...sits.map(s => s.feet)] as Spot[],
     at(ms: number): Moment {
       const leg = latest(legs, ms), sit = latest(sits, ms), feet = feetAt(ms);
+      // Turn smoothly, but not across a change of room.
+      const from = cutAt(ms), until = cuts.find(c => c.startMs > ms)?.startMs ?? Infinity;
       let turn = 0;
-      for (let k = -4; k <= 4; k++) turn += facing(ms + k * 55) / 9;
+      for (let k = -4; k <= 4; k++) turn += facing(Math.max(from, Math.min(until - 1, ms + k * 55))) / 9;
       const moment: Moment = { x: feet.x, z: feet.z, turn, sit: 0, seat: 0 };
       if (leg && ms < leg.endMs) moment.gait = { kind: leg.kind, distance: along(leg, ms), effort: ease(Math.max(0, Math.min(1, (ms - leg.startMs) / RAMP, (leg.endMs - ms) / RAMP))) };
       if (sit && ms < sit.standMs + SIT_TRANSITION_MS) {
-        moment.sit = ease(Math.max(0, Math.min(1, (ms - sit.startMs - 300) / (SIT_TRANSITION_MS - 300), (sit.standMs + SIT_TRANSITION_MS - ms) / SIT_TRANSITION_MS)));
+        moment.sit = ease(Math.max(0, Math.min(1, (ms - sit.downMs - 300) / (SIT_TRANSITION_MS - 300), (sit.standMs + SIT_TRANSITION_MS - ms) / SIT_TRANSITION_MS)));
         moment.seat = sit.top;
         if (sit.stool) moment.stool = { x: sit.x, z: sit.hip };
       }
