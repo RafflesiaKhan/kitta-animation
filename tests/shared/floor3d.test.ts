@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { floorOf, fromMetres, movesOf, nudge, settle, stagePlace, toMetres, walkPath, type Place } from '../../shared/floor3d';
+import { actorMarks, parsePerformance } from '../../shared/performance';
 import { room3DFrom, type Room3D } from '../../shared/rooms3d';
 import type { BodyMark } from '../../shared/types';
 
@@ -84,4 +85,48 @@ it('never puts a stool inside the furniture', () => {
   expect(living.blocks.some(b => beside.x > b.x0 && beside.x < b.x1 && beside.z > b.z0 && beside.z < b.z1)).toBe(false);
   const desk = floorOf('office', [office]), { stool } = moves({ x: .72, groundY: .2 }, [mark('sit', 1000, 6000)], desk).at(4000);
   expect(stool!.z).toBeGreaterThan(-.7);
+});
+
+it('uses the furniture of the room on screen after a room change', () => {
+  const bed = { ...empty, seats: [{ x0: .3, x1: 1.3, z0: -1.4, z1: -.7, top: .4, hip: -1 }] };
+  const change = (start: Place, body: BodyMark[], from: typeof living, to: typeof living, startMs = 4000) =>
+    movesOf(start, { durationMs: 10_000, marks: { expressions: [], actions: [], body } }, from, [{ startMs, floor: to }]);
+  const sofa = settle(living, { x: .8, z: -.8 });
+  // Sitting: the new room's seat, or a stool where there is none.
+  const m = change(sofa, [], living, empty);
+  expect(m.at(3999)).toMatchObject({ sit: 1, seat: .47 });
+  expect(m.at(3999).stool).toBeUndefined();
+  expect(m.at(4000)).toMatchObject({ sit: 1, seat: .48 });
+  expect(m.at(4000).stool).toBeTruthy();
+  expect(change(sofa, [], living, bed).at(4000)).toMatchObject({ sit: 1, seat: .4 });
+  expect(change(sofa, [], living, bed).at(4000).stool).toBeUndefined();
+  const back = change({ x: .7, groundY: 0 }, [mark('sit', 1000, 9000)], empty, living);
+  expect(back.at(3000).stool).toBeTruthy();
+  expect(back.at(5000)).toMatchObject({ sit: 1, seat: .47 });
+  expect(back.at(5000).stool).toBeUndefined();
+  expect(back.at(9500).sit).toBe(0);
+  // The tags of one line: change room, then sit down there.
+  expect(change({ x: .5, groundY: .1 }, [mark('sit', 4000, 9000)], empty, living).at(7000)).toMatchObject({ sit: 1, seat: .47 });
+  // Standing: out of the new furniture.
+  const inside = ({ x, z }: { x: number; z: number }) => living.blocks.some(b => x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1);
+  const stands = change({ x: .5, groundY: -.1 }, [], empty, living);
+  expect(inside(stands.at(3999))).toBe(true);
+  expect(inside(stands.at(4000))).toBe(false);
+  // Walking: on to the same place, around the new furniture.
+  const walks = change(fromMetres({ x: -1.7, z: -1.3 }), [mark('walk', 2500, 7000, { toX: .925, toY: -.15 })], empty, living);
+  for (let t = 4000; t < 9000; t += 40) expect(inside(walks.at(t))).toBe(false);
+  expect(walks.at(9000).x).toBeCloseTo(1.7);
+});
+
+it('uses the first room change from the start when it opens the scene', () => {
+  const m = movesOf({ x: .5, groundY: .1, sitting: true }, { durationMs: 5000, marks: { expressions: [], actions: [], body: [] } }, empty, [{ startMs: 0, floor: living }]);
+  expect(m.at(0)).toMatchObject({ sit: 1, seat: .47 });
+});
+
+it('times a walk with the furniture of the room it happens in', () => {
+  const cast = [{ id: 'a', name: 'Nina', x: .075, groundY: -.15, scale: 1, flip: false }];
+  const lines = parsePerformance('[Nina] Hello.\n[Nina] [scene: Living room] [ac: walk to door] Bye.', cast, [{ id: 'living-room', name: 'Living room' }], [{ name: 'door', x: .925, groundY: -.15 }]);
+  const spans = [{ startMs: 0, endMs: 1000 }, { startMs: 1000, endMs: 2000 }];
+  const length = (furnished: boolean) => { const [walk] = actorMarks(cast[0], lines, spans, Infinity, room => room && furnished ? living : empty).body!; return walk.endMs - walk.startMs; };
+  expect(length(true)).toBeGreaterThan(length(false) + 100);
 });

@@ -51,7 +51,7 @@ export async function buildPerformance(input: PerformanceInput, project: Project
   const { cast, source, recordingId } = draft;
   const in3D = project.style === '3d';
   const lines = parsePerformance(draft.script, cast, in3D ? rooms3D : project.assets.filter(a => a.kind === 'image' || a.kind === 'svg'), draft.spots);
-  const floor = in3D ? floorOf(draft.backgroundAssetId, rooms3D as Room3D[]) : undefined;
+  const floorIn = in3D ? (room = draft.backgroundAssetId) => floorOf(room, rooms3D as Room3D[]) : undefined;
   const rooms = new Map(lines.flatMap(l => l.scene ? [[l.scene.id, l.scene] as const] : []));
   for (const room of rooms.values()) await checkScene?.(room);
   const character = (id: string) => project.characters!.find(c => c.id === id)!;
@@ -97,7 +97,7 @@ export async function buildPerformance(input: PerformanceInput, project: Project
   const trailing = lines.at(-1)!.cues.filter(c => c.at === 1);
   // Measure unclipped marks. Leave a frame after movement and time to see the new face.
   const minimum = (timing: Span[]) => Math.max(in3D && source !== 'recording' ? timing.at(-1)!.endMs + HOLD_3D : 0, ...cast.map(actor => {
-    const marks = actorMarks(actor, lines, timing, Infinity, floor);
+    const marks = actorMarks(actor, lines, timing, Infinity, floorIn);
     const last = marks.body?.at(-1);
     const stand = last && (last.state === 'sit' || (source !== 'recording' && (in3D || isRigMove(last.state))))
       && Number.isFinite(last.endMs) ? last.endMs + 34 : 0;
@@ -136,7 +136,7 @@ export async function buildPerformance(input: PerformanceInput, project: Project
       if (lines.slice(1).some(l => l.start === undefined)) warnings.add('Line starts are estimated from the pauses and the length of each line. If one is off, add its start in seconds, for example [at: 2.5].');
       for (const cue of trailing) warnings.add('“' + cue.phrase + '” starts at the end of the recording. Move it earlier to fit.');
       for (const actor of cast) {
-        const marks = actorMarks(actor, lines, spans, Infinity, floor);
+        const marks = actorMarks(actor, lines, spans, Infinity, floorIn);
         for (const m of marks.actions) {
           if (m.endMs > durationMs && actionFor(m.gesture)?.supports.includes('svg-rig'))
             warnings.add(actor.name + ' · ' + m.gesture + ' is clipped by the end of the recording.');
@@ -191,7 +191,7 @@ export async function buildPerformance(input: PerformanceInput, project: Project
         mime: 'audio/wav', location: 'media/' + audioAssetId, provenance: 'performance' } };
     }
     const cues = path && lines.some(l => l.actor) ? await runRhubarb(path, lines.map(l => l.text).join(' ')) : [];
-    const { tracks, shots } = performanceTracks(cast, lines, spans, durationMs, cues, draft.followSpeaker, floor);
+    const { tracks, shots } = performanceTracks(cast, lines, spans, durationMs, cues, draft.followSpeaker, floorIn);
     // A 3D gesture that opens a line lasts as long as the line, so hands don't drop mid-sentence.
     if (in3D) for (const { lines: own, marks } of tracks) for (const [i, action] of marks!.actions.entries()) {
       const line = own.find(l => Math.abs(l.startMs - action.startMs) < 2);

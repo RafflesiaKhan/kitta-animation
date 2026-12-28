@@ -16,9 +16,10 @@ const Z = new Vector3(0, 0, 1);
 const BACKDROP = '#ffd2a6';
 const SUN = new Color(.4, .53, .53);
 
-function pose(actor: Actor, build: number, timeline: Timeline, ms: number, idleOffsetMs: number, moment?: Moment) {
+export function pose(actor: Actor, build: number, timeline: Timeline, ms: number, idleOffsetMs: number, moment?: Moment) {
   const source = (t: number) => frameAt(timeline, Math.max(0, t), idleOffsetMs);
   const { pose } = poseAt(source, ms, ms + idleOffsetMs), { bones } = actor;
+  for (const bone of Object.values(bones)) bone.quaternion.identity(); // a pose only names the joints it moves, so keep nothing from the last picture
   for (const [name, q] of Object.entries(pose.bones)) bones[name]?.quaternion.set(...(q as [number, number, number, number]));
   for (const [name, { rotation }] of Object.entries(fingerPose(source, ms))) bones[name]?.quaternion.set(...rotation);
   // Kitta's hanging arms were set for a wider body: let them fall closer to the sides.
@@ -123,13 +124,14 @@ export function openScene(canvas: HTMLCanvasElement, first: Scene, width: number
       if (!rooms[id] && (made || ROOMS[id])) world.add(rooms[id] = made ? madeRoom(made) : ROOMS[id]());
     }
     const before = cast, floor = floorOf(scene.background, scene.rooms);
+    const cuts = scene.scenes?.map(s => ({ startMs: s.startMs, floor: floorOf(s.id, scene.rooms) }));
     cast = scene.actors.flatMap((source, i) => {
       if (!is3D(source.character)) return [];
       const { person } = source.character, look = JSON.stringify(person), same = before[i]?.look === look;
       const actor = same ? before[i].actor : makePerson(person), size = same ? actor.root.userData.size as number : actor.root.scale.x;
       if (!same) { actor.root.userData.size = size; world.add(actor.root); }
       actor.root.scale.setScalar(size * source.scale);
-      const moves = movesOf({ x: source.x, groundY: source.groundY ?? .5, sitting: source.sitting }, source.timeline, floor);
+      const moves = movesOf({ x: source.x, groundY: source.groundY ?? .5, sitting: source.sitting }, source.timeline, floor, cuts);
       return [{ actor, look, source, build: person.build, moves, stool: same ? before[i].stool : undefined }];
     });
     for (const { actor } of before) if (!cast.some(c => c.actor === actor)) { world.remove(actor.root); discard(actor.root); }

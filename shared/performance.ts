@@ -1,6 +1,6 @@
 import { matchScene, SCENE_TAG, unquoteSceneName, type Picture } from './scenes';
 import { exactOf, marksFromDirections, type Placed } from './direction';
-import { PLACE_3D, walkMs, type Floor } from './floor3d';
+import { floorAt, PLACE_3D, walkMs, type Floor } from './floor3d';
 import type { Shot } from './scene';
 import type { MouthCue, Timeline } from './types';
 import { frameAt, standStartMs } from './timeline';
@@ -218,20 +218,23 @@ export function recordingSpans(lines: ScriptLine[], durationMs: number, speech: 
   return lines.map((_, i) => ({ startMs: starts[i]!, endMs: starts[i + 1]! }));
 }
 
-/** `floor` times walks for a 3D room. */
-export function actorMarks(actor: CastMember, lines: ScriptLine[], spans: Span[], durationMs: number, floor?: Floor) {
+/** The floor plan of a 3D room, or of the one the scene opens in. */
+type FloorIn = (room?: string) => Floor;
+/** `floorIn` times walks in 3D rooms. */
+export function actorMarks(actor: CastMember, lines: ScriptLine[], spans: Span[], durationMs: number, floorIn?: FloorIn) {
   // Retain every span, including other speakers, so a trailing tag never skips to this actor's next turn.
   const commands = lines.map((line, i) => ({ ...spans[i], tags: line.cues.filter(c => c.target === actor.id) }));
+  const cuts = floorIn ? lines.flatMap((l, i) => l.scene ? [{ startMs: spans[i].startMs, floor: floorIn(l.scene.id) }] : []) : [];
   return marksFromDirections(commands, new Map(), durationMs, actor.x,
-    floor && { groundY: actor.groundY, sitting: actor.sitting, walkMs: (from, to, state) => walkMs(floor, from, to, state) });
+    floorIn && { groundY: actor.groundY, sitting: actor.sitting, walkMs: (from, to, state, ms) => walkMs(floorAt(floorIn(), cuts, ms), from, to, state) });
 }
 
 export function performanceTracks(cast: CastMember[], lines: ScriptLine[], spans: Span[],
-  durationMs: number, cues: MouthCue[], followSpeaker: boolean, floor?: Floor) {
+  durationMs: number, cues: MouthCue[], followSpeaker: boolean, floorIn?: FloorIn) {
   const tracks: Timeline[] = cast.map(actor => {
     const own = lines.flatMap((line, i) => line.actor === actor.id
       ? [{ ...spans[i], text: line.text, expression: 'neutral' as const, gesture: 'none' }] : []);
-    const marks = actorMarks(actor, lines, spans, durationMs, floor);
+    const marks = actorMarks(actor, lines, spans, durationMs, floorIn);
     return { durationMs, lines: own, marks: { ...marks, body: marks.body ?? [] },
       cues: own.flatMap(s => cues.filter(c => c.startMs < s.endMs && c.endMs > s.startMs)
         .map(c => ({ ...c, startMs: Math.max(s.startMs, c.startMs), endMs: Math.min(s.endMs, c.endMs) }))) };
@@ -256,11 +259,11 @@ export function performanceTracks(cast: CastMember[], lines: ScriptLine[], spans
     if (!target && !moving) return;
     if (moving) focused = undefined;
     const actor = moving ? undefined : cast[index];
-    const shot = actor ? { name: actor.name, zoom: 1.65, ...(floor ? { actor: actor.id } : {}),
+    const shot = actor ? { name: actor.name, zoom: 1.65, ...(floorIn ? { actor: actor.id } : {}),
       focusX: pose?.stageX ?? actor.x,
       focusY: Math.max(0, actor.groundY - actor.scale * (seated ? .36 : .48)) } : !moving && focused === 'group' ? group : wide;
     // In a 3D room, wait for whoever is still walking past the camera.
-    const past = floor && actor ? Math.max(startMs, ...tracks.flatMap(t => t.marks!.body!.filter(m => m.state !== 'sit' && m.startMs < startMs && m.endMs < until - 500).map(m => m.endMs))) : startMs;
+    const past = floorIn && actor ? Math.max(startMs, ...tracks.flatMap(t => t.marks!.body!.filter(m => m.state !== 'sit' && m.startMs < startMs && m.endMs < until - 500).map(m => m.endMs))) : startMs;
     if (!past) shots.length = 0;
     shots.push({ ...shot, startMs: past });
   });

@@ -307,7 +307,7 @@ export function marksFromDirections(lines: { startMs: number; endMs: number; tag
 }
 
 /** In 3D: where someone starts from front to back, and how long a walk takes at an easy pace. */
-export interface Pacing { groundY: number; sitting?: boolean; walkMs(from: { x: number; groundY: number }, to: { x: number; groundY: number }, state: Movement): number }
+export interface Pacing { groundY: number; sitting?: boolean; walkMs(from: { x: number; groundY: number }, to: { x: number; groundY: number }, state: Movement, startMs: number): number }
 interface BodyCommand { startMs: number; lineEndMs: number; body: BodyTag }
 
 function scheduleBody(commands: BodyCommand[], durationMs: number, startX: number, floor?: Pacing): BodyMark[] {
@@ -347,7 +347,7 @@ function scheduleBody(commands: BodyCommand[], durationMs: number, startX: numbe
     const relative = 'by' in body;
     const toY = !relative && body.toY !== undefined ? body.toY : y;
     const toX = !relative && body.toY !== undefined ? body.to : clampStageX(relative ? x + body.by : body.to);
-    const endMs = Math.min(durationMs, floor ? startMs + floor.walkMs({ x, groundY: y }, { x: toX, groundY: toY }, body.state) : Math.max(startMs + 600, Math.min(lineEndMs, next)));
+    const endMs = Math.min(durationMs, floor ? startMs + floor.walkMs({ x, groundY: y }, { x: toX, groundY: toY }, body.state, startMs) : Math.max(startMs + 600, Math.min(lineEndMs, next)));
     if (endMs - startMs < 300) continue;
     marks.push({ startMs, endMs, state: body.state, fromX: x, toX, ...(relative ? { by: body.by } : {}), ...(floor && !relative && body.toY !== undefined ? { toY } : {}) });
     x = toX;
