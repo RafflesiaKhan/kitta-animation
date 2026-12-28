@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest';
 import { character3DFrom, ROOMS_3D, STARTERS_3D } from '../../shared/people3d';
 import { parsePerformance, performanceTracks } from '../../shared/performance';
-import { camera3DAt, spotFor } from '../../shared/scene3d';
+import { toMetres } from '../../shared/floor3d';
+import { camera3DAt } from '../../shared/scene3d';
 import { canDraw } from '../../shared/catalog';
 import { makePerson } from '../../src/three/body';
 import { faceWeights } from '../../src/three/map';
@@ -47,11 +48,20 @@ it('aims wide, group and close shots from the script', () => {
   const actors = cast.map((c, i) => ({ ...c, character: [milo, ira, walter][i].character, idleOffsetMs: 0, timeline: { durationMs: 3000, cues: [], lines: [] } }));
   const at = (ms: number) => camera3DAt({ shots, actors }, ms);
   expect(at(0).look[0]).toBe(0);
-  expect(at(1000).look[0]).toBeCloseTo(spotFor(cast[2]).x, 1);
+  expect(at(1000).look[0]).toBeCloseTo(toMetres(cast[2]).x, 1);
   expect(at(1000).fov).toBeLessThan(at(2000).fov);
   expect(at(2000).eye[2]).toBeLessThan(at(0).eye[2]);
   const spread = actors.map((a, i) => ({ ...a, x: [0, .5, 1][i] }));
   expect(camera3DAt({ shots, actors: spread }, 0).eye[2]).toBeGreaterThan(at(0).eye[2]);
+});
+
+it('waits for someone walking past before a close-up in a 3D room', () => {
+  const lines = parsePerformance('[Milo] [ac: walk to 0.8] Hi.\n[Walter] [camera: Walter] Hello.', cast);
+  const spans = [{ startMs: 0, endMs: 900 }, { startMs: 1200, endMs: 5000 }];
+  const { shots, tracks } = performanceTracks(cast, lines, spans, 6000, [], false, { blocks: [], seats: [] });
+  const { endMs } = tracks[0].marks!.body![0];
+  expect(endMs).toBeGreaterThan(1200);
+  expect(shots.at(-1)).toMatchObject({ name: 'Walter', actor: 'c', startMs: endMs });
 });
 
 it('keeps a cast member who is called Group', () => {
@@ -66,5 +76,5 @@ it('closes the lips on M, B and P and offers only moves the 3D body can do', () 
   expect(mouth(430)).toBeLessThan(.25);
   const { gestures, body } = canDraw(milo.character);
   expect(gestures).toContain('wave');
-  expect(body.size).toBe(0);
+  expect([...body]).toEqual(['walk', 'run', 'tiptoe', 'sit']);
 });

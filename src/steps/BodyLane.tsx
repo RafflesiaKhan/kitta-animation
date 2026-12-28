@@ -1,7 +1,7 @@
 import { createPortal } from 'react-dom';
 import { useState, type PointerEvent } from 'react';
 import { BODY_STATES, canDraw, isRigMove, type BodyState } from '../../shared/catalog';
-import { clampStageX, type AnyCharacter, type BodyMark, type Marks } from '../../shared/types';
+import { clampStageX, is3D, type AnyCharacter, type BodyMark, type Marks } from '../../shared/types';
 
 export function placeBody(marks: BodyMark[], startX: number) {
   let x = startX;
@@ -75,12 +75,12 @@ export function BodyLane({ palette, character, body, total, startX, onMarks, see
 
   const buttons = (
     <div className="body-tools">
-      {BODY_STATES.map((id) => (
+      {BODY_STATES.filter((id) => !is3D(character) || allowed.has(id)).map((id) => (
         <button key={id} className="mini" aria-label={'Add ' + id} disabled={!allowed.has(id)} onClick={() => add(id)}>
           + {id}
         </button>
       ))}
-      {!allowed.has('jump') && <small>Turn through recoil need a reference SVG character.</small>}
+      {!allowed.has('jump') && !is3D(character) && <small>Turn through recoil need a reference SVG character.</small>}
     </div>
   );
   const edit = (patch: Partial<BodyMark>) => save(body.map((m, i) => (i === selected ? { ...m, ...patch } : m)));
@@ -107,7 +107,7 @@ export function BodyLane({ palette, character, body, total, startX, onMarks, see
                 key={i}
                 data-mark
                 className={'mark action' + (selected === i ? ' selected' : '')}
-                style={{ left: (m.startMs / total) * 100 + '%', width: ((m.endMs - m.startMs) / total) * 100 + '%' }}
+                style={{ left: (Math.max(0, m.startMs) / total) * 100 + '%', width: ((m.endMs - Math.max(0, m.startMs)) / total) * 100 + '%' }}
               >
                 <button
                   className="mark-body"
@@ -214,7 +214,7 @@ export function BodyLane({ palette, character, body, total, startX, onMarks, see
           <strong role="alert">Some body moves are unavailable for this character.</strong>
         )}
         {current &&
-          (current.state === 'sit' ? (
+          (current.state === 'sit' ? !is3D(character) && (
             <label>
               <input
                 type="checkbox"

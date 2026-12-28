@@ -29,7 +29,9 @@ import { loadScene, MissingSceneCharacterError } from './scene';
 import { projectRoutes } from './projects';
 import { startRender3D } from './render3d';
 import { roomChoices } from '../shared/rooms3d';
+import { floorOf, stagePlace, walkMs } from '../shared/floor3d';
 import { listRooms3D, room3DRoutes } from './rooms3d';
+import { person3DRoutes } from './people3d';
 import { newActionRoutes } from './action-jobs';
 import { actionRoutes } from './actions';
 import { validateExport, validScriptLine } from './validate';
@@ -118,6 +120,7 @@ export function createApp(options: { backgroundsDir?: string; rooms3dDir?: strin
   const backgroundUpload = multer({ storage: multer.memoryStorage(), preservePath: true, limits: { fileSize: MAX_BACKGROUND_BYTES, files: 1 } });
   const backgroundsDir = options.backgroundsDir ?? BACKGROUNDS_DIR;
   app.use('/api/rooms3d', requireSameOrigin, room3DRoutes(options.rooms3dDir, options.roomConnect));
+  app.use('/api/people3d', requireSameOrigin, person3DRoutes(options.roomConnect));
   app.use('/api/rooms', requireSameOrigin, roomRoutes(backgroundsDir,options.roomConnect));
 
   /** Standard replies for character-library failures; false when e is something else. */
@@ -373,7 +376,8 @@ export function createApp(options: { backgroundsDir?: string; rooms3dDir?: strin
     if (emptyAt >= 0) return res.status(400).json({ error: `Line ${emptyAt + 1} is empty` });
     try {
       const texts = (raw as ScriptLineInput[]).map(l => l.text);
-      const pictures = req.body.space === '3d' ? roomChoices(listRooms3D(options.rooms3dDir)) : texts.some(t => /\[\s*scene\s*:/i.test(t)) ? await listBackgrounds(backgroundsDir) : [];
+      const in3D = req.body.space === '3d', rooms = in3D ? listRooms3D(options.rooms3dDir) : [];
+      const pictures = in3D ? roomChoices(rooms) : texts.some(t => /\[\s*scene\s*:/i.test(t)) ? await listBackgrounds(backgroundsDir) : [];
       if (provider === 'voicestudio') await ensureVoiceStudio(); // opens the app if it's installed but not running
       const wavs: Buffer[] = [];
       for (const l of lines) wavs.push(await speakLine(provider, l, engine)); // sequential: kinder to free-tier limits
@@ -391,8 +395,10 @@ export function createApp(options: { backgroundsDir?: string; rooms3dDir?: strin
       const directions = tags.flat().filter(tag => !(tag.exact && 'unknown' in tag.exact));
       if (!directions.length) return res.json(result);
       const freeWording = directions.filter(tag => exactOf(tag) === null);
+      const start = in3D ? stagePlace(req.body.stage) : undefined, floor = start && floorOf(start.room, rooms);
       const { matches, by } = freeWording.length ? await directAll(freeWording) : { matches: new Map(), by: 'exact' satisfies DirectedBy };
-      const marks = marksFromDirections(spans.map((s, i) => ({ ...s, tags: tags[i] })), matches, durationMs, startX);
+      const marks = marksFromDirections(spans.map((s, i) => ({ ...s, tags: tags[i] })), matches, durationMs, start?.x ?? startX,
+        floor && start && { groundY: start.groundY, sitting: start.sitting, walkMs: (from, to, state) => walkMs(floor, from, to, state) });
       res.json({ ...result, marks, directedBy: by });
     } catch (e) {
       sendTtsError(res, e, provider);

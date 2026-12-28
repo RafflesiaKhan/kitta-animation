@@ -14,7 +14,7 @@ export type DirectionKind = 'expression' | 'action';
 export interface Direction { kind: DirectionKind; phrase: string; short: boolean }
 type Movement = 'walk' | 'run' | 'tiptoe';
 export type BodyTag =
-  | { state: Movement; to: number }
+  | { state: Movement; to: number; toY?: number }
   | { state: Movement; by: number }
   | { state: 'sit' }
   | { state: RigMove; fallback?: 'celebrate' }
@@ -260,7 +260,7 @@ export function keywordMatch(d: Direction): Match {
  * The animation a directed script describes: neutral until the first expression, each direction at its place in its
  * line's span (one at the very end of a line goes to the next line's start). Actions get the Animate step's clips.
  */
-export function marksFromDirections(lines: { startMs: number; endMs: number; tags: Placed[] }[], matches: Map<string, Match>, durationMs: number, startX = 0.5): Marks {
+export function marksFromDirections(lines: { startMs: number; endMs: number; tags: Placed[] }[], matches: Map<string, Match>, durationMs: number, startX = 0.5, floor?: Pacing): Marks {
   let marks: Marks = { expressions: [{ startMs: 0, expression: 'neutral' }], actions: [] };
   const gestures: ActionMark[] = [];
   const commands: BodyCommand[] = [];
@@ -302,17 +302,20 @@ export function marksFromDirections(lines: { startMs: number; endMs: number; tag
     const endMs = Math.min(g.endMs, gestures[i + 1]?.startMs ?? durationMs, durationMs);
     return endMs > g.startMs ? [{ ...g, endMs }] : [];
   });
-  marks.body = scheduleBody(commands, durationMs, startX);
+  marks.body = scheduleBody(commands, durationMs, startX, floor);
   return marks;
 }
 
+/** In 3D: where someone starts from front to back, and how long a walk takes at an easy pace. */
+export interface Pacing { groundY: number; sitting?: boolean; walkMs(from: { x: number; groundY: number }, to: { x: number; groundY: number }, state: Movement): number }
 interface BodyCommand { startMs: number; lineEndMs: number; body: BodyTag }
 
-function scheduleBody(commands: BodyCommand[], durationMs: number, startX: number): BodyMark[] {
+function scheduleBody(commands: BodyCommand[], durationMs: number, startX: number, floor?: Pacing): BodyMark[] {
   const marks: BodyMark[] = [];
-  let x = startX;
+  let x = startX, y = floor?.groundY ?? 0;
   let availableMs = 0;
   let seated: BodyMark | undefined;
+  if (floor?.sitting) marks.push(seated = { startMs: -SIT_TRANSITION_MS, endMs: durationMs, state: 'sit', fromX: x, toX: x });
   for (const [i, command] of commands.entries()) {
     const { body, lineEndMs } = command;
     let startMs = Math.max(command.startMs, availableMs);
@@ -341,12 +344,14 @@ function scheduleBody(commands: BodyCommand[], durationMs: number, startX: numbe
       availableMs = endMs;
       continue;
     }
-    const endMs = Math.min(durationMs, Math.max(startMs + 600, Math.min(lineEndMs, next)));
-    if (endMs - startMs < 300) continue;
     const relative = 'by' in body;
-    const toX = clampStageX(relative ? x + body.by : body.to);
-    marks.push({ startMs, endMs, state: body.state, fromX: x, toX, ...(relative ? { by: body.by } : {}) });
+    const toY = !relative && body.toY !== undefined ? body.toY : y;
+    const toX = !relative && body.toY !== undefined ? body.to : clampStageX(relative ? x + body.by : body.to);
+    const endMs = Math.min(durationMs, floor ? startMs + floor.walkMs({ x, groundY: y }, { x: toX, groundY: toY }, body.state) : Math.max(startMs + 600, Math.min(lineEndMs, next)));
+    if (endMs - startMs < 300) continue;
+    marks.push({ startMs, endMs, state: body.state, fromX: x, toX, ...(relative ? { by: body.by } : {}), ...(floor && !relative && body.toY !== undefined ? { toY } : {}) });
     x = toX;
+    y = toY;
     availableMs = endMs;
   }
   return marks;

@@ -32,11 +32,11 @@ const object = (v: unknown): v is Record<string, unknown> => typeof v === 'objec
 const colour = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
 const triple = (v: unknown, min: number, max: number): v is V3 => Array.isArray(v) && v.length === 3 && v.every(n => typeof n === 'number' && n >= min && n <= max);
 
-/** How far a turned shape reaches from its centre, up and towards the camera (same turning order as three.js). */
-function reach({ size, turn = [0, 0, 0] }: Shape3D) {
+/** How far a turned shape reaches from its centre, sideways, up and towards the camera (same turning order as three.js). */
+export function reach({ size, turn = [0, 0, 0] }: Shape3D) {
   const [x, y, z] = turn.map(d => d * Math.PI / 180), [w, h, d] = size.map(n => n / 2);
   const [a, b, c, s, e, f] = [Math.cos(x), Math.sin(x), Math.cos(y), Math.sin(y), Math.cos(z), Math.sin(z)];
-  return { up: Math.abs(a * f + b * e * s) * w + Math.abs(a * e - b * s * f) * h + Math.abs(b * c) * d,
+  return { side: Math.abs(c * e) * w + Math.abs(c * f) * h + Math.abs(s) * d, up: Math.abs(a * f + b * e * s) * w + Math.abs(a * e - b * s * f) * h + Math.abs(b * c) * d,
     out: Math.abs(b * f - a * e * s) * w + Math.abs(b * e + a * s * f) * h + Math.abs(a * c) * d };
 }
 

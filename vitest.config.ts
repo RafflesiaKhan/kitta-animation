@@ -4,8 +4,8 @@ import react from '@vitejs/plugin-react';
 export default defineConfig({
   plugins: [react()],
   test: {
-    // Token telemetry stays in memory; tests never open the real VoiceStudio app.
-    env: { KITTA_USAGE_FILE: 'off', VOICESTUDIO_APP: '/nonexistent/VoiceStudio.app' },
+    // Token telemetry stays in memory; tests never open the real VoiceStudio app or use the keys saved in Settings.
+    env: { KITTA_USAGE_FILE: 'off', KITTA_SETTINGS_FILE: '/nonexistent/settings.json', VOICESTUDIO_APP: '/nonexistent/VoiceStudio.app' },
     projects: [
       {
         extends: true,

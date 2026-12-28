@@ -28,6 +28,8 @@ interface Props {
   /** Replaces the background panel (3D has rooms instead of pictures). */
   background?: ReactNode;
   rooms3D?: Room3D[];
+  /** Where a 3D person starts, left to right. */
+  startX?: number;
 }
 
 type ActionId = ActionMark['gesture'];
@@ -59,7 +61,7 @@ export function Tile({ character, kind, value, label, disabled, reason, onAdd, p
   );
 }
 
-export function AnimateStep({ character, timeline, audioUrl, audioRef, onMarks, onScenes, composition = DEFAULT_COMPOSITION, onComposition = () => {}, background, rooms3D = [] }: Props) {
+export function AnimateStep({ character, timeline, audioUrl, audioRef, onMarks, onScenes, composition = DEFAULT_COMPOSITION, onComposition = () => {}, background, rooms3D = [], startX = composition.placement.x }: Props) {
   const [palette,setPalette] = useState<HTMLDivElement|null>(null);
   const [now, setNow] = useState(0);
   const [wave, setWave] = useState<number[] | null>(null);
@@ -91,7 +93,6 @@ export function AnimateStep({ character, timeline, audioUrl, audioRef, onMarks, 
   const paletteActions = isVector(character) ? library.filter((a) => a.name !== 'none' && a.name !== 'starterWalk') : library.filter((a) => (a.name === 'starterWalk' && !isArt(character) && !in3D) || LEGACY_ACTION_IDS.includes(a.name as typeof LEGACY_ACTION_IDS[number]));
 
   const rigActions = rig ? [...ALL_GESTURES,...library.filter(a=>a.supports.includes('svg-rig')).map(a=>a.name)] : [];
-  const startX = composition.placement.x;
   const body = useMemo(() => placeBody(marks?.body ?? [], startX), [marks?.body, startX]);
 
   const looks = in3D ? [...paletteExpressions.map(x => ({ expression: x as Expression })), ...paletteActions.map(a => ({ gesture: a.name as Gesture }))] : [];
@@ -215,8 +216,8 @@ export function AnimateStep({ character, timeline, audioUrl, audioRef, onMarks, 
         </div>
         {!in3D && <NewAction character={character} refresh={refresh}/>}
         {!rig && !in3D && library.some(a=>a.supports.includes('svg-rig')) && <p className="hint">Reference SVG only · {library.filter(a=>a.supports.includes('svg-rig')).map(a=>a.label).join(', ')}</p>}
-        {!in3D && <><h3>Body moves</h3>
-        <div ref={setPalette}/></>}
+        <h3>Body moves</h3>
+        <div ref={setPalette}/>
         <p className="hint">Drag onto the timeline, or click to add at the playhead.</p>
       </section>
       <section className="panel timeline" data-testid="tracks">
@@ -251,7 +252,7 @@ export function AnimateStep({ character, timeline, audioUrl, audioRef, onMarks, 
             </div>
           </div>
           {!!timeline.scenes?.length && onScenes && <ScenesLane cuts={timeline.scenes} pictures={in3D ? roomChoices(rooms3D) : backgrounds} total={total} change={onScenes}/>}
-          {!in3D && <BodyLane palette={palette} character={character} body={body} startX={startX} total={total} onMarks={onMarks} at={at} seek={seek}/>}
+          <BodyLane palette={palette} character={character} body={body} startX={startX} total={total} onMarks={onMarks} at={at} seek={seek}/>
           <div className="playhead-area" aria-hidden><div className="playhead" style={{ left: pct(Math.min(now, total), total) }} /></div>
         </div>
       </section>

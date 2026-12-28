@@ -16,6 +16,8 @@ export interface BodyMark {
   startMs: number; endMs: number; state: BodyState; fromX: number; toX: number;
   /** Authored relative travel, ±0.3. Reapply it when the composition's starting x changes. */
   by?: number;
+  /** Where a walk ends from back to front, like a cast member's groundY. 3D only. */
+  toY?: number;
   /** Preserve the legacy long-form jump when the actor changes. */
   fallback?: 'celebrate';
   stool?: boolean;

@@ -1,5 +1,6 @@
 import { matchScene, SCENE_TAG, unquoteSceneName, type Picture } from './scenes';
 import { exactOf, marksFromDirections, type Placed } from './direction';
+import { PLACE_3D, walkMs, type Floor } from './floor3d';
 import type { Shot } from './scene';
 import type { MouthCue, Timeline } from './types';
 import { frameAt, standStartMs } from './timeline';
@@ -11,7 +12,11 @@ export interface CastMember {
   scale: number;
   groundY: number;
   flip: boolean;
+  /** 3D: sits from the start. */
+  sitting?: boolean;
 }
+/** A named place on the floor, for [ac: walk to window]. */
+export interface StageSpot { name: string; x: number; groundY: number }
 export interface PerformanceInput {
   script: string;
   cast: CastMember[];
@@ -20,6 +25,7 @@ export interface PerformanceInput {
   recordingId: string;
   narratorId: string;
   followSpeaker: boolean;
+  spots?: StageSpot[];
 }
 export interface Span { startMs: number; endMs: number }
 export interface Performance extends PerformanceInput {
@@ -38,11 +44,26 @@ interface ScriptLine {
   start?: number;
 }
 export class ScriptError extends Error {}
+
+const inRange = (n: unknown, [min, max]: readonly [number, number]) => typeof n === 'number' && n >= min && n <= max;
+/** Keep only complete, uniquely named spots. */
+export function spotsFrom(v: unknown): StageSpot[] {
+  if (v === undefined) return [];
+  if (!Array.isArray(v) || v.length > 12) throw new ScriptError('Use at most 12 spots.');
+  const spots = v.map((s): StageSpot => {
+    const name = typeof s?.name === 'string' ? s.name.trim() : '';
+    if (!name || name.length > 40 || /[\[\],:%@\r\n]/.test(name) || /^(left|center|right|[+-]?[\d.]+)$/i.test(name) || !inRange(s.x, PLACE_3D.x) || !inRange(s.groundY, PLACE_3D.groundY))
+      throw new ScriptError('Give each spot a short name without brackets, commas or colons. Left, center, right and numbers are taken.');
+    return { name, x: s.x, groundY: s.groundY };
+  });
+  if (new Set(spots.map(s => key(s.name))).size !== spots.length) throw new ScriptError('Give each spot its own name.');
+  return spots;
+}
 const key = (name: string) => name.trim().normalize().toLowerCase();
 const token = new RegExp(SCENE_TAG.source + '|' + /\[[^\[\]\n]*\]/.source, 'giu');
 
 /** Parse once for both the live editor and server. Only ordinary text reaches speech providers. */
-export function parsePerformance(script: string, cast: CastMember[], pictures: Picture[] = []): ScriptLine[] {
+export function parsePerformance(script: string, cast: CastMember[], pictures: Picture[] = [], spots: StageSpot[] = []): ScriptLine[] {
   if (!cast.length || cast.length > 12) throw new ScriptError('Choose between 1 and 12 cast members.');
   if (script.length > 30000) throw new ScriptError('Keep the script under 30,000 characters.');
   const names = new Map<string, string>();
@@ -110,7 +131,9 @@ export function parsePerformance(script: string, cast: CastMember[], pictures: P
         const face = command === 'ex' || command === 'expression' ||
           (command.startsWith('react') && exactOf({ kind: 'expression', phrase: value, short: false }));
         const direction = { kind: face ? 'expression' as const : 'action' as const, phrase: value, short: !(command === 'action' && key(value) === 'jump') };
-        const exact = exactOf(direction);
+        const travel = !face && /^(walk|run|tiptoe)\s+to\s+(.+)$/i.exec(value), spot = travel && spots.find(s => key(s.name) === key(travel[2]));
+        const exact = spot ? { body: { state: key(travel[1]) as 'walk' | 'run' | 'tiptoe', to: spot.x, toY: spot.groundY } } : exactOf(direction);
+        if (travel && (!exact || 'unknown' in exact)) fail('Add a spot called “' + travel[2].trim() + '” before walking to it.');
         if (!exact || 'unknown' in exact) fail('Unknown direction ' + match[0]);
         line.cues.push({ ...direction, target, exact: exact!, token: match[0], offset: base + match.index,
           length: match[0].length, at: manual ? Number(manual[1]) / 100 : -(text().length + 1), line: lines.length });
@@ -195,18 +218,20 @@ export function recordingSpans(lines: ScriptLine[], durationMs: number, speech: 
   return lines.map((_, i) => ({ startMs: starts[i]!, endMs: starts[i + 1]! }));
 }
 
-export function actorMarks(actor: CastMember, lines: ScriptLine[], spans: Span[], durationMs: number) {
+/** `floor` times walks for a 3D room. */
+export function actorMarks(actor: CastMember, lines: ScriptLine[], spans: Span[], durationMs: number, floor?: Floor) {
   // Retain every span, including other speakers, so a trailing tag never skips to this actor's next turn.
   const commands = lines.map((line, i) => ({ ...spans[i], tags: line.cues.filter(c => c.target === actor.id) }));
-  return marksFromDirections(commands, new Map(), durationMs, actor.x);
+  return marksFromDirections(commands, new Map(), durationMs, actor.x,
+    floor && { groundY: actor.groundY, sitting: actor.sitting, walkMs: (from, to, state) => walkMs(floor, from, to, state) });
 }
 
 export function performanceTracks(cast: CastMember[], lines: ScriptLine[], spans: Span[],
-  durationMs: number, cues: MouthCue[], followSpeaker: boolean) {
+  durationMs: number, cues: MouthCue[], followSpeaker: boolean, floor?: Floor) {
   const tracks: Timeline[] = cast.map(actor => {
     const own = lines.flatMap((line, i) => line.actor === actor.id
       ? [{ ...spans[i], text: line.text, expression: 'neutral' as const, gesture: 'none' }] : []);
-    const marks = actorMarks(actor, lines, spans, durationMs);
+    const marks = actorMarks(actor, lines, spans, durationMs, floor);
     return { durationMs, lines: own, marks: { ...marks, body: marks.body ?? [] },
       cues: own.flatMap(s => cues.filter(c => c.startMs < s.endMs && c.endMs > s.startMs)
         .map(c => ({ ...c, startMs: Math.max(s.startMs, c.startMs), endMs: Math.min(s.endMs, c.endMs) }))) };
@@ -231,11 +256,13 @@ export function performanceTracks(cast: CastMember[], lines: ScriptLine[], spans
     if (!target && !moving) return;
     if (moving) focused = undefined;
     const actor = moving ? undefined : cast[index];
-    const shot = actor ? { name: actor.name, zoom: 1.65,
+    const shot = actor ? { name: actor.name, zoom: 1.65, ...(floor ? { actor: actor.id } : {}),
       focusX: pose?.stageX ?? actor.x,
       focusY: Math.max(0, actor.groundY - actor.scale * (seated ? .36 : .48)) } : !moving && focused === 'group' ? group : wide;
-    if (!startMs) shots.length = 0;
-    shots.push({ ...shot, startMs });
+    // In a 3D room, wait for whoever is still walking past the camera.
+    const past = floor && actor ? Math.max(startMs, ...tracks.flatMap(t => t.marks!.body!.filter(m => m.state !== 'sit' && m.startMs < startMs && m.endMs < until - 500).map(m => m.endMs))) : startMs;
+    if (!past) shots.length = 0;
+    shots.push({ ...shot, startMs: past });
   });
   return { tracks, shots };
 }

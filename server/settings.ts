@@ -57,7 +57,7 @@ const SECRET_NAMES = new Set([
   'OPENAI_API_KEY', 'GEMINI_API_KEY', 'ANTHROPIC_API_KEY', 'ELEVENLABS_API_KEY', 'VOICESTUDIO_API_KEY',
 ]);
 
-let settingsFile = join('data', 'settings.json');
+let settingsFile = process.env.KITTA_SETTINGS_FILE ?? join('data', 'settings.json');
 let cache: SettingsFile | null = null;
 let broken = false;
 let warnedBroken = false;

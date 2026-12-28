@@ -1,8 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile, rm } from 'node:fs/promises';
 import { actorMarks, parsePerformance, performanceTracks, recordingSpans, ScriptError,
-  type PerformanceInput, type Span } from '../shared/performance';
+  spotsFrom, type PerformanceInput, type Span } from '../shared/performance';
+import { floorOf, PLACE_3D } from '../shared/floor3d';
 import type { Episode, MediaAsset, Project, ProjectScene } from '../shared/projects';
+import type { Room3D } from '../shared/rooms3d';
 import { actionFor } from '../shared/actions';
 import { motionFraming } from '../shared/types';
 import { isRigMove, canDraw, legacyExpression, legacyGesture } from '../shared/catalog';
@@ -25,13 +27,13 @@ function validate(input: PerformanceInput, project: Project): PerformanceInput {
       typeof input.backgroundAssetId !== 'string' || !['silent', 'recording', 'voices'].includes(input.source) ||
       typeof input.narratorId !== 'string' || typeof input.recordingId !== 'string')
     throw new ScriptError('Choose a cast, set and audio source.');
+  const in3D = project.style === '3d', ok = (n: unknown, [min, max]: readonly [number, number]) => typeof n === 'number' && n >= min && n <= max;
   const cast = input.cast.map(item => {
-    if (!item || !project.characters?.some(c => c.id === item.id) || !fraction(item.x) ||
-        !fraction(item.groundY) || typeof item.scale !== 'number' || !(item.scale >= .1 && item.scale <= 2) ||
+    if (!item || !project.characters?.some(c => c.id === item.id) || !(in3D ? ok(item.x, PLACE_3D.x) && ok(item.groundY, PLACE_3D.groundY) : fraction(item.x) && fraction(item.groundY)) || typeof item.scale !== 'number' || !(item.scale >= .1 && item.scale <= 2) ||
         typeof item.flip !== 'boolean' || typeof item.name !== 'string' || item.name.length > 100)
       throw new ScriptError('Check actor placement and project membership.');
     const { id, name, x, scale, groundY, flip } = item;
-    return { id, name: name.trim(), x, scale, groundY, flip };
+    return { id, name: name.trim(), x, scale, groundY, flip, ...(in3D && item.sitting === true ? { sitting: true } : {}) };
   });
   if (new Set(cast.map(c => c.id)).size !== cast.length) throw new ScriptError('Each actor can appear only once.');
   if (input.source === 'recording' && !project.assets.some(a => a.kind === 'audio' && a.id === input.recordingId))
@@ -39,7 +41,7 @@ function validate(input: PerformanceInput, project: Project): PerformanceInput {
   if (input.narratorId && !project.characters?.some(c => c.id === input.narratorId))
     throw new ScriptError('Choose a narrator voice from this project.');
   return { cast, script: input.script, followSpeaker: input.followSpeaker, backgroundAssetId: input.backgroundAssetId,
-    source: input.source, narratorId: input.narratorId, recordingId: input.source === 'recording' ? input.recordingId : '' };
+    source: input.source, narratorId: input.narratorId, recordingId: input.source === 'recording' ? input.recordingId : '', ...(in3D && input.spots?.length ? { spots: spotsFrom(input.spots) } : {}) };
 }
 
 /** Resolve only server-owned assets. Do not write to the project until every stage succeeds. */
@@ -48,7 +50,8 @@ export async function buildPerformance(input: PerformanceInput, project: Project
   const draft = validate(input, project);
   const { cast, source, recordingId } = draft;
   const in3D = project.style === '3d';
-  const lines = parsePerformance(draft.script, cast, in3D ? rooms3D : project.assets.filter(a => a.kind === 'image' || a.kind === 'svg'));
+  const lines = parsePerformance(draft.script, cast, in3D ? rooms3D : project.assets.filter(a => a.kind === 'image' || a.kind === 'svg'), draft.spots);
+  const floor = in3D ? floorOf(draft.backgroundAssetId, rooms3D as Room3D[]) : undefined;
   const rooms = new Map(lines.flatMap(l => l.scene ? [[l.scene.id, l.scene] as const] : []));
   for (const room of rooms.values()) await checkScene?.(room);
   const character = (id: string) => project.characters!.find(c => c.id === id)!;
@@ -70,12 +73,11 @@ export async function buildPerformance(input: PerformanceInput, project: Project
       if ('body' in exact && isRigMove(exact.body.state) && !caps.body.has(exact.body.state))
         warnings.add(prefix + ('fallback' in exact.body ? ' uses celebrate.' : in3D ? ' is not available in 3D yet.' : ' requires a reference SVG character.'));
       if ('body' in exact && ['sit', 'stand'].includes(exact.body.state) && !caps.body.has('sit'))
-        warnings.add(prefix + (in3D ? ' is not available in 3D yet.' : ' needs a seated rig.'));
-      if (in3D && 'body' in exact && ['walk', 'run', 'tiptoe'].includes(exact.body.state)) warnings.add(prefix + ' is not available in 3D yet.');
+        warnings.add(prefix + ' needs a seated rig.');
     }
   }
-  // Skip moves the 3D body can't do, so nobody slides across the floor. A long-form jump still becomes a celebration.
-  if (in3D) for (const line of lines) line.cues = line.cues.filter(c => !('body' in c.exact!) || 'fallback' in c.exact.body);
+  // Skip moves the 3D body can't do. A long-form jump still becomes a celebration.
+  if (in3D) for (const line of lines) line.cues = line.cues.filter(c => !('body' in c.exact!) || !isRigMove(c.exact.body.state) || 'fallback' in c.exact.body);
   if (source !== 'recording' && lines.some(l => l.start !== undefined)) throw new ScriptError('[at: seconds] is for recordings only.');
   if (source === 'voices' && lines.some(l => !l.actor) && !draft.narratorId) throw new ScriptError('Choose a voice for [Narrator].');
   const speech = source === 'voices' ? lines.map(l => ({ text: l.text, voice: character(l.actor ?? draft.narratorId).voice })) : [];
@@ -95,9 +97,9 @@ export async function buildPerformance(input: PerformanceInput, project: Project
   const trailing = lines.at(-1)!.cues.filter(c => c.at === 1);
   // Measure unclipped marks. Leave a frame after movement and time to see the new face.
   const minimum = (timing: Span[]) => Math.max(in3D && source !== 'recording' ? timing.at(-1)!.endMs + HOLD_3D : 0, ...cast.map(actor => {
-    const marks = actorMarks(actor, lines, timing, Infinity);
+    const marks = actorMarks(actor, lines, timing, Infinity, floor);
     const last = marks.body?.at(-1);
-    const stand = last && (last.state === 'sit' || (source !== 'recording' && isRigMove(last.state)))
+    const stand = last && (last.state === 'sit' || (source !== 'recording' && (in3D || isRigMove(last.state))))
       && Number.isFinite(last.endMs) ? last.endMs + 34 : 0;
     // Recordings report trailing cues individually, independently of a clipped stand.
     if (source === 'recording') return stand;
@@ -134,13 +136,13 @@ export async function buildPerformance(input: PerformanceInput, project: Project
       if (lines.slice(1).some(l => l.start === undefined)) warnings.add('Line starts are estimated from the pauses and the length of each line. If one is off, add its start in seconds, for example [at: 2.5].');
       for (const cue of trailing) warnings.add('“' + cue.phrase + '” starts at the end of the recording. Move it earlier to fit.');
       for (const actor of cast) {
-        const marks = actorMarks(actor, lines, spans, Infinity);
+        const marks = actorMarks(actor, lines, spans, Infinity, floor);
         for (const m of marks.actions) {
           if (m.endMs > durationMs && actionFor(m.gesture)?.supports.includes('svg-rig'))
             warnings.add(actor.name + ' · ' + m.gesture + ' is clipped by the end of the recording.');
         }
         for (const m of marks.body ?? []) {
-          if (isRigMove(m.state) && m.endMs > durationMs) warnings.add(actor.name+' · '+m.state+' is clipped by the end of the recording.');
+          if ((isRigMove(m.state) || (in3D && m.state !== 'sit')) && m.endMs > durationMs) warnings.add(actor.name+' · '+m.state+' is clipped by the end of the recording.');
         }
       }
       if (minimum(spans) > durationMs) warnings.add('Leave time in the recording for the final stand-up.');
@@ -189,7 +191,7 @@ export async function buildPerformance(input: PerformanceInput, project: Project
         mime: 'audio/wav', location: 'media/' + audioAssetId, provenance: 'performance' } };
     }
     const cues = path && lines.some(l => l.actor) ? await runRhubarb(path, lines.map(l => l.text).join(' ')) : [];
-    const { tracks, shots } = performanceTracks(cast, lines, spans, durationMs, cues, draft.followSpeaker);
+    const { tracks, shots } = performanceTracks(cast, lines, spans, durationMs, cues, draft.followSpeaker, floor);
     // A 3D gesture that opens a line lasts as long as the line, so hands don't drop mid-sentence.
     if (in3D) for (const { lines: own, marks } of tracks) for (const [i, action] of marks!.actions.entries()) {
       const line = own.find(l => Math.abs(l.startMs - action.startMs) < 2);
@@ -201,8 +203,8 @@ export async function buildPerformance(input: PerformanceInput, project: Project
       ...(scenes.length ? { scenes } : {}),
       id: randomUUID(), audioAssetId, title: episode.title, durationMs, shots, backgroundAssetId: draft.backgroundAssetId,
       performance: { ...draft, spans, audioKey, warnings: [...warnings] },
-      actors: cast.map(({ id, x, scale, groundY, flip }, i) => ({
-        id, x, scale, groundY, flip, character: motionFraming(character(id).character, tracks[i].marks), anchorY: character(id).anchorY,
+      actors: cast.map(({ id, x, scale, groundY, flip, sitting }, i) => ({
+        id, x, scale, groundY, flip, ...(sitting ? { sitting } : {}), character: motionFraming(character(id).character, tracks[i].marks), anchorY: character(id).anchorY,
         idleOffsetMs: i * 1379, timeline: { ...tracks[i], cues: tracks[i].cues.map(c => ({ ...c, id: randomUUID() })) },
       })),
     };

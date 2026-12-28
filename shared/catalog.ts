@@ -55,5 +55,5 @@ export function canDraw(c: AnyCharacter): { expressions: Set<string>; gestures: 
       return a.needs.every(need => capabilities.has(need));
     }).map(a => a.name);
   }
-  return { expressions: new Set(EXPRESSIONS), gestures: new Set(drawable), body: new Set(is3D(c) ? [] : isArt(c) || isVector(c) ? ['walk', 'run', 'tiptoe'] : ['walk','run','tiptoe','sit']) };
+  return { expressions: new Set(EXPRESSIONS), gestures: new Set(drawable), body: new Set(isArt(c) || isVector(c) ? ['walk', 'run', 'tiptoe'] : ['walk','run','tiptoe','sit']) };
 }

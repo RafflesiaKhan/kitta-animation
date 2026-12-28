@@ -1,21 +1,19 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { Place } from '../shared/floor3d';
 import { lessonScript } from '../shared/lesson';
 import { character3DFrom, STARTERS_3D } from '../shared/people3d';
-import { parsePerformance, type PerformanceInput } from '../shared/performance';
+import { parsePerformance, type PerformanceInput, type StageSpot } from '../shared/performance';
 import type { Project, ProjectVoice } from '../shared/projects';
 import { roomChoices } from '../shared/rooms3d';
-import type { Scene } from '../shared/scene';
-import { IDLE_3D } from '../shared/studio3d';
-import type { Character3D, Timeline } from '../shared/types';
+import type { Character3D } from '../shared/types';
 import { createEpisode, importProjectAsset, savePerformance, saveProjectCharacter } from './api';
 import { ImportScript } from './ImportScript';
 import { NewRoom3D } from './NewRoom3D';
 import { place3D } from './PerformanceEditor';
-import { PersonTiles } from './Person3D';
+import { MADE, PersonTiles } from './Person3D';
+import { PlaceStage, renameSpot } from './PlaceStage';
 import type { Rooms3D } from './useRooms3D';
 import { VoiceFields } from './VoiceFields';
-
-const Cast3D = lazy(() => import('./three/Scene3D').then(m => ({ default: m.Cast3D })));
 
 interface Someone { look: string; name: string; /** What the script calls them. */ tag: string; character: Character3D }
 const starter = (look: string): Someone => ({ look, name: look, tag: look, character: STARTERS_3D.find(s => s.name === look)!.character });
@@ -24,7 +22,6 @@ const spot = (i: number, count: number) => place3D((i - (count - 1) / 2) * (coun
 // A woman and a man first; the rest only show when asked for.
 const FIRST = ['Nina', 'Milo', 'Ira', 'Rohan'];
 const SOUNDS = [['recording', 'Upload a voiceover'], ['voices', 'Give each person a voice'], ['silent', 'No sound yet']] as const;
-const WAITING: Timeline = { ...IDLE_3D, marks: { expressions: [{ startMs: 0, expression: 'happy' }], actions: [] } };
 // Uploading or going silent never uses this voice, but a saved character needs one.
 const NO_VOICE: ProjectVoice = { provider: 'voicestudio', voice: 'default', engine: '', speaker: '', variability: 'steady' };
 
@@ -47,7 +44,10 @@ export function SceneSetup3D({ project, rooms, busy, onProject, onMake }: {
   // What an earlier try already saved, so trying again doesn't save it twice.
   const saved = useRef<{ file?: File; recordingId?: string; episodeId?: string }>({});
   const shown = people.slice(0, count);
-  const place = (i: number) => spot(i, count);
+  const [moved, setMoved] = useState<Record<number, Place>>({}), [spots, setSpots] = useState<StageSpot[]>([]);
+  const place = (i: number) => ({ ...spot(i, count), ...moved[i] });
+  // Another place has its furniture elsewhere.
+  useEffect(() => { setMoved({}); setSpots([]); }, [room]);
   const change = (i: number, next: Partial<Someone>) => setPeople(now => now.map((p, k) => k === i ? { ...p, ...next } : p));
   /** Names in the script follow the person, except while the name is empty or someone else's. */
   function rename(i: number, name: string, next: Partial<Someone> = {}) {
@@ -57,14 +57,9 @@ export function SceneSetup3D({ project, rooms, busy, onProject, onMake }: {
     change(i, { ...next, name, tag: to });
   }
 
-  const scene = useMemo<Scene>(() => ({ space: '3d', title: 'New scene', audioId: '', durationMs: IDLE_3D.durationMs, background: room, rooms: rooms.rooms,
-    shots: [{ startMs: 0, name: 'Wide', zoom: 1, focusX: .5, focusY: .5 }],
-    actors: people.slice(0, count).map((p, i) => ({ ...spot(i, count), id: String(i), character: p.character, idleOffsetMs: i * 1379, timeline: WAITING })),
-  }), [people, count, room, rooms.rooms]);
-
   let problem = '';
   try {
-    const lines = parsePerformance(script, shown.map((p, i) => ({ ...place(i), id: String(i), name: p.name.trim() })), choices);
+    const lines = parsePerformance(script, shown.map((p, i) => ({ ...place(i), id: String(i), name: p.name.trim() })), choices, spots);
     if (source === 'recording' && !file) problem = 'Choose your voiceover file.';
     else if (source !== 'recording' && lines.some(l => l.start !== undefined)) problem = 'Only recordings use [at: seconds].';
     else if (source === 'voices' && lines.some(l => !l.actor)) problem = 'Give every line to one of your people. You can add a narrator later.';
@@ -91,7 +86,7 @@ export function SceneSetup3D({ project, rooms, busy, onProject, onMake }: {
       saved.current = { ...saved.current, file, recordingId: current.assets.at(-1)!.id };
     }
     saved.current.episodeId ??= (await createEpisode(project.id, 'Scene ' + (project.episodes.length + 1))).id;
-    await savePerformance(project.id, saved.current.episodeId, { script, cast, backgroundAssetId: room, source, narratorId: '', followSpeaker: false,
+    await savePerformance(project.id, saved.current.episodeId, { script, cast, backgroundAssetId: room, source, narratorId: '', followSpeaker: false, ...(spots.length ? { spots } : {}),
       recordingId: source === 'recording' ? saved.current.recordingId! : '' }, null);
     return saved.current.episodeId;
   }
@@ -109,7 +104,7 @@ export function SceneSetup3D({ project, rooms, busy, onProject, onMake }: {
       {shown.map((p, i) => <details key={i} open={count < 3 || undefined}><summary>Person {i + 1}: {p.name || 'no name'}</summary>
         <label className="field">Name in the script <input value={p.name} maxLength={100} onChange={e => rename(i, e.target.value)} /></label>
         {/* Offer the ready-made name, but keep one the user typed. */}
-        <PersonTiles selected={p.look} onPick={(look, character) => rename(i, p.name === p.look ? look : p.name, { look, character })} />
+        <PersonTiles selected={p.look} onPick={(look, character) => rename(i, p.name === p.look && look !== MADE ? look : p.name, { look, character })} />
       </details>)}
       <p className="hint">You can change hair, clothes and body in Characters later.</p>
     </section>
@@ -146,6 +141,8 @@ export function SceneSetup3D({ project, rooms, busy, onProject, onMake }: {
     {problem && <p className="hint">{problem}</p>}
     <button type="button" className="btn" disabled={!!problem} onClick={() => onMake(make)}>Make the scene</button>
     </div>
-    <aside><Suspense fallback={<p role="status">Loading 3D…</p>}><Cast3D scene={scene} /></Suspense></aside>
+    <aside><PlaceStage room={room} rooms={rooms.rooms} people={shown.map((p, i) => ({ id: String(i), name: p.name, character: p.character, ...place(i) }))}
+      onPlace={(id, next) => setMoved(now => ({ ...now, [id]: next }))}
+      spots={spots} onSpots={(next, renamed) => { setSpots(next); if (renamed) setScript(now => renameSpot(now, renamed)); }} /></aside>
   </fieldset>;
 }

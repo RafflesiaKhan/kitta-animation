@@ -56,10 +56,11 @@ const FINGERS: [string, number, number, number][] = [['Index', 0.03, 0.0125, 0.0
 
 // ---------- Tubes: rings along an axis, rounded ends ----------
 interface Ring { at: number; a: number; b: number; y?: number; z?: number; box?: number }
+/** A smooth curve from q to r. */
+const cr = (p: number, q: number, r: number, s: number, t: number) => 0.5 * (2 * q + (r - p) * t + (2 * p - 5 * q + 4 * r - s) * t * t + (3 * q - p - 3 * r + s) * t * t * t);
 /** axis x: a = up/down, b = front/back. axis y: a = left/right, b = front/back. axis z: a = left/right, b = up/down. y/z shift the middle. */
 function tube(axis: 'x' | 'y' | 'z', rings: Ring[], weights: (p: number) => Weights, names: string[], mid: V3 = [0, 0, 0], caps = [true, true], N = 28): BufferGeometry {
   const rs: Ring[] = [], K = 5;
-  const cr = (p: number, q: number, r: number, s: number, t: number) => 0.5 * (2 * q + (r - p) * t + (2 * p - 5 * q + 4 * r - s) * t * t + (3 * q - p - 3 * r + s) * t * t * t);
   for (let i = 0; i < rings.length - 1; i++) for (let k = 0; k < K; k++) {
     const [p, q, r, s] = [rings[Math.max(0, i - 1)], rings[i], rings[i + 1], rings[Math.min(rings.length - 1, i + 2)]], t = k / K;
     const f = (g: (r: Ring) => number) => cr(g(p), g(q), g(r), g(s), t);
@@ -127,7 +128,7 @@ export function makePerson(p: Person): Actor {
   const torso = [T(0.83, 0.168, 0.122, 0.5), T(0.93, 0.16, 0.12, 0.9, 1.2), T(1.04, 0.144, 0.111, 1, 1.45), T(1.15, 0.152, 0.114, 0.7, 1.25), T(1.26, 0.172, 0.12, 0.25, 0.85), T(1.335, 0.186, 0.11, 0, 0.6), T(1.385, 0.176, 0.092, 0, 0.45), T(1.418, 0.132, 0.078, 0, 0.3), T(1.452, 0.07, 0.064, 0, 0.18)];
   add(tube('y', torso, spine, names, [0, 0, 0], [false, false], 40), p.top.kind === 'overalls' ? under : topC);
   if (p.top.kind === 'overalls') add(tube('y', [0.826, 0.9, 0.985].map((y, i) => { const g = [torso[0], torso[1], T(0.985, 0.152, 0.116, 0.95)][i]; return { ...g, at: y, a: g.a + 0.005, b: g.b + 0.005 }; }), spine, names, [0, 0, 0], [false, false], 40), topC);
-  const ringAt = (y: number) => { let i = 0; while (i < torso.length - 2 && torso[i + 1].at < y) i++; const t = clamp((y - torso[i].at) / (torso[i + 1].at - torso[i].at)), f = (g: (r: Ring) => number) => mix(g(torso[i]), g(torso[i + 1]), t); return { a: f((r) => r.a), b: f((r) => r.b), z: f((r) => r.z!) }; };
+  const ringAt = (y: number) => { let i = 0; while (i < torso.length - 2 && torso[i + 1].at < y) i++; const t = clamp((y - torso[i].at) / (torso[i + 1].at - torso[i].at)), f = (g: (r: Ring) => number) => cr(g(torso[Math.max(0, i - 1)]), g(torso[i]), g(torso[i + 1]), g(torso[Math.min(torso.length - 1, i + 2)]), t); return { a: f((r) => r.a), b: f((r) => r.b), z: f((r) => r.z!) }; };
   /** A flat piece of cloth lying on the front of the torso. `edge(v)` gives its left and right edge at height v. */
   const patch = (y0: number, y1: number, edge: (v: number) => [number, number], color: string, lift = 0.006, outline = false) => {
     const pos: number[] = [], idx: number[] = [], si: number[] = [], sw: number[] = [], M = 14, H = 16;
@@ -286,12 +287,18 @@ export function makePerson(p: Person): Actor {
   }
 
   // ---------- Beard, glasses and extras ----------
-  const beardLift = p.beard === 'full' ? 0.019 : cat ? 0.009 : 0;
+  const beardLift = p.beard === 'full' ? 0.019 : p.beard === 'short' ? 0.007 : cat ? 0.009 : 0;
   if (p.beard === 'full') add(shell((x, y, z) => {
     const cheek = -0.2 - 0.12 * smooth(0.55, 0.95, z) + 0.3 * smooth(0.5, 0.1, z);
     return z < -0.12 ? -0.01 : mix(-0.01, 0.017 + 0.012 * smooth(-0.6, -0.95, y), smooth(-0.03, 0.05, cheek - y));
   }), hairC, true, head);
-  if (p.beard) for (const s of [1, -1]) add(ball(0.031, 0.0115, 0.012).rotateZ(-s * 0.22).rotateY(s * 0.25).translate(s * 0.024, -0.052, front(0.024, -0.052) + 0.007), hairC, true, head);
+  // Trimmed close along the jaw, with skin showing on the cheeks and around the mouth.
+  if (p.beard === 'short') add(shell((x, y, z) => {
+    const cheek = mix(0.02, -0.46, smooth(0.12, 0.6, z)), mouth = (Math.hypot(x / 0.36, (y + 0.52) / 0.17) - 1) * 0.17;
+    return z < -0.05 ? -0.01 : mix(-0.008, 0.006, smooth(-0.02, 0.03, z > 0 ? Math.min(cheek - y, mouth) : cheek - y));
+  }, 140), hairC, true, head);
+  if (p.beard === 'short') for (const s of [1, -1]) add(ball(0.027, 0.0065, 0.006).rotateZ(-s * 0.3).rotateY(s * 0.25).translate(s * 0.022, -0.056, front(0.022, -0.056) + 0.003), hairC, true, head);
+  else if (p.beard) for (const s of [1, -1]) add(ball(0.031, 0.0115, 0.012).rotateZ(-s * 0.22).rotateY(s * 0.25).translate(s * 0.024, -0.052, front(0.024, -0.052) + 0.007), hairC, true, head);
   const eyeX = cat ? 0.054 : 0.045 + 0.004 * heavy, eyeY = cat ? 0.012 : 0.008;
   if (p.glasses) {
     const z = front(eyeX, eyeY) + 0.021;
