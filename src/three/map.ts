@@ -1,6 +1,6 @@
 // Kitta's FrameState -> skeleton pose, face weights and fingers for the 3D body. Pure functions of time.
-import { legacyExpression } from '../../shared/catalog';
-import type { Expression, FrameState, MouthShape } from '../../shared/types';
+import { FEELING, REST_FACE, type FaceWeights } from './feelings';
+import type { FrameState, MouthShape } from '../../shared/types';
 import { quatFromEulerDeg } from '../../shared/vector-avator/core/math';
 import type { HandShape } from '../../shared/vector-avator/core/pose';
 import { faceFor, poseAndFace, poseFor } from '../../shared/vector-avator/kitta';
@@ -11,11 +11,6 @@ type Source = (ms: number) => FrameState;
 const MOUTH: Record<MouthShape, Record<string, number>> = {
   X: {}, A: {}, B: { ih: 0.5, aa: 0.3 }, C: { ee: 0.6, aa: 0.4 }, D: { aa: 1 }, E: { oh: 0.9 }, F: { ou: 0.9 }, G: { ih: 0.45, aa: 0.1 }, H: { ee: 0.4, aa: 0.3 },
 };
-const FEELING: Record<Expression, Record<string, number>> = {
-  neutral: {}, thinking: {}, happy: { smile: 0.8 }, excited: { smile: 1, happy: 0.2 }, wink: { smile: 0.8 }, surprised: { surprised: 0.8 },
-  sad: { sad: 0.8 }, worried: { sad: 0.5 }, confused: { sad: 0.35 }, angry: { angry: 0.8 }, sleepy: { relaxed: 0.6 },
-};
-const NAMES = ['aa', 'ih', 'ou', 'ee', 'oh', 'smile', 'happy', 'sad', 'angry', 'surprised', 'relaxed', 'blink', 'blinkRight'];
 
 /** Kitta switches mouths, blinks and hands instantly; 3D needs in-betweens, so average the moments around `ms`. */
 function around(ms: number, reach: number, sample: (ms: number) => Record<string, number>): Record<string, number> {
@@ -25,12 +20,16 @@ function around(ms: number, reach: number, sample: (ms: number) => Record<string
   return out;
 }
 
-export function faceWeights(source: Source, ms: number): Record<string, number> {
-  const frame = source(ms), out = Object.fromEntries(NAMES.map((n) => [n, 0]));
+export function faceWeights(source: Source, ms: number): FaceWeights {
+  const frame = source(ms), out = { ...REST_FACE };
   const blend = frame.blend ?? 1;
-  const add = (from: Record<string, number>, share = 1) => { for (const [k, v] of Object.entries(from)) out[k] += v * share; };
-  add(FEELING[legacyExpression(frame.expression)], blend);
-  if (frame.fromExpression) add(FEELING[legacyExpression(frame.fromExpression)], 1 - blend);
+  const add = (from: Record<string, number>, share = 1) => { for (const [k, v] of Object.entries(from)) out[k as keyof FaceWeights] += v * share; };
+  add(FEELING[frame.expression], blend);
+  if (frame.fromExpression) add(FEELING[frame.fromExpression], 1 - blend);
+  out.brow += .45 * (frame.browLift ?? 0);
+  out.gazeX += .72 * (frame.glance ?? 0);
+  // Visemes own the jaw during speech, including bilabial closures.
+  if (frame.mouth !== 'X') { out.jaw = 0; out.purse *= .22; }
   // M, B and P can last under 60 ms, so the average alone would leave the lips open.
   const mouth = around(ms, 30, (t) => MOUTH[source(t).mouth]);
   add(mouth, frame.mouth === 'A' || frame.mouth === 'X' ? 0.3 : 1);

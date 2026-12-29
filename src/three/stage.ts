@@ -40,7 +40,10 @@ export function pose(actor: Actor, build: number, timeline: Timeline, ms: number
   // Hands rest on the thighs instead of hanging through the seat.
   if (moment?.sit) for (const side of ['left', 'right'] as const) reach(actor, side, side + 'UpperLeg', [0, -.27, .1], moment.sit * free, true);
   if (gesture === 'think') reach(actor, 'right', 'head', [-.015, -.075, .125], t);
-  actor.face(faceWeights(source, ms));
+  const face = faceWeights(source, ms);
+  bones.head.rotateZ(face.tilt);
+  bones.head.rotateX(face.pitch);
+  actor.face(face);
 }
 
 /** Bends an arm until its knuckles reach a place on another bone, whatever the person's size. `t` is how far along. */

@@ -3,6 +3,7 @@ import {
   AmbientLight, BackSide, Bone, BufferAttribute, BufferGeometry, CapsuleGeometry, Color, ConeGeometry, DataTexture, DoubleSide, Group, Mesh, MeshBasicMaterial,
   MeshToonMaterial, NearestFilter, Object3D, Quaternion, RedFormat, Skeleton, SkinnedMesh, SphereGeometry, TorusGeometry, Vector3,
 } from 'three';
+import { REST_FACE, type FaceWeights } from './feelings';
 import type { Person } from '../../shared/people3d';
 
 type V3 = [number, number, number];
@@ -99,7 +100,7 @@ function finish(pos: number[], idx: number[], si?: number[], sw?: number[], clos
 }
 const ball = (rx: number, ry: number, rz: number, n = 28) => new SphereGeometry(1, n, n).scale(rx, ry, rz);
 
-export interface Actor { root: Group; bones: Record<string, Bone>; hips: Vector3; face: (w: Record<string, number>) => void; headY: number }
+export interface Actor { root: Group; bones: Record<string, Bone>; hips: Vector3; face: (w: FaceWeights) => void; headY: number }
 
 export function makePerson(p: Person): Actor {
   const root = new Group(), heavy = Math.max(0, p.build), thin = Math.max(0, -p.build), B = p.build;
@@ -327,17 +328,26 @@ export function makePerson(p: Person): Actor {
     const lash = new Mesh(new TorusGeometry(0.0234, 0.003, 8, 24, Math.PI * 0.84).rotateZ(Math.PI * 0.08).scale(1.03, 1.0, 1), flat(ink)); lash.position.z = 0.0045; g.add(lash);
     const brow = new Mesh(new CapsuleGeometry(0.0048, 0.03, 5, 12).rotateZ(Math.PI / 2), flat(cat ? '#5a3626' : p.hair.color === '#fff0d0' ? '#a98a55' : dark(hairC, 0.8)));
     const by = eyeY + 0.041; brow.position.set(s * (eyeX + 0.002), by, front(eyeX, by) + 0.003); brow.rotation.y = s * 0.36; head.add(brow);
-    return { s, open, lash, brow, by };
+    const cheek = (x: number, y: number, color: string, radius: V3) => {
+      const m = new Mesh(ball(...radius), flat(color));
+      m.position.set(s * x, y, front(x, y) + .002 + beardLift * .7);
+      m.rotation.set(.26, s * .55, 0);
+      head.add(m);
+      return m;
+    };
+    const flush = cheek(eyeX + .02, -.034, '#e58476', [.021, .009, .004]);
+    const tear = cheek(eyeX, -.034, '#8ddaff', [.0075, .020, .006]);
+    return { s, open, lash, brow, by, pupil, glint, flush, tear };
   });
   const mouthY = cat ? -0.056 : -0.079, U = 22;
   const strip = (c: string) => { const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array((U + 1) * 6), 3)); const idx: number[] = []; for (let i = 0; i < U; i++) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2); g.setIndex(idx); const m = new Mesh(g, flat(c)); m.frustumCulled = false; head.add(m); return m; };
   const lips = strip(ink), inside = strip('#7d2b31'), tongue = strip('#e27d76'), teeth = strip('#fffaf0');
-  const face = (f: Record<string, number>) => {
-    const smile = clamp(f.smile + f.happy) - f.sad * 0.9 - f.angry * 0.5, blink = clamp(f.blink), wink = clamp(f.blinkRight);
-    const o = clamp(f.aa + f.oh * 0.85 + f.ou * 0.4 + f.ih * 0.4 + f.ee * 0.45), W = 0.031 * clamp(1 + 0.2 * Math.max(0, smile) + 0.12 * f.ee - 0.42 * f.ou - 0.26 * f.oh, 0.45, 1.3), H = 0.033 * o;
+  const face = (f: FaceWeights) => {
+    const smile = clamp(f.smile) - f.sad * 0.9 - f.angry * 0.5, blink = clamp(f.blink), wink = clamp(f.blinkRight);
+    const o = clamp(f.jaw + f.aa + f.oh * 0.85 + f.ou * 0.4 + f.ih * 0.4 + f.ee * 0.45), W = 0.031 * clamp(1 + 0.2 * Math.max(0, smile) + 0.12 * f.ee - 0.42 * f.ou - 0.26 * f.oh - .49 * f.purse, 0.45, 1.3), H = 0.033 * o;
     const draw = (m: Mesh, lo: (k: number) => number, hi: (k: number) => number, lift: number, wide = 1) => {
       const q = m.geometry.attributes.position as BufferAttribute;
-      for (let i = 0; i <= U; i++) { const u = (i / U) * 2 - 1, k = Math.sqrt(Math.max(0, 1 - u * u)), x = u * W * wide, mid = mouthY + (smile * 0.011) * (u * u - 0.45) * 1.6; for (const [j, y] of [[0, mid + hi(k)], [1, mid + lo(k)]] as const) q.setXYZ(i * 2 + j, x, y, front(x, y) + beardLift + lift); }
+      for (let i = 0; i <= U; i++) { const u = (i / U) * 2 - 1, k = Math.sqrt(Math.max(0, 1 - u * u)), x = u * W * wide, mid = mouthY + .011 * f.slant * u + (smile * 0.011) * (u * u - 0.45) * 1.6; for (const [j, y] of [[0, mid + hi(k)], [1, mid + lo(k)]] as const) q.setXYZ(i * 2 + j, x, y, front(x, y) + beardLift + lift); }
       q.needsUpdate = true;
     };
     draw(lips, (k) => -H * k - 0.0022 * (0.35 + 0.65 * k), (k) => H * 0.22 * k + 0.0022 * (0.35 + 0.65 * k), 0.0035, 1.05);
@@ -348,11 +358,19 @@ export function makePerson(p: Person): Actor {
     for (const e of eyes) {
       const shut = clamp(blink + (e.s < 0 ? wink : 0) + f.relaxed * 0.5), openness = Math.max(0.02, (1 - shut) * (1 + 0.16 * f.surprised - 0.1 * Math.max(0, smile)));
       e.open.scale.y = openness; e.open.visible = openness > 0.06; e.lash.scale.y = mix(openness, -0.32, smooth(0.55, 1, shut)); e.lash.position.y = mix(0, -0.003, shut);
-      e.brow.position.y = e.by + 0.011 * f.surprised + 0.004 * Math.max(0, smile) - 0.006 * f.angry - 0.003 * shut;
-      e.brow.rotation.z = -e.s * (-0.07 + 0.42 * f.sad - 0.34 * f.angry);
+      e.pupil.position.x = -e.s * .003 + clamp(f.gazeX, -1, 1) * .007;
+      e.pupil.position.y = -.001 + clamp(f.gazeY, -1, 1) * .008;
+      e.glint.position.set(e.pupil.position.x + .004, e.pupil.position.y + .006, .0098);
+      e.flush.visible = f.flush > .01;
+      e.flush.scale.setScalar(f.flush);
+      e.tear.visible = f.tears > .01;
+      e.tear.scale.setScalar(f.tears);
+      e.brow.position.y = e.by + .011 * (f.brow + e.s * f.arch) + 0.011 * f.surprised + 0.004 * Math.max(0, smile) - 0.006 * f.angry - 0.003 * shut;
+      e.brow.rotation.z = -e.s * (-0.07 + 0.42 * f.sad - 0.34 * f.angry) + .19 * f.arch;
+      e.brow.position.z = front(eyeX, e.brow.position.y) + .003;
     }
   };
-  face({ smile: 0, happy: 0, sad: 0, angry: 0, surprised: 0, relaxed: 0, blink: 0, blinkRight: 0, aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 });
+  face(REST_FACE);
   root.scale.setScalar(p.height);
   return { root, bones, hips: bones.hips.position.clone(), face, headY: 1.68 * (p.height) };
 }
