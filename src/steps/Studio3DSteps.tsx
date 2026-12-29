@@ -1,3 +1,4 @@
+import { useDownload } from '../useDownload';
 import { useState } from 'react';
 import { ROOMS_3D } from '../../shared/people3d';
 import { roomChoices, type Room3D } from '../../shared/rooms3d';
@@ -45,19 +46,19 @@ export function ExportStep3D({ studio, rooms, timeline, audioId, aspect, onAspec
   const [container, setContainer] = useState<'webm' | 'mov'>('webm');
   const circle = aspect === 'circle' ? container : undefined;
   const [progress, setProgress] = useState<number | null>(null);
-  const [video, setVideo] = useState<{ url: string; name: string } | null>(null);
+  const download = useDownload({ studio, rooms, timeline, audioId, aspect, circle });
   const [error, setError] = useState<string | null>(null);
   const exporting = progress !== null, ready = timeline !== null && audioId !== null;
   const [width, height] = frameSize(aspect);
   const start = async () => {
     if (!timeline || !audioId) return;
     setError(null);
-    setVideo(null);
+    download.clear();
     setProgress(0);
     try {
       const { renderStudio3D } = await import('../three/render');
       const file = await renderStudio3D(studioScene(studio, timeline, rooms), audioId, width, height, setProgress, circle);
-      setVideo({ url: URL.createObjectURL(file), name: 'kitta-3d.' + (circle ?? 'mp4') });
+      download.ready(file);
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setProgress(null); }
   };
@@ -84,7 +85,7 @@ export function ExportStep3D({ studio, rooms, timeline, audioId, aspect, onAspec
       <div><span>Rendering… keep this page open</span> <span>{Math.round(progress * 100)}%</span></div>
       <progress value={Math.round(progress * 100)} max={100} aria-label="Export progress" />
     </div>}
-    {video && <p><a className="btn" href={video.url} download={video.name}><Icon name="download" /> Download video</a></p>}
+    {download.url && <p><a className="btn" href={download.url} download={'kitta-3d.' + (circle ?? 'mp4')}><Icon name="download" /> Download video</a></p>}
     {error && <p role="alert" className="error">{error}</p>}
   </div>;
 }

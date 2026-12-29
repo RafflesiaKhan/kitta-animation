@@ -1,3 +1,4 @@
+import { useDownload } from '../useDownload';
 import { missingActions } from '../../shared/actions';
 import { useState } from 'react';
 import type { AnyCharacter, ExportFormat, StudioComposition, Timeline } from '../../shared/types';
@@ -16,7 +17,6 @@ export function ExportStep({ character, timeline, audioId, composition: supplied
   const [transparent, setTransparent] = useState(false);
   const [container, setContainer] = useState<NonNullable<ExportFormat['container']>>('webm');
   const [progress, setProgress] = useState<number | null>(null);
-  const [url, setUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const exporting = progress !== null;
   const missingPicture = timeline?.scenes?.[0]?.startMs !== 0 && composition.background.kind === 'picture' && !composition.background.id;
@@ -24,14 +24,15 @@ export function ExportStep({ character, timeline, audioId, composition: supplied
   const cuts = !!timeline?.scenes?.length;
   const effectiveTransparent = !cuts && (aspect === 'circle' || (composition.background.kind === 'transparent' && transparent));
 
+  const download = useDownload({ character, composition, timeline, audioId, aspect, effectiveTransparent, container });
   const start = async () => {
     if (!timeline || !audioId) return;
     setError(null);
-    setUrl(null);
+    download.clear();
     setProgress(0);
     try {
       const legacy = composition.background.kind === 'transparent' && composition.placement.x === .5 && composition.placement.bottom === 0 && composition.placement.scale === 1 && !composition.placement.flip;
-      setUrl(await api.exportVideo({ character, timeline, audioId, format: { aspect, transparent: effectiveTransparent, ...(effectiveTransparent && container !== 'webm' ? { container } : {}) }, ...(legacy && container === 'webm' ? {} : { composition }) }, setProgress));
+      download.ready(await api.exportVideo({ character, timeline, audioId, format: { aspect, transparent: effectiveTransparent, ...(effectiveTransparent && container !== 'webm' ? { container } : {}) }, ...(legacy && container === 'webm' ? {} : { composition }) }, setProgress));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -83,7 +84,7 @@ export function ExportStep({ character, timeline, audioId, composition: supplied
           <progress value={Math.round(progress * 100)} max={100} aria-label="Export progress" />
         </div>
       )}
-      {url && <p><a className="btn" href={url} download><Icon name="download" /> Download video</a></p>}
+      {download.url && <p><a className="btn" href={download.url} download><Icon name="download" /> Download video</a></p>}
       {error && <p role="alert" className="error">{error}</p>}
     </div>
   );
