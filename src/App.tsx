@@ -1,3 +1,4 @@
+import { MotionNotice } from './MotionNotice';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { isArt, isSvgRig, isVector } from '../shared/types';
 import type { AnyCharacter, ArtCharacter, VectorCharacter, ArtPose, ImageProvider, Line, Marks, ScriptLineInput, Timeline, StudioComposition, ExportFormat } from '../shared/types';
@@ -75,7 +76,7 @@ export function App() {
     catch { /* In-memory editing remains available when the tab has no storage. */ }
   },[state]);
   const in3D = space === '3d';
-  const studio = useMemo(() => state.studio3d ?? studio3DFor(state), [state.character, state.studio3d]) // matched to 2D only when switching;
+  const studio = useMemo(() => state.studio3d ?? studio3DFor(state), [state.character, state.studio3d]);
   const setStudio = (studio3d: Studio3D) => setState(s => {
     const body = s.timeline?.marks?.body;
     // A script made while they sat keeps them sitting: moving them to their feet ends that.
@@ -83,8 +84,15 @@ export function App() {
     return { ...s, studio3d, ...upright };
   });
   const rooms3D = useRooms3D(in3D, room => setState(s => ({ ...s, studio3d: { ...(s.studio3d ?? studio3DFor(s)), room, place: undefined } })));
+  // A visit to 2D may show Kit as a stand-in for Nina or Walter. Only an explicit
+  // new starter choice should replace that 3D actor and its customisations.
+  const choose2D = (character: AnyCharacter) => setState(s => {
+    const next = { ...s, character };
+    if (s.studio3d && nameIn2D(s.character) !== nameIn2D(character)) next.studio3d = studio3DFor(next);
+    return next;
+  });
   const switchSpace = (next: Space) => {
-    setState(s => next === '3d' ? { ...s, studio3d: studio3DFor(s) } : { ...s, character: character2DFor(s) });
+    setState(s => next === '3d' ? { ...s, studio3d: s.studio3d ?? studio3DFor(s) } : { ...s, character: character2DFor(s) });
     setSpace(next);
   };
   const [status, setStatus] = useState('');
@@ -320,6 +328,8 @@ export function App() {
         <SpaceToggle space={space} onChange={switchSpace} disabled={busy} />
         <UsagePanel refreshKey={busy} />
       </header>
+      {timeline && <MotionNotice timeline={timeline} current={in3D ? studio.character : actor}
+        other={in3D ? character2DFor(state) : studio.character} />}
       {step === 2 ? (
         <main className="animate">
           {preview}
@@ -329,7 +339,7 @@ export function App() {
         <main className={step === 3 ? 'export' : undefined}>
           <section className="panel">
             {step === 0 && in3D && <CharacterStep3D studio={studio} onChange={setStudio} />}
-            {step === 0 && !in3D && <CharacterStep character={state.character} onChange={(character) => setState((s) => ({ ...s, character }))}
+            {step === 0 && !in3D && <CharacterStep character={state.character} onChange={choose2D}
               library={library} vectors={vectors} onImportVector={addVector} onDeleteVector={deleteVector} imageProviders={imageProviders} busy={busy} error={error} onCreate={createArt} onDraw={drawPoses} onFindMouths={findMouths} onSetMouth={setMouth} onDelete={deleteArt}
               vectorJobs={vectorJobs} vectorDraw={vectorDraw.ok} vectorDrawBy={vectorDraw.by} onCreateVector={createVector} onJob={vectorJob}
               rigs={rigs} onRigAction={(work) => run('Working…', async () => { await work(); })} />}

@@ -26,6 +26,8 @@ Use the **2D / 3D** switch at the top of the page. It changes the whole app, and
 
 **One person, in Character Studio.** The steps are the same as in 2D. Choose someone, add a voiceover, then pick the room, camera, expressions and actions in **Animate** and export an MP4. Drag them in the **Place** picture to choose where they start. Your 2D characters and backgrounds are kept for when you switch back. **Circle** has see-through corners and saves as WebM or MOV. A see-through video of only the character is 2D only.
 
+**Acting in 3D.** All ten starters share 36 expressions, 27 built-in gestures and 10 body moves. Try `[ex: thinking]` for the eyes and head, and `[ac: think]` for the hand on the chin. Point directions refer to the screen when the actor faces the camera. Use **Full body** for a jump or bow. When a switch would change or skip a cue, expand the notice below the header for the list. The original marks stay on the timeline. Custom SVG tracks still need an SVG character.
+
 **Make a person from a photo or words.** Wherever you choose a 3D person, select **+ From a photo or words**, describe them or add a photo, and check the estimated cost. AI fills in Kitta's own choices (build, height, skin, hair, beard, glasses, clothes and colours), so it is a cartoon in the same style, not an exact likeness. If Kitta has no match, such as a hat, it uses the closest choice and tells you. Change anything afterwards under **Customize**. The photo is sent to OpenAI or Anthropic and Kitta doesn't save it. Use photos of people who are happy with that.
 
 **Make your own background.** In **Animate**, or in a 3D project's **Assets**, select **+ New background**, name it and describe the place. You can also add a **Reference picture**: AI follows its furniture, colours and light in Kitta's simple cartoon style, so it won't be an exact copy. The picture is sent to OpenAI or Anthropic with your request, and Kitta doesn't save it. AI builds the place from simple 3D shapes with your OpenAI or Anthropic key, then looks at a picture of it and improves it, up to 4 tries in total. Kitta shows the estimated cost of each try first. Keep Kitta open while it works, because the open page draws the picture AI looks at. When it is ready, it appears next to **Living room** and **Park** in Character Studio and every 3D project. **Change** makes a changed copy and keeps the old one. **Delete** removes it from the list; saved scenes that use it keep it.
@@ -52,7 +54,7 @@ Change someone's hair, clothes, body or voice in **Characters**. The scene stays
 
 ![New scene page](review/3d/scene-setup.jpg)
 
-`[camera: group]` shows everyone a little closer than `wide`. `[scene: Park]` changes the room. Jumps, turns and other full-body moves are not available in 3D yet; Kitta tells you when it skips one.
+`[camera: group]` shows everyone a little closer than `wide`. `[scene: Park]` changes the room. 3D actors can also `turn`, `reach`, `crouch`, `jump`, `bow` and `recoil` in place. Try `[ac: jump]` in a wide shot.
 
 ### Place, walk and sit in 3D
 
@@ -93,7 +95,7 @@ Without any key you can still pick a starter, upload audio, lip-sync, animate an
 
 1. **Character**: pick a starter and customise it, add the SVG sample, create an SVG character from a reference, choose **Create with AI** (a painted picture character, see below), or **Create vector character** (a character drawn as parts on a skeleton, see [Vector characters](#vector-characters)).
 2. **Voiceover**: either upload audio (up to 3 minutes), or write a script and click "Generate voice". "Add expressions" (after an upload) and "Auto-tag expressions" (in the script) let Gemini pick the expression and gesture per line; you can change any of them afterwards, for uploads too (each line of an uploaded clip is listed under the upload button).
-   Expressions: neutral, happy, sad, surprised, angry, excited, thinking, confused, worried, wink, sleepy. Gestures: wave, nod, look down, celebrate, shrug. The Character step shows your character's whole expression set.
+   The basic 2D starters offer neutral, happy, sad, surprised, angry, excited, thinking, confused, worried, wink, sleepy. Open **Animate** for the selected character’s full list.
 3. **Animate**: fine-tune the performance on a timeline under the voiceover. Drag an expression or action from the palette onto the timeline (or click it to add it at the playhead). An expression lasts until the next one, unless you drag its right edge to end it sooner: then the expression before it shows again. An action plays once, loops or holds according to its playback setting. Drag blocks to move them, drag a clip's right edge to make it longer or shorter, and select a block and press Delete (or ×) to remove it. The timeline starts from the expressions and gestures chosen in the Voiceover step. Once you edit it here, it drives the video, and the per-line pickers in the Voiceover step no longer do. New audio, or "Add expressions" again, starts it over.
 4. **Export**: choose Landscape, Vertical, Square or Circle. A colour or picture background produces MP4. Circle uses transparency unless the timeline has scene changes. Transparent videos can be WebM or ProRes 4444 MOV for Premiere, Final Cut and After Effects.
 
@@ -176,7 +178,7 @@ Approved files live in `data/motions/`. Earlier files with no `supports` field s
 
 In the 2D studio, pausing or scrubbing a voiceover shows the matching export frame. An automatic phrase blink only starts if the eyes have time to reopen before the cut.
 
-For an SVG character, choose **Animate → Actions → point-up**. The small triangle marks the first frame with the finger fully raised. Select the block, pause on a word using the waveform, then choose **Set peak at playhead**. The lift changes speed while the block and its return stay in place. If the word is outside the available range, drag or resize the block first. **Reset peak** restores the original timing.
+For a reference SVG or 3D character, choose **Animate → Actions → point-up**. The small triangle marks the first frame with the finger fully raised. Select the block, pause on a word using the waveform, then choose **Set peak at playhead**. The lift changes speed while the block and its return stay in place. If the word is outside the available range, drag or resize the block first. **Reset peak** restores the original timing.
 
 While the character talks it nods slightly and moves its hands on stressed syllables, lifts its brows at the start of a phrase, tilts and sways a little, and blinks at uneven intervals and at the end of phrases. The amount follows the expression (sad slumps and moves less, excited bounces, confused tilts, worried clasps the hands). Gestures: wave, nod, look down, celebrate, shrug, think (hand on chin), point and explain (open palms). All of it comes from the lip-sync timing, so it works with every voice source and the exported video matches the preview.
 

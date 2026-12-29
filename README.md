@@ -34,7 +34,7 @@ This podcast office came from one photo and one sentence. It took under 3 minute
 
 ![Nina walks from the plant to the desk and sits down while Milo waits in his chair](docs/images/walk-3d.gif)
 
-3D people can walk, run, tiptoe, sit and stand. Jumps, turns and other full-body moves are 2D only for now. Your browser draws the 3D pictures, so it needs WebGL. See the [3D guide](docs/guide.md#3d-videos).
+3D people have the same 36 expressions, 27 built-in gestures and 10 body moves as the reference SVG sample. Your browser draws the 3D pictures, so it needs WebGL. See the [3D guide](docs/guide.md#3d-videos).
 
 ## Make matching rooms
 
@@ -115,7 +115,7 @@ Use `[ex: happy]` or `[expression: happy]` for a face and `[ac: wave]` or `[acti
 - **Expressions** include `neutral`, `attentive`, `focused`, `thinking`, `curious`, `happy`, `content`, `excited`, `delighted`, `laughing`, `proud`, `affectionate`, `relieved`, `sad`, `crying`, `worried`, `scared`, `panicked`, `embarrassed`, `shy`, `disappointed`, `angry`, `furious`, `annoyed`, `disgusted`, `determined`, `suspicious`, `skeptical`, `smug`, `unimpressed`, `surprised`, `shocked`, `confused`, `sleepy`, `tired` and `wink`.
 - **Gestures** include `wave`, `point`, `point-left`, `point-right`, `point-up`, `point-down`, `present-left`, `present-right`, `explain`, `shrug`, `palms-up`, `stop`, `beckon`, `thumbs-up`, `clap`, `folded-arms`, `hands-on-hips`, `think`, `hand-to-chest`, `namaste`, `salute`, `nod`, `shake-head`, `scratch-head`, `facepalm`, `lookDown` and `celebrate`. Use the saved tag for a custom SVG action, such as `[ac: signal]` after approving Signal.
 - **Travel** accepts `walk`, `run` or `tiptoe` followed by `left`, `right`, `to left`, `to center`, `to right` or a stage position such as `to 0.65`. Try `[ac: tiptoe to center]`.
-- **Body** supports `sit` and `stand`. In 2D, reference SVGs also support `turn`, `reach`, `crouch`, `jump`, `bow` and `recoil`. Each plays at its own speed. Use `[action: jump]` for a script you want to share across characters. Reference SVGs jump and other characters celebrate.
+- **Body** supports `sit` and `stand`. 3D people and reference SVGs also support `turn`, `reach`, `crouch`, `jump`, `bow` and `recoil`. Each plays at its own speed. Use `[action: jump]` for a script you want to share across characters. 3D people and reference SVGs jump. Other characters celebrate.
 
 </details>
 
