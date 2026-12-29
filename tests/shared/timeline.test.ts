@@ -123,6 +123,23 @@ describe('blink', () => {
     expect(Math.max(...gaps)).toBeLessThanOrEqual(6500);
     expect(new Set(gaps.map((g) => Math.round(g / 100))).size).toBeGreaterThan(5); // not a fixed clock
   });
+  it('only starts a phrase blink when a reopened frame will be visible', () => {
+    // At 30 fps a 1721 ms take ends on 1700 ms, even though the blink ends at 1720 ms.
+    const take = (durationMs: number): Timeline => ({
+      durationMs, lines: [], cues: [
+        { startMs: 30, endMs: 1510, shape: 'C' },
+        { startMs: 1510, endMs: durationMs, shape: 'X' },
+      ],
+    });
+    const blinks = (t: Timeline) => Array.from({ length: frameCount(t.durationMs) },
+      (_, i) => frameAt(t, i * 1000 / FPS).blink);
+    const short = blinks(take(1721)), long = blinks(take(2000));
+    expect(short).toHaveLength(52);
+    expect(short.slice(0, 48)).toEqual(long.slice(0, 48));
+    expect(short.slice(18, 23)).toEqual([true, true, true, true, true]); // regular blink
+    expect(short.slice(48)).toEqual([false, false, false, false]);
+    expect(long.slice(48, 53)).toEqual([true, true, true, true, false]);
+  });
   it('blinks just after a phrase ends', () => {
     const t2: Timeline = { durationMs: 3000, lines: [], cues: [{ startMs: 1000, endMs: 1400, shape: 'D' }, { startMs: 1400, endMs: 3000, shape: 'X' }] };
     expect(frameAt(t2, 1400 + 100).blink).toBe(true);
