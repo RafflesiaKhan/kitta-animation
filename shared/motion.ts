@@ -96,7 +96,7 @@ export function hash01(n: number): number {
  * Natural blinking: one blink somewhere in every 3.8 s slot (so gaps vary from ~1.5 to ~6 s), an occasional double
  * blink, and a blink just after each phrase ends. `idleOffsetMs` shifts the regular blinks so characters differ.
  */
-export function blinkAt(s: Speech | null, ms: number, idleOffsetMs = 0): boolean {
+export function blinkAt(s: Speech | null, ms: number, idleOffsetMs = 0, lastFrameMs = Infinity): boolean {
   // The regular blinks run on the character's own idle clock; phrase-end blinks stay on the real time.
   const idle = ms + idleOffsetMs;
   const slot = Math.floor(idle / BLINK_SLOT_MS);
@@ -106,7 +106,11 @@ export function blinkAt(s: Speech | null, ms: number, idleOffsetMs = 0): boolean
   if (s) {
     const i = lowerBound(s.phraseEnds, ms - 60 - BLINK_MS, (x) => x);
     const end = s.phraseEnds[i];
-    if (end !== undefined && ms >= end + 60 && ms < end + 60 + BLINK_MS) return true;
+    // A phrase blink needs a visible reopening, even when the audio outlasts the last picture.
+    if (end !== undefined) {
+      const reopen = end + 60 + BLINK_MS;
+      return reopen <= lastFrameMs && ms >= end + 60 && ms < reopen;
+    }
   }
   return false;
 }

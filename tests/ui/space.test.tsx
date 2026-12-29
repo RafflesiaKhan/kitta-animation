@@ -58,7 +58,8 @@ it('offers only what 3D can do in every step, and walks and sits in 3D', async (
   click('3 Animate');
   expect(screen.getByRole('button', { name: 'Park' })).toBeTruthy();
   expect(screen.getByLabelText('Add walk')).toBeTruthy();
-  expect(screen.queryByLabelText('Add jump')).toBeNull();
+  for (const id of ['jump', 'thinking', 'point-up', 'shake-head', 'clap', 'namaste', 'furious'])
+    expect(screen.getByLabelText('Add ' + id)).toBeTruthy();
   expect(screen.queryByTestId('row-scenes')).toBeNull();
   click(/^Add wave/i);
   click('Park');
@@ -184,4 +185,51 @@ it('opens the 2D background maker from any background choice', async () => {
   expect(document.activeElement).toBe(name);
   click('Colour');
   expect(screen.queryByLabelText('Room name')).toBeNull();
+});
+
+it('explains substitutions before switching to a starter and retains the original marks', async () => {
+  const marks = { expressions: [{ startMs: 0, expression: 'shocked' }], actions: [
+    { startMs: 0, endMs: 1000, gesture: 'shake-head' }, { startMs: 1100, endMs: 2000, gesture: 'point-up', peakAt: .4 },
+  ], body: [{ state: 'bow', fromX: .5, toX: .5, startMs: 0, endMs: 1200 }] };
+  localStorage.setItem('kitta.space', '3d');
+  sessionStorage.setItem('kitta.studio.v1', JSON.stringify({ character: { starter: 'kit' }, audioId: 'a', source: 'upload',
+    timeline: { durationMs: 3000, cues: [], lines: [], marks } }));
+  render(<App />);
+  await vi.waitFor(() => expect(shown).toBeTruthy());
+  expect(screen.getByText(/Switching to 2D/)).toBeTruthy();
+  expect(screen.getByText(/shake-head → nod/)).toBeTruthy();
+  click('2D');
+  expect(screen.getByText(/point-up → point/)).toBeTruthy();
+  expect(screen.getByText(/bow → skipped/)).toBeTruthy();
+  click('3D');
+  expect(shown?.timeline?.marks).toEqual(marks);
+});
+
+it('offers the full face and gesture selectors in 3D voiceover lines', async () => {
+  localStorage.setItem('kitta.space', '3d');
+  render(<App />);
+  click('2 Voiceover');
+  click('Write script');
+  const select = (label: string) => screen.getByLabelText(label) as HTMLSelectElement;
+  expect(select('Expression').options).toHaveLength(36);
+  expect(select('Gesture').options).toHaveLength(28); // includes none
+  fireEvent.change(select('Expression'), { target: { value: 'skeptical' } });
+  fireEvent.change(select('Gesture'), { target: { value: 'clap' } });
+  expect(select('Expression').value).toBe('skeptical');
+  expect(select('Gesture').value).toBe('clap');
+});
+
+it('keeps a customised 3D-only person across a visit to 2D and matches a new choice', async () => {
+  localStorage.setItem('kitta.space', '3d');
+  render(<App />);
+  click('Nina');
+  fireEvent.change(screen.getByLabelText(/Body size/), { target: { value: '0.5' } });
+  click('2D');
+  click('3D');
+  expect(pressed('Nina')).toBe('true');
+  await vi.waitFor(() => expect(shown?.studio.character.person.build).toBe(.5));
+  click('2D');
+  click('Milo');
+  click('3D');
+  expect(pressed('Milo')).toBe('true');
 });

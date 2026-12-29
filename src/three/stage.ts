@@ -6,9 +6,12 @@ import { floorOf, movesOf, type Moment, type Moves, type Spot } from '../../shar
 import { camera3DAt } from '../../shared/scene3d';
 import { sceneAt } from '../../shared/scenes';
 import { encodedFrameMs, frameAt } from '../../shared/timeline';
-import { is3D, type Character3D, type Expression, type Gesture, type Timeline } from '../../shared/types';
+import { is3D, type Character3D, type Timeline } from '../../shared/types';
+import type { Look } from './thumbs';
 import { makePerson, paint, softLight, type Actor } from './body';
-import { moveLegs } from './legs';
+import { bodyMove, moveLegs } from './legs';
+import { restHands } from './arms';
+import { baseFrame, gestureAt, strength } from './gestures';
 import { faceWeights, fingerPose, poseAt } from './map';
 import { madeRoom, ROOMS } from './rooms';
 
@@ -18,33 +21,38 @@ const SUN = new Color(.4, .53, .53);
 
 export function pose(actor: Actor, build: number, timeline: Timeline, ms: number, idleOffsetMs: number, moment?: Moment) {
   const source = (t: number) => frameAt(timeline, Math.max(0, t), idleOffsetMs);
-  const { pose } = poseAt(source, ms, ms + idleOffsetMs), { bones } = actor;
+  const frame = source(ms), basePose = baseFrame(frame);
+  const base = (t: number) => t === ms ? basePose : baseFrame(source(t));
+  const { pose } = poseAt(base, ms, ms + idleOffsetMs), { bones } = actor;
   for (const bone of Object.values(bones)) bone.quaternion.identity(); // a pose only names the joints it moves, so keep nothing from the last picture
   for (const [name, q] of Object.entries(pose.bones)) bones[name]?.quaternion.set(...(q as [number, number, number, number]));
-  for (const [name, { rotation }] of Object.entries(fingerPose(source, ms))) bones[name]?.quaternion.set(...rotation);
+  for (const [name, { rotation }] of Object.entries(fingerPose(base, ms))) bones[name]?.quaternion.set(...rotation);
   // Kitta's hanging arms were set for a wider body: let them fall closer to the sides.
   for (const [side, s] of [['left', 1], ['right', -1]] as const) {
     const arm = bones[side + 'UpperArm'].quaternion, down = -new Vector3(s, 0, 0).applyQuaternion(arm).y, k = Math.max(0, Math.min(1, (down - .7) / .2));
     arm.premultiply(new Quaternion().setFromAxisAngle(Z, -s * k * (.17 - .12 * Math.max(0, build))));
   }
-  const { gesture, gestureProgress: p } = source(ms);
-  const raised = Math.max(0, Math.min(1, p / .2, (1 - p) / .2)), t = raised * raised * (3 - 2 * raised); // in and out of a gesture
+  const { gesture } = frame, t = strength(frame);
   // "celebrate" borrows the arms-out movement of "shrug": lift both arms up as well.
   if (gesture === 'celebrate') {
     const lift = t * 1.05;
     for (const [side, s] of [['left', 1], ['right', -1]] as const) bones[side + 'UpperArm'].quaternion.premultiply(new Quaternion().setFromAxisAngle(Z, s * lift));
   }
   bones.hips.position.copy(actor.hips).add(new Vector3(...pose.hips));
-  const free = 1 - (gesture === 'none' ? 0 : t);
+  const free = 1 - t;
   if (moment) moveLegs(actor, moment, free);
-  // Hands rest on the thighs instead of hanging through the seat.
-  if (moment?.sit) for (const side of ['left', 'right'] as const) reach(actor, side, side + 'UpperLeg', [0, -.27, .1], moment.sit * free, true);
+  bodyMove(actor, frame.body, free);
+  if (moment?.sit) restHands(actor, build, moment.sit * (basePose.gesture === 'none' ? 1 : free));
+  gestureAt(actor, build, frame, t);
   if (gesture === 'think') reach(actor, 'right', 'head', [-.015, -.075, .125], t);
-  actor.face(faceWeights(source, ms));
+  const face = faceWeights(source, ms);
+  bones.head.rotateZ(face.tilt);
+  bones.head.rotateX(face.pitch);
+  actor.face(face);
 }
 
 /** Bends an arm until its knuckles reach a place on another bone, whatever the person's size. `t` is how far along. */
-function reach({ root, bones }: Actor, side: 'left' | 'right', bone: string, place: [number, number, number], t: number, palmDown = false) {
+function reach({ root, bones }: Actor, side: 'left' | 'right', bone: string, place: [number, number, number], t: number) {
   const lower = bones[side + 'LowerArm'], arm = [lower, bones[side + 'UpperArm']], before = arm.map(b => b.quaternion.clone());
   const joint = new Vector3(), knuckles = new Vector3(), goal = new Vector3(), above = new Quaternion();
   for (let i = 0; i < 12; i++) for (const part of arm) {
@@ -54,13 +62,6 @@ function reach({ root, bones }: Actor, side: 'left' | 'right', bone: string, pla
     part.parent!.getWorldQuaternion(above);
     const turn = new Quaternion().setFromUnitVectors(knuckles, goal.sub(joint).normalize());
     part.quaternion.premultiply(above).premultiply(turn).premultiply(above.invert());
-  }
-  if (palmDown) {
-    // Roll the forearm along its own length until the palm faces the floor.
-    root.updateWorldMatrix(true, true);
-    const hand = bones[side + 'Hand'].getWorldQuaternion(above), along = new Vector3(1, 0, 0).applyQuaternion(hand);
-    const palm = new Vector3(0, -1, 0).applyQuaternion(hand).projectOnPlane(along), down = new Vector3(0, -1, 0).projectOnPlane(along);
-    lower.quaternion.multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.atan2(palm.clone().cross(down).dot(along), palm.dot(down))));
   }
   arm.forEach((part, i) => part.quaternion.copy(before[i].slerp(part.quaternion.clone(), t)));
 }
@@ -74,7 +75,8 @@ function setUp(canvas: HTMLCanvasElement, width: number, height: number) {
   const sun = new DirectionalLight(SUN, Math.PI), soft = softLight(), shade = soft.color.clone();
   sun.position.set(2.2, 4.2, 4);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(4096, 4096);
+  const shadowSize = Math.max(width, height) <= 200 ? 512 : 4096;
+  sun.shadow.mapSize.set(shadowSize, shadowSize);
   Object.assign(sun.shadow.camera, { left: -3.6, right: 3.6, top: 3.6, bottom: -3.6, near: .5, far: 12 });
   sun.shadow.normalBias = .022;
   sun.shadow.radius = 1.5;
@@ -197,23 +199,28 @@ export function openPortrait(canvas: HTMLCanvasElement, width: number, height: n
   const floor = new Mesh(new PlaneGeometry(40, 40).rotateX(-Math.PI / 2), paint('#ffbd8f'));
   floor.receiveShadow = true;
   world.add(floor);
+  let model: { key: string; actor: Actor } | undefined;
   return {
     canvas,
     /** The whole person, or closer for a `look`: the face for an expression, head and hands for a gesture. */
-    draw({ person }: Character3D, turn: number, look?: { expression?: Expression; gesture?: Gesture }) {
-      const [eye, middle, fov] = !look ? [1.15, 1.1, 17.6] : look.expression ? [1.6, 1.57 * person.height, 3.6] : look.gesture ? [1.4, 1.36 * person.height, 8.6] : [1.4, 1.42 * person.height, 6.6];
+    draw({ person }: Character3D, turn: number, look?: Look) {
+      const [eye, middle, fov] = !look ? [1.15, 1.1, 17.6] : look.expression ? [1.6, 1.57 * person.height, 3.6] : look.gesture ? [1.4, 1.33 * person.height, (['point-left', 'point-right', 'point', 'celebrate', 'shrug'].includes(look.gesture) ? 13.4 : 10.1) * person.height] : [1.4, 1.42 * person.height, 6.6];
       camera.position.set(0, eye, 8);
       camera.fov = fov;
       camera.updateProjectionMatrix();
       camera.lookAt(0, middle, 0);
       const timeline: Timeline = look ? { ...RESTING, marks: { expressions: [{ startMs: 0, expression: look.expression ?? 'happy' }], actions: look.gesture ? [{ startMs: 0, endMs: 2000, gesture: look.gesture }] : [] } } : RESTING;
-      const actor = makePerson(person);
+      // The palette renders many looks of the same model. Keep one skeleton and reset it per pose.
+      const key = JSON.stringify(person);
+      if (model?.key !== key) {
+        if (model) { world.remove(model.actor.root); discard(model.actor.root); }
+        model = { key, actor: makePerson(person) };
+        world.add(model.actor.root);
+      }
+      const { actor } = model;
       actor.root.rotation.y = turn;
-      pose(actor, person.build, timeline, 1000, 0);
-      world.add(actor.root);
+      pose(actor, person.build, timeline, look?.gesture === 'clap' ? 700 : 1000, 0);
       renderer.render(world, camera);
-      world.remove(actor.root);
-      discard(actor.root);
     },
     dispose,
   };

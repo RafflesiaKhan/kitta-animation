@@ -1,5 +1,6 @@
 import { actionFor } from './actions';
 import { actionProgress } from './action-tracks';
+import { POINT_PEAK, pointLift } from './marks';
 import { legPose } from './gait';
 import { isStride, type FrameState } from './types';
 import type { RigClip, RigKey, RigPart, RigPose, RigProportions, RigShape, RigTransform, SvgRigAction, SvgRigCharacter, SvgRigExpression, SvgRigGesture, SvgRigPack, SvgRigView } from './svg-rig';
@@ -78,6 +79,31 @@ function clipProgress(c: RigClip, progress: number, durationMs?: number): number
   const cycles = Math.max(1, Math.round((durationMs ?? c.durationMs) / c.durationMs));
   const p = progress * cycles;
   return p >= cycles ? 1 : p % 1;
+}
+
+// Published packs already contain the original three-track point. Shape its
+// transitions at playback so existing actors benefit without rewriting artwork.
+function samplePointUp(clip: RigClip, frame: FrameState): RigPose {
+  const lift = pointLift(frame.gestureProgress, frame.gesturePeakAt);
+  const pose = sampleClip(clip, lift * POINT_PEAK);
+  const bend = 4 * lift * (1 - lift);
+  pose['forearm-right'] = { rotate: -65 * bend };
+  // Spread the shoulder turn over the lift. The elbow leads and the finger opens last.
+  const arm = pose['arm-right'];
+  const fullTurn = clip.tracks[0].keys[1].rotate!;
+  arm.rotate = ((arm.rotate ?? 0) + fullTurn * lift) / 2;
+  arm.y = -5 * bend;
+  if (lift < 0.78) delete pose['hand-right'].variant;
+  return pose;
+}
+
+function isStockPoint(clip: RigClip) {
+  const [arm, hand, head] = clip.tracks;
+  return !clip.loop && clip.tracks.length === 3 && arm.part === 'arm-right' && hand.part === 'hand-right' &&
+    head.part === 'head' && clip.tracks.every(t =>
+      t.keys.length === 4 && t.keys[1].at === POINT_PEAK && t.keys[2].at === 0.8) &&
+    [1, 2].every(i => arm.keys[i].rotate === -165 && head.keys[i].y === -4 &&
+      (hand.keys[i].variant === 'point' || hand.keys[i].variant === undefined));
 }
 
 const ARM = /^(arm|forearm|hand)-/;
@@ -186,7 +212,9 @@ export function performancePose(pack: SvgRigPack, view: SvgRigView, frame: Frame
   const gesture = motion.gesture ? pack.gestures[motion.gesture] : undefined;
   const overlay = gesture ?? (frame.body ? action : undefined);
   if (overlay) {
-    const channels = sampleClip(overlay, clipProgress(overlay, frame.gestureProgress, frame.gestureDurationMs));
+    const channels = motion.gesture === 'point-up' && isStockPoint(overlay)
+      ? samplePointUp(overlay, frame)
+      : sampleClip(overlay, clipProgress(overlay, frame.gestureProgress, frame.gestureDurationMs));
     // Legacy gestures such as celebrate include a hop. During a body action the hips and legs keep their own clip.
     if (frame.body) for (const id of Object.keys(channels)) {
       if (id === 'body' || /^(leg|shin|foot)-/.test(id)) delete channels[id];

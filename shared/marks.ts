@@ -10,6 +10,28 @@ export const ACTION_MS = 2000; // length of a newly placed action
 export const MIN_ACTION_MS = 500;
 export const MIN_EXPRESSION_MS = 500;
 
+// The upward point can land earlier or later inside the block. Leave time to lift and to settle.
+export const POINT_PEAK = 0.2;
+export const MIN_POINT_PEAK = 0.1;
+export const MAX_POINT_PEAK = 0.55;
+export const validPointPeak = (n: unknown): n is number =>
+  typeof n === 'number' && n >= MIN_POINT_PEAK && n <= MAX_POINT_PEAK;
+
+/** Shared stock point timing. Hold through 69% and finish by 93% so even the
+ * shortest block (500 ms) has a resting frame before the cut. */
+export function pointLift(progress: number, peakAt?: number) {
+  const peak = validPointPeak(peakAt) ? peakAt : POINT_PEAK;
+  return Math.max(0, Math.min(1, progress / peak, (.93 - progress) / .24));
+}
+
+export function setPointPeak(m: Marks, i: number, peakAt?: number): Marks {
+  if (m.actions[i]?.gesture !== 'point-up' || (peakAt !== undefined && !validPointPeak(peakAt))) return m;
+  const actions = m.actions.slice();
+  const { peakAt: _previous, ...action } = actions[i];
+  actions[i] = peakAt === undefined ? action : { ...action, peakAt };
+  return { ...m, actions };
+}
+
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
 /** The animation the lines already describe: neutral until the first line, each line's expression from its start, each gesture over its line. */

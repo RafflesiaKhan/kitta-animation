@@ -6,12 +6,15 @@ import type { ReactNode } from 'react';
 import { roomChoices, type Room3D } from '../../shared/rooms3d';
 import { useThumbs3D } from '../useThumbs3D';
 import { EXPRESSIONS, is3D, isArt, isSvgRig, isVector } from '../../shared/types';
-import { DEFAULT_COMPOSITION, type BackgroundRecord, type ActionMark, type AnyCharacter, type Expression, type FrameState, type Gesture, type Marks, type StudioComposition, type Timeline } from '../../shared/types';
+import { DEFAULT_COMPOSITION, type BackgroundRecord, type ActionMark, type AnyCharacter, type FrameState, type Marks, type StudioComposition, type Timeline } from '../../shared/types';
 import { ALL_EXPRESSIONS, ALL_GESTURES, type AnyExpression } from '../../shared/catalog';
 import { isDeletedAction, missingActions, actionsForLibrary, LEGACY_ACTION_IDS, parseActions, replaceActions, type Action as LibraryAction } from '../../shared/actions';
 import { CharacterView } from '../../shared/character/CharacterView';
-import { frameAt } from '../../shared/timeline';
-import { addAction, addExpression, marksOf, moveAction, moveExpression, removeAction, removeExpression, resizeAction, resizeExpression } from '../../shared/marks';
+import { encodedFrameMs, FPS, frameAt } from '../../shared/timeline';
+import {
+  addAction, addExpression, marksOf, moveAction, moveExpression, removeAction, removeExpression, resizeAction, resizeExpression,
+  MAX_POINT_PEAK, MIN_POINT_PEAK, POINT_PEAK, setPointPeak, validPointPeak,
+} from '../../shared/marks';
 import { Icon } from '../Icon';
 import { peaks } from '../waveform';
 import { BackgroundPanel } from '../BackgroundPanel';
@@ -43,6 +46,12 @@ const name = (x: AnyExpression | ActionId, actions: LibraryAction[] = actionsFor
 const clock = (ms: number) => `${Math.floor(ms / 60000)}:${((ms / 1000) % 60).toFixed(1).padStart(4, '0')}`;
 const pct = (ms: number, total: number) => `${(100 * ms) / total}%`;
 const said = (text: string) => text.replace(/\[[^\]]*\]|<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim(); // words only, no pause or cue tags
+
+// First video frame at or after the requested pose, including peaks between frames.
+const pointFrame = (a: ActionMark, peakAt = a.peakAt ?? POINT_PEAK) => {
+  const ms = a.startMs + (a.endMs - a.startMs) * peakAt;
+  return Math.ceil(ms * FPS / 1000 - 1e-9) * 1000 / FPS;
+};
 
 /** A palette tile: the user's own character showing that expression, or caught early in that action. */
 export function Tile({ character, kind, value, label, disabled, reason, onAdd, picture }: { /** A ready picture, for characters that aren't drawn as SVG. */ picture?: string; character: AnyCharacter; kind: Kind; value: AnyExpression | ActionId; label?: string; disabled?: boolean; reason?: string; onAdd?: () => void }) {
@@ -88,14 +97,14 @@ export function AnimateStep({ character, timeline, audioUrl, audioRef, onMarks, 
     }).catch(() => {});
   };
   useEffect(refresh, []);
-  const rig = isSvgRig(character), in3D = is3D(character);
+  const in3D = is3D(character), rig = isSvgRig(character) || in3D;
   const paletteExpressions = rig ? ALL_EXPRESSIONS : EXPRESSIONS;
   const paletteActions = isVector(character) ? library.filter((a) => a.name !== 'none' && a.name !== 'starterWalk') : library.filter((a) => (a.name === 'starterWalk' && !isArt(character) && !in3D) || LEGACY_ACTION_IDS.includes(a.name as typeof LEGACY_ACTION_IDS[number]));
 
-  const rigActions = rig ? [...ALL_GESTURES,...library.filter(a=>a.supports.includes('svg-rig')).map(a=>a.name)] : [];
+  const rigActions = in3D ? ALL_GESTURES : rig ? [...ALL_GESTURES,...library.filter(a=>a.supports.includes('svg-rig')).map(a=>a.name)] : [];
   const body = useMemo(() => placeBody(marks?.body ?? [], startX), [marks?.body, startX]);
 
-  const looks = in3D ? [...paletteExpressions.map(x => ({ expression: x as Expression })), ...paletteActions.map(a => ({ gesture: a.name as Gesture }))] : [];
+  const looks = in3D ? [...paletteExpressions.map(expression => ({ expression })), ...rigActions.map(gesture => ({ gesture }))] : [];
   const pictures = useThumbs3D(is3D(character) ? looks.map(look => ({ character, look })) : []);
 
   const backgroundPanel = background ?? <BackgroundPanel onPictures={setBackgrounds} character={character} composition={composition} onComposition={onComposition} />;
@@ -184,12 +193,31 @@ export function AnimateStep({ character, timeline, audioUrl, audioRef, onMarks, 
     const row = (e.currentTarget.closest('.lane') ?? e.currentTarget).getBoundingClientRect();
     drag.current = { kind, i, x: e.clientX, ms, base: marks, width: row.width || 1, moved: false };
   };
+  const index = selected?.kind === 'action' ? selected.i : -1;
+  const point = rig && marks.actions[index]?.gesture === 'point-up' ? marks.actions[index] : undefined;
+  const alignPoint = () => {
+    if (!point) return;
+    const length = point.endMs - point.startMs;
+    const peak = (encodedFrameMs(at(), total) - point.startMs) / length;
+    if (!validPointPeak(peak)) {
+      const first = pointFrame(point, MIN_POINT_PEAK);
+      const last = encodedFrameMs(point.startMs + MAX_POINT_PEAK * length, total);
+      setNote(first > last ? 'Lengthen the block to make room for a peak.'
+        : `Move the playhead to a frame between ${(first / 1000).toFixed(3)} and ${(last / 1000).toFixed(3)} s, or move the block.`);
+      return;
+    }
+    setNote('');
+    onMarks(m => setPointPeak(m, index, peak));
+  };
   const isSel = (kind: Kind, i: number) => selected?.kind === kind && selected.i === i;
   const block = (kind: Kind, i: number, startMs: number, endMs: number, label: string) => (
     <div key={`${kind}${i}`} data-mark className={`mark ${kind}${isSel(kind, i) ? ' selected' : ''}`} style={{ left: pct(startMs, total), width: pct(endMs - startMs, total) }}>
       <button className="mark-body" aria-label={`${label} at ${clock(startMs)}`} title={`${label} at ${clock(startMs)}`}
         onPointerDown={grab(kind, i, startMs)} onClick={(e) => e.stopPropagation()}
+        onFocus={() => { setSelected({ kind, i }); setNote(''); }}
         onKeyDown={(e) => { if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); remove(kind, i); } }}>{label}</button>
+      {rig && kind === 'action' && marks.actions[i].gesture === 'point-up' &&
+        <span className="point-peak" aria-hidden style={{ left: pct(pointFrame(marks.actions[i]) - startMs, endMs - startMs) }} />}
       {isSel(kind, i) && !(kind === 'expression' && i === 0) && <button className="mark-x" aria-label={`Remove ${label}`} onClick={(e) => { e.stopPropagation(); remove(kind, i); }}><Icon name="close" size={12} /></button>}
       {!(kind === 'expression' && i === 0) && <span className="mark-grip" data-testid={`end-${kind}-${i}`} title="Drag to change when it ends" aria-hidden onPointerDown={grab(`${kind}End`, i, endMs)} onClick={(e) => e.stopPropagation()} />}
     </div>
@@ -207,15 +235,15 @@ export function AnimateStep({ character, timeline, audioUrl, audioRef, onMarks, 
         </div>
         <h3>Actions</h3>
         <div className="triggers">
-          {rig ? rigActions.map((id) => <Tile key={id} character={character} kind="action" value={id} label={ALL_GESTURES.includes(id)?id:name(id, library)} onAdd={() => add('action', id, at())} />) : paletteActions.map((a, i) => {
+          {rig ? rigActions.map((id, i) => <Tile key={id} picture={pictures[paletteExpressions.length + i]} character={character} kind="action" value={id} label={ALL_GESTURES.includes(id)?id:name(id, library)} onAdd={() => add('action', id, at())} />) : paletteActions.map(a => {
             const capabilities = isVector(character) ? new Set(character.capabilities ?? []) : new Set<string>();
             const missing = a.needs.filter((need) => !capabilities.has(need));
             const reason = !a.supports.includes('vector') ? 'Only available on a reference SVG character' : missing.length ? `Needs ${missing.join(', ')}, which this character does not have` : undefined;
-            return <Tile key={a.name} picture={pictures[paletteExpressions.length + i]} character={character} kind="action" value={a.name} label={a.name === 'starterWalk' ? 'Walk in place' : a.label} disabled={!!reason} reason={reason} onAdd={() => !reason && add('action', a.name, at())} />;
+            return <Tile key={a.name} character={character} kind="action" value={a.name} label={a.name === 'starterWalk' ? 'Walk in place' : a.label} disabled={!!reason} reason={reason} onAdd={() => !reason && add('action', a.name, at())} />;
           })}
         </div>
         {!in3D && <NewAction character={character} refresh={refresh}/>}
-        {!rig && !in3D && library.some(a=>a.supports.includes('svg-rig')) && <p className="hint">Reference SVG only · {library.filter(a=>a.supports.includes('svg-rig')).map(a=>a.label).join(', ')}</p>}
+        {!rig && library.some(a=>a.supports.includes('svg-rig')) && <p className="hint">Reference SVG only · {library.filter(a=>a.supports.includes('svg-rig')).map(a=>a.label).join(', ')}</p>}
         <h3>Body moves</h3>
         <div ref={setPalette}/>
         <p className="hint">Drag onto the timeline, or click to add at the playhead.</p>
@@ -224,7 +252,13 @@ export function AnimateStep({ character, timeline, audioUrl, audioRef, onMarks, 
         {missingActions(timeline).map(id => <p role="alert" key={id}>{id} is unavailable. Export will skip this action. Select the block to remove it.</p>)}
         <div className="timeline-head">
           <span className="clock">{clock(now)} / {clock(timeline.durationMs)}</span>
-          {note && <span className="hint">{note}</span>}
+          {point && <div className="point-tools">
+            <strong>Peak {(pointFrame(point) / 1000).toFixed(3)} s</strong>
+            <button type="button" className="mini" onClick={alignPoint}>Set peak at playhead</button>
+            {point.peakAt !== undefined && <button type="button" className="mini"
+              onClick={() => { setNote(''); onMarks(m => setPointPeak(m, index)); }}>Reset peak</button>}
+          </div>}
+          {note && <span role="status" className="hint">{note}</span>}
         </div>
         <div className="tracks">
           <div className="track"><span className="track-label">Script</span>

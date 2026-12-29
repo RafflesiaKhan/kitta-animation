@@ -171,12 +171,12 @@ export function RigSheet({ character: c, busy, onChange, onDelete }: { character
       <h3>Views</h3>
       <div className="expressions">{SVG_RIG_VIEWS.map((v) => tile(`view-${v}`, v.replace(/-/g, ' '), {}, { view: v, framing: 'full' }))}</div>
       <h3>Expressions</h3>
-      <p className="hint">All 36 are part of the character. The {EXPRESSIONS.length} with a ● can be picked in Voiceover and Animate today; the rest are ready for later timeline lanes.</p>
+      <p className="hint">Choose any of these in Animate. The {EXPRESSIONS.length} marked ● are also in the Voiceover dropdown.</p>
       <div className="expressions">{SVG_RIG_EXPRESSIONS.map((x) => tile(`expr-${x}`, `${(EXPRESSIONS as readonly string[]).includes(x) ? '● ' : ''}${x}`, { expression: x as FrameState['expression'] }))}</div>
       <h3>Speech</h3>
       <div className="expressions">{SVG_RIG_MOUTHS.map((m) => tile(`mouth-${m}`, m, { mouth: m }))}</div>
       <h3>Gestures</h3>
-      <p className="hint">Animate's wave, nod, shrug, think, point and explain play these; the others are previewable here.</p>
+      <p className="hint">Choose these gestures in Animate → Actions. Select a point-up block to time the raised finger to a word.</p>
       <div className="expressions">{SVG_RIG_GESTURES.map((g) => tile(`gesture-${g}`, g, { gesture: g, gestureProgress: 0.5 }))}</div>
       <h3>Body actions</h3>
       <div className="expressions">{SVG_RIG_ACTIONS.map((a) => tile(`action-${a}`, a, { gesture: a, gestureProgress: a === 'jump' ? 0.45 : 0.5, gestureDurationMs: 2000 }, { framing: 'full' }))}</div>

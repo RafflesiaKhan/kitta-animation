@@ -150,6 +150,9 @@ input[type=file]::file-selector-button:hover { background: var(--accent-tint); }
 .line-card > .line-actions { padding: 12px 14px 0; }
 
 /* ---------- preview ---------- */
+.motion-notice { margin: 12px 16px; padding: 10px 16px; background: var(--accent-tint); color: var(--ink); border-radius: var(--r-md); font-size: 14px; }
+.motion-notice summary { cursor: pointer; font-weight: 600; }
+.motion-notice p { margin: 6px 0 0; overflow-wrap: anywhere; }
 .preview { padding: 14px; background: var(--ink); border-radius: var(--r-lg); box-shadow: var(--shadow-md); }
 @media (min-width: 901px) { main:not(.animate) .preview { position: sticky; top: 16px; } }
 .preview-head { display: flex; justify-content: space-between; gap: 12px; padding: 0 6px 12px; font-size: 12px; line-height: 16px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--taupe); }
@@ -161,8 +164,10 @@ input[type=file]::file-selector-button:hover { background: var(--accent-tint); }
 /* Portrait export previews should remain reviewable beside the configuration panel. */
 /* 2D draws its own circle. */
 .stage.circle:has(.live-3d) { border-radius: 50%; }
-main.export > .preview .stage { max-height: min(72vh, 760px); }
-main.export > .preview .stage.portrait { width: min(100%, 420px); margin-inline: auto; }
+/* Constrain the width and let aspect-ratio derive the height, even on a short screen. */
+main.export > .preview .stage { width: min(100%, 128vh, 1351px); margin-inline: auto; }
+main.export > .preview .stage:is(.square, .circle) { width: min(100%, 72vh, 760px); }
+main.export > .preview .stage.portrait { width: min(100%, 40.5vh, 420px); }
 .background-panel { min-width: 0; }
 .background-list { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 12px; }
 .background-list .selected { background: var(--accent); color: var(--white); border-color: var(--accent); }
@@ -297,7 +302,11 @@ main.animate .timeline { grid-column: 1 / -1; }
 .trigger { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 4px; border: 1px solid var(--sand); border-radius: var(--r-md); background: var(--cream); color: var(--ink); cursor: grab; font-size: 12px; line-height: 16px; font-weight: 600; text-transform: capitalize; }
 .trigger:hover { background: var(--accent-tint); border-color: var(--accent); }
 .trigger:active { cursor: grabbing; }
-.timeline-head { display: flex; align-items: center; gap: 16px; margin-bottom: 12px; }
+.timeline-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 12px; }
+.point-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.point-tools .mini { margin: 0; }
+.point-peak { position: absolute; bottom: 0; transform: translateX(-50%); border: 6px solid transparent; border-top: 0; border-bottom-color: var(--ink); pointer-events: none; }
+.selected .point-peak { border-bottom-color: var(--accent); }
 .clock { font: 600 14px/20px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink); }
 .tracks { position: relative; display: flex; flex-direction: column; gap: 6px; user-select: none; }
 .track { display: grid; grid-template-columns: 88px minmax(0, 1fr); align-items: center; gap: 8px; }
@@ -307,7 +316,7 @@ main.animate .timeline { grid-column: 1 / -1; }
 .lane.wave svg { width: 100%; height: 100%; display: block; }
 .lane.wave path, .lane.wave line { stroke: var(--taupe); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .line-span { position: absolute; top: 4px; bottom: 4px; padding: 0 8px; border-radius: 4px; background: var(--sand); font-size: 12px; line-height: 28px; color: var(--charcoal); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mark { position: absolute; top: 2px; bottom: 2px; border-radius: var(--r-sm); overflow: hidden; }
+.mark { container-type: inline-size; position: absolute; top: 2px; bottom: 2px; border-radius: var(--r-sm); overflow: hidden; }
 .mark.expression { background: var(--accent-tint); border-left: 3px solid var(--accent); }
 .mark.action { background: var(--taupe); border-radius: var(--r-pill); }
 .mark.selected { box-shadow: inset 0 0 0 2px var(--ink); }
@@ -319,6 +328,9 @@ main.animate .timeline { grid-column: 1 / -1; }
 .mark.selected .mark-body { padding-right: 30px; }
 .mark-x { position: absolute; top: 5px; bottom: 5px; right: 10px; width: 20px; padding: 0; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 50%; background: var(--accent-press); color: var(--white); cursor: pointer; }
 .mark-grip { position: absolute; top: 0; bottom: 0; right: 0; width: 8px; cursor: ew-resize; background: rgba(37, 36, 34, .18); touch-action: none; }
+/* A short move still needs a selectable centre. Delete move and keyboard deletion remain available. */
+@container (width < 62px) { [data-testid="row-body"] .mark-x { display: none; } }
+@container (width < 18px) { .mark-grip { display: none; } }
 .playhead-area { position: absolute; top: 0; bottom: 0; left: 96px; right: 0; pointer-events: none; }
 .playhead { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--accent); }
 .btn.paste { margin-bottom: 14px; }

@@ -7,11 +7,15 @@ export type MouthShape = 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'H' | 'X';
 export const EXPRESSIONS: Expression[] = ['neutral', 'happy', 'sad', 'surprised', 'angry', 'excited', 'thinking', 'confused', 'worried', 'wink', 'sleepy'];
 export const GESTURES: Gesture[] = ['none', 'wave', 'nod', 'lookDown', 'celebrate', 'shrug', 'think', 'point', 'explain'];
 export interface MouthCue { startMs: number; endMs: number; shape: MouthShape }
-export interface Line { text: string; startMs: number; endMs: number; expression: Expression; gesture: Gesture }
+export interface Line { text: string; startMs: number; endMs: number; expression: AnyExpression; gesture: Gesture }
 // Hand-placed animation (the Animate step): an expression holds until the next one, or until its endMs, after which the
 // expression before it shows again; an action plays once over its clip.
 export interface ExpressionMark { startMs: number; endMs?: number; expression: AnyExpression }
-export interface ActionMark { startMs: number; endMs: number; gesture: Exclude<Gesture, 'none'>; exact?: true }
+export interface ActionMark {
+  startMs: number; endMs: number; gesture: Exclude<Gesture, 'none'>; exact?: true;
+  /** First full upward point as a fraction of this action, retained when moved or resized. */
+  peakAt?: number;
+}
 export interface BodyMark {
   startMs: number; endMs: number; state: BodyState; fromX: number; toX: number;
   /** Authored relative travel, ±0.3. Reapply it when the composition's starting x changes. */
@@ -44,6 +48,7 @@ export interface FrameState {
   body?: { action: SvgRigAction; progress: number; durationMs: number };
   /** Exact script tags use the catalog fallback even if a vector library action shares the tag's name. */
   exactGesture?: true;
+  gesturePeakAt?: number;
   /** Unsaved action preview, never accepted from export requests. */
   draftMotion?: import('./action-tracks').Tracks;
   timeMs?: number;
@@ -60,7 +65,7 @@ export const BODY_STYLES = ['classic', 'compact', 'broad', 'slender'] as const;
 export type BodyStyle = typeof BODY_STYLES[number];
 export interface CharacterConfig { bodyStyle?: BodyStyle; framing?: 'waist' | 'full'; walkIn?: boolean; starter: StarterId; skin: string; hairStyle: string; hairColor: string; eyeStyle: string; outfit: string; outfitColor: string }
 export interface ScriptLineInput {
-  text: string; voice: string; expression: Expression; gesture: Gesture; note?: string;
+  text: string; voice: string; expression: AnyExpression; gesture: Gesture; note?: string;
   // Per-line voice controls (shared/voices.ts): language id, style, pitch and speed in % (0 = as is), steady or varied takes.
   language?: string; style?: 'normal' | 'whisper'; pitch?: number; speed?: number; variability?: 'steady' | 'varied';
   speaker?: string; // VoiceStudio's engine default voice: who it sounds like (shared/voices.ts SPEAKERS), else DEFAULT_SPEAKER

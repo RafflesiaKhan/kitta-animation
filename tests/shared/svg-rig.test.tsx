@@ -7,7 +7,8 @@ import { performancePose, poseRig, rigMotionFor } from '../../shared/svg-rig-eva
 import { SvgRigCharacterView } from '../../shared/character/SvgRigCharacter';
 import { CharacterView } from '../../shared/character/CharacterView';
 import { SceneView } from '../../shared/SceneView';
-import type { FrameState } from '../../shared/types';
+import { FPS, frameAt } from '../../shared/timeline';
+import type { FrameState, Timeline } from '../../shared/types';
 import type { Scene } from '../../shared/scene';
 
 const pack = fixturePack();
@@ -196,5 +197,46 @@ describe('svg rig composition', () => {
     const scene: Scene = { title: 't', audioId: 'a', durationMs: 1000, background: 'data:image/png;base64,', shots: [{ startMs: 0, name: 'w', zoom: 1, focusX: 0.5, focusY: 0.5 }],
       actors: [{ id: 'h', character: haru, x: 0.5, scale: 1, idleOffsetMs: 0, timeline: { durationMs: 1000, cues: [], lines: [] } }] };
     expect(renderToStaticMarkup(<SceneView scene={scene} ms={500} />)).toContain('data-part="mouth"');
+  });
+});
+
+describe('point-up', () => {
+  const take = (startMs: number, peakAt?: number): Timeline => ({
+    durationMs: 1721, lines: [], cues: [], expressive: true,
+    marks: { expressions: [{ startMs: 0, expression: 'neutral' }],
+      actions: [{ startMs, endMs: 1721, gesture: 'point-up', peakAt }] },
+  });
+  const pose = (t: Timeline, i: number) => performancePose(pack, pack.views.front,
+    frameAt(t, i * 1000 / FPS, 0, 0.5, haru));
+
+  it('folds the elbow before extending the finger, holds the original high pose and settles before the cut', () => {
+    const b = take(1059);
+    expect(pose(b, 34)['forearm-right'].rotate).toBeLessThan(-30);
+    expect(pose(b, 34)['hand-right'].variant).not.toBe('point');
+    expect(pose(b, 35)['arm-right'].rotate).toBeGreaterThan(-165);
+    expect(pose(b, 36)['arm-right'].rotate).toBe(-165);
+    expect(pose(b, 36)['hand-right'].variant).toBe('point');
+    const d = take(1129);
+    expect(pose(d, 38)['arm-right'].rotate).toBe(-165);
+    expect(pose(d, 46)['hand-right'].variant).toBe('point');
+    expect(pose(d, 51)['arm-right'].rotate).toBeCloseTo(0);
+    expect(pose(d, 51)['forearm-right'].rotate).toBeCloseTo(0);
+    expect(pose(d, 51)['hand-right'].variant).not.toBe('point');
+  });
+
+  it('leaves a separately authored elbow track in control', () => {
+    const custom = fixturePack();
+    custom.gestures['point-up'].tracks.push({ part: 'forearm-right',
+      keys: [{ at: 0, rotate: -10 }, { at: 1, rotate: -10 }] });
+    const frame = { ...REST, gesture: 'point-up', gestureProgress: 0.1 };
+    const arm = performancePose(custom, custom.views.front, frame);
+    expect(arm['forearm-right'].rotate).toBe(-10);
+  });
+
+  it('retimes the lift within a fixed block without moving the return', () => {
+    const original = take(1059), later = take(1059, (38 * 1000 / FPS - 1059) / 662);
+    expect(pose(later, 37)['arm-right'].rotate).toBeGreaterThan(-165);
+    expect(pose(later, 38)['arm-right'].rotate).toBe(-165);
+    for (const i of [46, 48, 50, 51]) expect(pose(later, i)).toEqual(pose(original, i));
   });
 });

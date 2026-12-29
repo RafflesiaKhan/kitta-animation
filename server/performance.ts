@@ -71,13 +71,11 @@ export async function buildPerformance(input: PerformanceInput, project: Project
         warnings.add(prefix + (fallback && caps.gestures.has(fallback) ? ' uses ' + fallback + '.' : ' is unavailable.'));
       }
       if ('body' in exact && isRigMove(exact.body.state) && !caps.body.has(exact.body.state))
-        warnings.add(prefix + ('fallback' in exact.body ? ' uses celebrate.' : in3D ? ' is not available in 3D yet.' : ' requires a reference SVG character.'));
+        warnings.add(prefix + ('fallback' in exact.body ? ' uses celebrate.' : ' requires a 3D or reference SVG character.'));
       if ('body' in exact && ['sit', 'stand'].includes(exact.body.state) && !caps.body.has('sit'))
         warnings.add(prefix + ' needs a seated rig.');
     }
   }
-  // Skip moves the 3D body can't do. A long-form jump still becomes a celebration.
-  if (in3D) for (const line of lines) line.cues = line.cues.filter(c => !('body' in c.exact!) || !isRigMove(c.exact.body.state) || 'fallback' in c.exact.body);
   if (source !== 'recording' && lines.some(l => l.start !== undefined)) throw new ScriptError('[at: seconds] is for recordings only.');
   if (source === 'voices' && lines.some(l => !l.actor) && !draft.narratorId) throw new ScriptError('Choose a voice for [Narrator].');
   const speech = source === 'voices' ? lines.map(l => ({ text: l.text, voice: character(l.actor ?? draft.narratorId).voice })) : [];

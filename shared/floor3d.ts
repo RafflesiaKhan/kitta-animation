@@ -188,7 +188,7 @@ interface Sitting { startMs: number; downMs: number; standMs: number; hip: numbe
 export function movesOf(start: Place, timeline: Pick<Timeline, 'marks' | 'durationMs'>, floor: Floor, cuts: FloorCut[] = []) {
   const changes = cuts.filter(c => c.startMs > 0);
   floor = floorAt(floor, cuts, 0);
-  const legs: Leg[] = [], sits: Sitting[] = [], marks = (timeline.marks?.body ?? []).filter(m => m.state === 'sit' || isStride(m.state));
+  const legs: Leg[] = [], sits: Sitting[] = [], marks = [...(timeline.marks?.body ?? [])];
   const begin = standing(floor, toMetres(start));
   let place: Place = start, at = begin;
   /** A seat near where they are, or else a stool. */
@@ -246,7 +246,9 @@ export function movesOf(start: Place, timeline: Pick<Timeline, 'marks' | 'durati
   marks.forEach((mark, i) => {
     while (changes[0]?.startMs <= mark.startMs) enter(changes.shift()!, mark.startMs);
     if (mark.state === 'sit') return sitAt(mark.startMs, standStartMs(mark, timeline.durationMs), mark.stool !== false);
-    const kind = mark.state as Gait;
+    // In-place moves end the preceding walk/sit, but never change the floor destination.
+    if (!isStride(mark.state)) return;
+    const kind = mark.state;
     const to: Place = { x: mark.by === undefined ? mark.toX : clampStageX(place.x + mark.by), groundY: mark.toY ?? place.groundY };
     place = to;
     const goal = standing(floor, toMetres(to)), path = walkPath(floor, at, goal), length = lengthOf(path);

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, fireEvent } from '@testing-library/react';
+import { act, cleanup, render, screen, fireEvent } from '@testing-library/react';
 import { BackgroundPanel } from '../../src/BackgroundPanel';
 import { STARTERS } from '../../shared/character/starters';
 import { DEFAULT_COMPOSITION } from '../../shared/types';
@@ -45,23 +45,26 @@ it('shows upload failures and Settings guidance', async () => {
 });
 
 it('uses export pixel dimensions for picture timelines without changing authored animation', async () => {
-  const { pictureTimeline } = await import('../../src/App');
+  const { Preview } = await import('../../src/Preview');
+  const { StudioFrame } = await import('../../shared/StudioFrame');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { frameAt } = await import('../../shared/timeline');
   const timeline = {
-    durationMs: 1000,
-    cues: [],
+    durationMs: 1000, cues: [],
     lines: [{ text: 'Hello', startMs: 0, endMs: 1000, expression: 'happy' as const, gesture: 'wave' }],
   };
-  const picture = pictureTimeline(timeline, 'picture');
-  expect(picture?.marks).toMatchObject({
-    body: null,
-    expressions: [{ expression: 'happy' }],
-    actions: [{ gesture: 'wave' }],
-  });
-  expect(pictureTimeline(picture, 'picture')).toBe(picture);
-  expect(pictureTimeline(timeline, 'color')).toBe(timeline);
-  expect(pictureTimeline(null, 'picture')).toBeNull();
-  const { frameAt } = await import('../../shared/timeline');
-  for (const ms of [0, 80, 330, 750]) expect(frameAt(picture!, ms)).toEqual(frameAt(timeline, ms));
+  const composition = { ...DEFAULT_COMPOSITION, background: { kind: 'picture' as const, id: 'test' } };
+  vi.useFakeTimers();
+  try {
+    const { container } = render(<Preview character={STARTERS.kit} timeline={timeline} audioUrl="/a.wav" composition={composition} />);
+    for (const ms of [0, 100, 300, 700]) {
+      container.querySelector('audio')!.currentTime = ms / 1000;
+      act(() => { vi.advanceTimersByTime(50); });
+      const expected = renderToStaticMarkup(<StudioFrame character={STARTERS.kit} frame={frameAt(timeline, ms)}
+        width={1920} height={1080} {...composition} picture="/api/backgrounds/test" />);
+      expect(container.querySelector('[data-part=studio-frame]')!.outerHTML === expected).toBe(true);
+    }
+  } finally { vi.useRealTimers(); }
   expect(timeline).not.toHaveProperty('marks');
 });
 

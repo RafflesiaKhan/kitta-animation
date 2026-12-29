@@ -37,8 +37,32 @@ it('idles with a closed mouth when there is no timeline', () => {
   expect(container.querySelector('audio')).toBeNull();
 });
 
-it('keeps blinking/breathing on the wall clock while the audio is paused', () => {
-  const { container } = render(<Preview character={kit} timeline={timeline} audioUrl="/a.wav" />);
+it('uses the same encoded frames before and after removing the last body move', () => {
+  const character: SvgRigCharacter = { kind: 'svg-rig', id: 'haru', name: 'Haru', packVersion: 1, pack: fixturePack(), framing: 'full' };
+  const upload: Timeline = { ...timeline, expressive: true, durationMs: 1721,
+    marks: { expressions: [{ startMs: 0, expression: 'happy' }], actions: [] } };
+  const { container, rerender } = render(<Preview character={character} timeline={upload} audioUrl="/a.wav" />);
+  const audio = container.querySelector('audio')!;
+  const drawing = () => container.querySelector('[data-part=studio-frame]')!.outerHTML;
+  const exported = (frame: number) => renderToStaticMarkup(<StudioFrame character={character}
+    frame={frameAt(upload, frame * 1000 / FPS, 0, 0.5, character)} width={1920} height={1080}
+    background={{ kind: 'transparent' }} placement={{ x: 0.5, bottom: 0, scale: 1, flip: false }} />);
+  for (const ms of [1318, 1721, 601]) {
+    audio.currentTime = ms / 1000;
+    act(() => { vi.advanceTimersByTime(50); });
+    const first = drawing();
+    expect(first === exported(Math.min(51, Math.floor(ms * FPS / 1000)))).toBe(true);
+    act(() => { vi.advanceTimersByTime(600); });
+    expect(drawing() === first).toBe(true);
+  }
+  const before = drawing();
+  rerender(<Preview character={character} timeline={{ ...upload, marks: { ...upload.marks!, body: [] } }} audioUrl="/a.wav" />);
+  act(() => { vi.advanceTimersByTime(50); });
+  expect(drawing() === before).toBe(true);
+});
+
+it('keeps breathing on the wall clock before a recording is loaded', () => {
+  const { container } = render(<Preview character={kit} timeline={null} audioUrl={null} />);
   const bob = () => container.querySelector('[data-part=character]')!.getAttribute('transform');
   act(() => { vi.advanceTimersByTime(50); });
   const first = bob();

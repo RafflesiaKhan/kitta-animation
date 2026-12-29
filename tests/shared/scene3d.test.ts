@@ -76,5 +76,5 @@ it('closes the lips on M, B and P and offers only moves the 3D body can do', () 
   expect(mouth(430)).toBeLessThan(.25);
   const { gestures, body } = canDraw(milo.character);
   expect(gestures).toContain('wave');
-  expect([...body]).toEqual(['walk', 'run', 'tiptoe', 'sit']);
+  expect([...body]).toEqual(['walk', 'run', 'tiptoe', 'sit', 'turn', 'reach', 'crouch', 'jump', 'bow', 'recoil']);
 });

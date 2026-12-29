@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { validateExport } from '../../server/validate';
+import { validateExport, validScriptLine } from '../../server/validate';
 import { STARTERS } from '../../shared/character/starters';
 
 const { name: _n, ...character } = STARTERS.kit;
@@ -16,6 +16,13 @@ describe('validateExport marks', () => {
     const ended = { ...marks, expressions: [{ startMs: 0, expression: 'neutral' }, { startMs: 300, endMs: 500, expression: 'happy' }, { startMs: 500, expression: 'sad' }] };
     expect(validateExport(withMarks(ended))?.timeline.marks).toEqual(ended);
     expect(validateExport({ character, format, timeline: { durationMs: 1000, cues: [], lines: [] } })).not.toBeNull();
+  });
+  it('accepts a bounded relative peak on point-up only', () => {
+    const request = (peakAt: unknown, gesture = 'point-up') =>
+      withMarks({ ...marks, actions: [{ startMs: 0, endMs: 1000, gesture, peakAt }] });
+    expect(validateExport(request(0.31))?.timeline.marks?.actions[0]).toHaveProperty('peakAt', 0.31);
+    for (const value of [0, -0.5, 1, NaN, '0.2']) expect(validateExport(request(value))).toBeNull();
+    expect(validateExport(request(0.3, 'wave'))).toBeNull();
   });
   it.each([
     ['unknown expression', { ...marks, expressions: [{ startMs: 0, expression: 'not-a-face' }] }],
@@ -54,4 +61,12 @@ describe('validateExport marks', () => {
     expect(validateExport({ character, timeline, format: { aspect: 'circle', transparent: true }, composition })).not.toBeNull();
     expect(validateExport({ character, timeline, format: { aspect: 'circle', transparent: false }, composition })).toBeNull();
   });
+});
+
+it('accepts native 3D names on script and recorded lines and rejects unknown ones', () => {
+  const line = { text: 'Ready?', voice: 'test', expression: 'skeptical', gesture: 'shake-head', startMs: 0, endMs: 900 };
+  expect(validScriptLine(line)).toBe(true);
+  expect(validScriptLine({ ...line, gesture: 'not-an-action' })).toBe(false);
+  expect(validScriptLine({ ...line, expression: 'not-a-face' })).toBe(false);
+  expect(validateExport({ character, format, timeline: { durationMs: 1000, cues: [], lines: [line] } })).toBeTruthy();
 });

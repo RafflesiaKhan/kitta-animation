@@ -1,6 +1,6 @@
 import { isDeletedAction } from './actions';
 import { isRigMove } from './catalog';
-import { isStride, isSvgRig, type AnyCharacter, clampStageX, SIT_TRANSITION_MS, type BodyMark, type FrameState, type Timeline } from './types';
+import { isStride, isSvgRig, is3D, type AnyCharacter, clampStageX, SIT_TRANSITION_MS, type BodyMark, type FrameState, type Timeline } from './types';
 import { analyzeSpeech, beatLevel, blinkAt, drift, talkLevel } from './motion';
 import { expressionAt, lastExpressionChange, marksOf } from './marks';
 
@@ -116,7 +116,7 @@ export function frameAt(t: Timeline, ms: number, idleOffsetMs = 0, startX = 0.5,
   if (action && isDeletedAction(action.gesture)) action = undefined;
   const movement = marks.body || t.expressive ? bodyAt(marks.body ?? [], ms, t.durationMs, startX) : undefined;
   // Resolve long-form jump on each replay so changing the actor never rewrites the script.
-  if (movement?.body?.action === 'jump' && actor && !isSvgRig(actor) && marks.body) {
+  if (movement?.body?.action === 'jump' && actor && !isSvgRig(actor) && !is3D(actor) && marks.body) {
     const mark = marks.body[lastStartedIndex(marks.body, ms)];
     if (mark.fallback) {
       action = { startMs: mark.startMs, endMs: mark.endMs, gesture: mark.fallback };
@@ -135,6 +135,7 @@ export function frameAt(t: Timeline, ms: number, idleOffsetMs = 0, startX = 0.5,
   return {
     ...movement,
     ...(action?.exact ? { exactGesture: true as const } : {}),
+    ...(action?.peakAt !== undefined ? { gesturePeakAt: action.peakAt } : {}),
     timeMs: ms,
     expression,
     fromExpression,
@@ -144,7 +145,7 @@ export function frameAt(t: Timeline, ms: number, idleOffsetMs = 0, startX = 0.5,
     gesture: action ? action.gesture : 'none',
     gestureProgress: action ? (ms - action.startMs) / (action.endMs - action.startMs) : 0,
     gestureDurationMs: action ? action.endMs - action.startMs : undefined,
-    blink: blinkAt(speech, ms, idleOffsetMs),
+    blink: blinkAt(speech, ms, idleOffsetMs, encodedFrameMs(t.durationMs, t.durationMs)),
     bob: 2 * Math.sin((2 * Math.PI * idle) / BOB_PERIOD_MS),
     talk,
     nod: 7 * beatLevel(speech, ms, 320),

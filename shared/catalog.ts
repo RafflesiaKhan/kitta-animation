@@ -41,6 +41,7 @@ export function legacyGesture(id: string): string | null {
 }
 
 export function canDraw(c: AnyCharacter): { expressions: Set<string>; gestures: Set<string>; body: Set<BodyState> } {
+  if (is3D(c)) return { expressions: new Set(ALL_EXPRESSIONS), gestures: new Set(ALL_GESTURES), body: new Set(BODY_STATES) };
   if (isSvgRig(c)) return { expressions: new Set(ALL_EXPRESSIONS), gestures: new Set([...ALL_GESTURES,...actionsForLibrary().filter(a=>a.supports.includes('svg-rig')).map(a=>a.name)]), body: new Set(BODY_STATES) };
   let drawable: readonly string[] = LEGACY_ACTION_IDS;
   if (isArt(c)) {

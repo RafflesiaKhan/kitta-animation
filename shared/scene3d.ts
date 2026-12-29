@@ -30,9 +30,18 @@ export function camera3DAt(scene: Pick<Scene, 'shots' | 'actors'>, ms: number, a
     return { eye: [.35 - x * .12, 1.5 * size - low, 3.2 * back + z], look: [x - .03, 1.4 * size - low, z - sit * .35], fov: 18 };
   }
   // Step back when the cast is wider or taller than the usual shot.
-  const reach = Math.max(...moves.flatMap(m => m.places.map(p => Math.abs(p.x) + .7))), tall = Math.max(...scene.actors.map(a => a.scale));
+  const sizes = scene.actors.map(a => a.scale * (is3D(a.character) ? a.character.person.height : 1));
+  // Frame the whole path and arm span once. Otherwise a wide gesture can clip in portrait
+  // or make the camera zoom in and out every time the wrists move.
+  const reach = Math.max(...moves.flatMap((m, i) => m.places.map(p => Math.abs(p.x) + .94 * sizes[i] + Math.max(0, p.z) * aspect * .22)));
   const [half, eye, look, fov]: [number, Camera3D['eye'], Camera3D['look'], number] = shot.zoom > 1
     ? [1.65, [-.5, 1.5, 4.6], [0, 1.15, 0], 23] : [1.95, [0, 1.4, 5.2], [0, 1, 0], 24];
-  const back = Math.max(1, reach / (half * narrow), tall / 1.15);
+  // A jumping actor rises by another 22.5 cm and the hands are closer to the lens.
+  const height = Math.max(...scene.actors.map((a, i) => {
+    const jumps = a.timeline.marks?.body?.some(m => m.state === 'jump');
+    const near = Math.max(0, ...moves[i].places.map(p => p.z));
+    return sizes[i] * (jumps ? (shot.zoom > 1 ? 1.18 : 1.13) : 1 / 1.02) + near / eye[2];
+  }));
+  const back = Math.max(1, reach / (half * narrow), height);
   return { eye: [eye[0] * back, eye[1], eye[2] * back], look, fov };
 }
