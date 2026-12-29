@@ -1,6 +1,6 @@
 import { actionFor } from './actions';
 import { actionProgress } from './action-tracks';
-import { POINT_PEAK, validPointPeak } from './marks';
+import { POINT_PEAK, pointLift } from './marks';
 import { legPose } from './gait';
 import { isStride, type FrameState } from './types';
 import type { RigClip, RigKey, RigPart, RigPose, RigProportions, RigShape, RigTransform, SvgRigAction, SvgRigCharacter, SvgRigExpression, SvgRigGesture, SvgRigPack, SvgRigView } from './svg-rig';
@@ -84,10 +84,7 @@ function clipProgress(c: RigClip, progress: number, durationMs?: number): number
 // Published packs already contain the original three-track point. Shape its
 // transitions at playback so existing actors benefit without rewriting artwork.
 function samplePointUp(clip: RigClip, frame: FrameState): RigPose {
-  const peak = validPointPeak(frame.gesturePeakAt) ? frame.gesturePeakAt : POINT_PEAK;
-  const p = frame.gestureProgress;
-  // Hold through 69% and finish by 93%, leaving a resting frame even on a 500 ms action.
-  const lift = Math.max(0, Math.min(1, p / peak, (0.93 - p) / 0.24));
+  const lift = pointLift(frame.gestureProgress, frame.gesturePeakAt);
   const pose = sampleClip(clip, lift * POINT_PEAK);
   const bend = 4 * lift * (1 - lift);
   pose['forearm-right'] = { rotate: -65 * bend };

@@ -37,7 +37,7 @@ export function armTo({ bones }: Actor, side: Side, weight: number, wrist: XYZ, 
   hand.quaternion.slerp(lowerQ.invert().multiply(handQ), weight);
 
   for (const finger of ['Index', 'Middle', 'Ring', 'Little']) {
-    const angle = shape === 'point' ? (finger === 'Index' ? .016 : 1.26)
+    const angle = shape === 'point' ? (finger === 'Index' ? .016 + curl : 1.26)
       : shape === 'thumb' ? 1.31 : shape === 'curl' ? .18 + curl : shape === 'relaxed' ? .24 : .038;
     const q = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), -s * angle);
     for (const j of JOINTS) bones[side + finger + j].quaternion.slerp(q, weight);

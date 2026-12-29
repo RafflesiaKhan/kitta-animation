@@ -1,6 +1,6 @@
 import { LEGACY_ACTION_IDS } from '../../shared/actions';
 import { ALL_GESTURES } from '../../shared/catalog';
-import { POINT_PEAK } from '../../shared/marks';
+import { pointLift } from '../../shared/marks';
 import type { FrameState } from '../../shared/types';
 import type { Actor } from './body';
 import { armTo, sides } from './arms';
@@ -19,8 +19,8 @@ export function ease(t: number) {
 }
 
 export function strength({ gesture, gestureProgress: p, gesturePeakAt }: FrameState) {
-  const peak = gesture === 'point-up' ? gesturePeakAt ?? POINT_PEAK : .2;
-  return gesture === 'none' ? 0 : ease(Math.min(p / peak, (1 - p) / .2));
+  if (gesture === 'point-up') return ease(pointLift(p, gesturePeakAt));
+  return gesture === 'none' ? 0 : ease(Math.min(p / .2, (1 - p) / .2));
 }
 
 const up: [number, number, number] = [0, 1, 0];
@@ -39,12 +39,15 @@ export function gestureAt(actor: Actor, build: number, frame: FrameState, t: num
       bones.head.rotateZ(.055 * t * beat);
       break;
     case 'point-up': {
-      // The elbow leads. Align the first fully extended finger with the marked frame.
-      const lift = p / (frame.gesturePeakAt ?? POINT_PEAK);
-      const hand = ease(Math.min((lift - .12) / .88, (1 - p) / .16));
+      // Solve a rising wrist arc. Interpolating directly to the final rotations
+      // can carry the fingertip above the peak a frame early.
+      const lift = pointLift(p, frame.gesturePeakAt), bend = Math.sin(Math.PI * t);
+      const open = ease((lift - .58) / .42);
       bones.head.rotateZ(-.09 * t);
       bones.head.rotateX(-.09 * t);
-      armTo(actor, right, hand, [-width - .105 - .07 * Math.sin(Math.PI * t), .19, .23], [0, 1, 0], [1, 0, .35], 'point', [-1, -1, -.6]);
+      armTo(actor, right, ease(lift / .34),
+        [-width - .055 - .05 * t - .104 * bend, -.47 + .66 * t, .055 + .175 * t + .18 * bend],
+        [-.32 * bend, -Math.cos(Math.PI * t), bend], [1, 0, .35], 'point', [-1, -1, -.6], .95 * (1 - open));
       break;
     }
     case 'point-down':

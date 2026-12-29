@@ -17,6 +17,13 @@ export const MAX_POINT_PEAK = 0.55;
 export const validPointPeak = (n: unknown): n is number =>
   typeof n === 'number' && n >= MIN_POINT_PEAK && n <= MAX_POINT_PEAK;
 
+/** Shared stock point timing. Hold through 69% and finish by 93% so even the
+ * shortest block (500 ms) has a resting frame before the cut. */
+export function pointLift(progress: number, peakAt?: number) {
+  const peak = validPointPeak(peakAt) ? peakAt : POINT_PEAK;
+  return Math.max(0, Math.min(1, progress / peak, (.93 - progress) / .24));
+}
+
 export function setPointPeak(m: Marks, i: number, peakAt?: number): Marks {
   if (m.actions[i]?.gesture !== 'point-up' || (peakAt !== undefined && !validPointPeak(peakAt))) return m;
   const actions = m.actions.slice();

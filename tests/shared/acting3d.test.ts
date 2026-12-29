@@ -137,3 +137,22 @@ it('stops travel by the start of an in-place move and leaves its destination int
   expect(path.at(701).gait).toBeUndefined();
   expect(path.at(701).x).toBeCloseTo(path.at(2001).x);
 });
+
+it.each([.1, .2, .4, .55])('lifts to the requested point peak without overshoot and settles by the final frame (%s)', peak => {
+  const { draw, at, snapshot } = performer();
+  const timeline = act('point-up', peak);
+  timeline.durationMs = timeline.marks!.actions[0].endMs = 500;
+  const tick = (i: number) => i * 1000 / 30;
+  draw(timeline, tick(14));
+  const ending = snapshot();
+  draw(still, tick(14));
+  expect(ending).toEqual(snapshot());
+  let previous = -Infinity;
+  for (let i = 0; i <= Math.ceil(peak * 15); i++) {
+    draw(timeline, tick(i));
+    const height = at('rightIndexDistal').y;
+    expect(height, 'frame ' + i).toBeGreaterThan(previous - .005);
+    previous = height;
+  }
+  expect(previous).toBeGreaterThan(1.63);
+});
