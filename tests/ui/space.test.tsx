@@ -58,7 +58,8 @@ it('offers only what 3D can do in every step, and walks and sits in 3D', async (
   click('3 Animate');
   expect(screen.getByRole('button', { name: 'Park' })).toBeTruthy();
   expect(screen.getByLabelText('Add walk')).toBeTruthy();
-  expect(screen.queryByLabelText('Add jump')).toBeNull();
+  for (const id of ['jump', 'thinking', 'point-up', 'shake-head', 'clap', 'namaste', 'furious'])
+    expect(screen.getByLabelText('Add ' + id)).toBeTruthy();
   expect(screen.queryByTestId('row-scenes')).toBeNull();
   click(/^Add wave/i);
   click('Park');

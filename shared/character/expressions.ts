@@ -1,3 +1,4 @@
+import type { AnyExpression } from '../catalog';
 import type { Expression } from '../types';
 
 // Expression library: every expression is a preset of face parameters, not a
@@ -51,7 +52,12 @@ export const FACES: Record<Expression, FaceParams> = {
 };
 
 /** Words used to steer the TTS delivery for each expression ("Say in a … tone"). */
-export const TONES: Record<Expression, string> = {
+export const TONES: Record<AnyExpression, string> = {
+  attentive: 'attentive', focused: 'focused', curious: 'curious', content: 'contented', delighted: 'delighted',
+  laughing: 'laughing', proud: 'proud', affectionate: 'affectionate', relieved: 'relieved', crying: 'tearful',
+  scared: 'scared', panicked: 'panicked', embarrassed: 'embarrassed', shy: 'shy', disappointed: 'disappointed',
+  furious: 'furious', annoyed: 'annoyed', disgusted: 'disgusted', determined: 'determined', suspicious: 'suspicious',
+  skeptical: 'skeptical', smug: 'smug', unimpressed: 'unimpressed', shocked: 'shocked', tired: 'tired',
   neutral: 'neutral', happy: 'happy', sad: 'sad', surprised: 'surprised', angry: 'angry',
   excited: 'excited', thinking: 'thoughtful', confused: 'puzzled', worried: 'worried', wink: 'playful', sleepy: 'sleepy',
 };

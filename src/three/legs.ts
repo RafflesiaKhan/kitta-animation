@@ -1,6 +1,10 @@
 // Walking and sitting for the shared 3D body: hips, legs, feet and swinging arms.
 import { Quaternion, Vector3 } from 'three';
 import { GAIT, type Moment } from '../../shared/floor3d';
+import type { FrameState } from '../../shared/types';
+import { isRigMove } from '../../shared/catalog';
+import { armTo, sides } from './arms';
+import { ease } from './gestures';
 import type { Actor } from './body';
 
 const X = new Vector3(1, 0, 0), Y = new Vector3(0, 1, 0);
@@ -50,3 +54,64 @@ export function moveLegs({ bones, root }: Actor, { gait, sit, seat }: Moment, fr
 }
 /** How far someone's head is lowered by sitting. */
 export const sunk = (sit: number, seat: number, size: number) => sit * Math.max(0, HIPS * size - seat - SEAT * size);
+
+/** Non-travelling actions share the timeline clock with the hands. They leave the
+ * room position untouched. An explicit hand action takes priority over arm accents. */
+export function bodyMove(actor: Actor, body: FrameState['body'], free: number) {
+  if (!body || !isRigMove(body.action)) return;
+  const { bones } = actor, { progress: p } = body;
+  const hold = ease(Math.min(p / .35, (1 - p) / .32));
+  const bendKnees = (bend: number, height = 0) => {
+    // Match the horizontal projections of the thigh and shin so the ankle stays put.
+    const shin = Math.asin(THIGH / SHIN * Math.sin(bend));
+    for (const [side] of sides) {
+      bones[side + 'UpperLeg'].quaternion.setFromAxisAngle(X, -bend);
+      bones[side + 'LowerLeg'].quaternion.setFromAxisAngle(X, bend + shin);
+      bones[side + 'Foot'].quaternion.setFromAxisAngle(X, -shin);
+    }
+    bones.hips.position.y += height - THIGH * (1 - Math.cos(bend)) - SHIN * (1 - Math.cos(shin));
+  };
+  switch (body.action) {
+    case 'turn':
+      bones.spine.rotateY(.55 * hold);
+      bones.chest.rotateY(.53 * hold);
+      bones.head.rotateY(.38 * ease(Math.min(p / .24, (1 - p) / .36)));
+      break;
+    case 'reach':
+      bones.spine.rotateX(.21 * hold);
+      bones.chest.rotateY(.25 * hold);
+      armTo(actor, 'right', free * hold, [-.23, .18, .46], [-.2, .4, 1], [1, -.4, 0]);
+      break;
+    case 'crouch':
+      bendKnees(.89 * hold);
+      bones.spine.rotateX(.35 * hold);
+      for (const [side, s] of sides) armTo(actor, side, free * hold, [s * .28, -.19, .36], [s * .12, .43, 1], [0, -1, 0]);
+      break;
+    case 'jump': {
+      // Compression, a ballistic arc, then a soft knee bend as the feet land.
+      const flight = Math.max(0, Math.min(1, (p - .25) / .46));
+      const height = 4 * flight * (1 - flight);
+      const load = ease(Math.min(p / .15, (.25 - p) / .1));
+      const land = ease(Math.min((p - .71) / .095, (1 - p) / .195));
+      bendKnees(.6 * load + .37 * height + .51 * land, .225 * height);
+      bones.spine.rotateX(.26 * (load + land) - .065 * height);
+      for (const [side, s] of sides) armTo(actor, side, free * ease(Math.min((p - .14) / .21, (.87 - p) / .23)),
+        [s * .5, .31, .17], [s * .62, 1, .1], [0, 0, 1]);
+      break;
+    }
+    case 'bow':
+      bones.spine.rotateX(.78 * hold);
+      bones.chest.rotateX(.21 * hold);
+      bones.head.rotateX(.26 * hold);
+      for (const [side, s] of sides) armTo(actor, side, free * hold, [s * .23, -.28, .36], [0, -.62, 1], [-s, 0, 0], 'relaxed');
+      break;
+    case 'recoil': {
+      const flinch = ease(Math.min(p / .16, (1 - p) / .62));
+      bendKnees(.37 * flinch);
+      bones.spine.rotateX(-.42 * flinch);
+      bones.head.rotateX(.18 * flinch);
+      for (const [side, s] of sides) armTo(actor, side, free * flinch, [s * .26, -.04, .29], [s * .28, 1, .1], [0, 0, 1]);
+      break;
+    }
+  }
+}

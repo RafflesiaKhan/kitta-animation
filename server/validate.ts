@@ -1,7 +1,7 @@
 import { validPointPeak } from '../shared/marks';
 import { rigOptions, type SvgRigCharacter } from '../shared/svg-rig';
 import { isRigMove, ALL_EXPRESSIONS, ALL_GESTURES, BODY_STATES } from '../shared/catalog';
-import { EXPRESSIONS, SIT_TRANSITION_MS } from '../shared/types';
+import { SIT_TRANSITION_MS } from '../shared/types';
 import { DEFAULT_COMPOSITION, type AnyCharacter, type ArtCharacter, type ExportFormat, type ScriptLineInput, type StudioComposition, type Timeline, type VectorCharacter } from '../shared/types';
 import { LANGUAGES, PITCH_RANGE, SPEAKERS, SPEED_RANGE } from '../shared/voices';
 import { MAX_AUDIO_MS } from './audio';
@@ -78,7 +78,7 @@ export function validateExport(body: unknown): { character: AnyCharacter; timeli
   if (!Array.isArray(cues) || !Array.isArray(lines)) return null;
   const sorted = (a: { startMs: number }[]) => a.every((x, i) => i === 0 || a[i - 1].startMs <= x.startMs);
   const cuesOk = cues.every((c) => isObj(c) && num(c.startMs) && num(c.endMs) && SHAPES.includes(c.shape as string));
-  const linesOk = lines.every((l) => isObj(l) && num(l.startMs) && num(l.endMs) && EXPRESSIONS.includes(l.expression as never) && typeof l.gesture === 'string' && (!!actionFor(l.gesture) || isDeletedAction(l.gesture)));
+  const linesOk = lines.every((l) => isObj(l) && num(l.startMs) && num(l.endMs) && ALL_EXPRESSIONS.includes(l.expression as never) && typeof l.gesture === 'string' && (ALL_GESTURES.includes(l.gesture) || !!actionFor(l.gesture) || isDeletedAction(l.gesture)));
   if (!cuesOk || !linesOk || !sorted(cues as never) || !sorted(lines as never)) return null;
   if (timeline.marks !== undefined && !validMarks(timeline.marks, timeline.durationMs)) return null;
   return {
@@ -99,7 +99,7 @@ const inRange = (v: unknown, r: number) => v === undefined || (num(v) && Math.ab
 /** One script line for speech: its text, voice and tags, plus the optional voice controls within their ranges. */
 export function validScriptLine(l: unknown): l is ScriptLineInput {
   return isObj(l) && typeof l.text === 'string' && l.text.length <= 500 && typeof l.voice === 'string' && l.voice.length > 0 && l.voice.length <= 100 &&
-    EXPRESSIONS.includes(l.expression as never) && !!actionFor(String(l.gesture)) &&
+    ALL_EXPRESSIONS.includes(l.expression as never) && typeof l.gesture === 'string' && (ALL_GESTURES.includes(l.gesture) || !!actionFor(l.gesture)) &&
     (l.note === undefined || (typeof l.note === 'string' && l.note.length <= 200)) &&
     (l.language === undefined || LANGUAGES.some((x) => x.id === l.language)) &&
     (l.style === undefined || l.style === 'normal' || l.style === 'whisper') &&

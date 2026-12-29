@@ -33,7 +33,7 @@ async function open() {
   return { path: path + '/episodes/' + episode.id, input };
 }
 
-it('directs a 3D scene in a built-in room, holds gestures through the line, walks, and skips moves 3D cannot do', async () => {
+it('directs a 3D scene in a built-in room, holds gestures through the line, walks and keeps directed turns', async () => {
   const { path, input } = await open();
   const save = (changes: object, revision: string | null = null) => app().put(path + '/performance').send({ input: { ...input, ...changes }, revision });
   await save({ script: '[Milo] Hi.', backgroundAssetId: 'moon' }).expect(400);
@@ -41,10 +41,10 @@ it('directs a 3D scene in a built-in room, holds gestures through the line, walk
   const { body } = await save({ script: '[Milo] [ac: wave] ' + long + '\n[Ira] [scene: Park] [ac: walk left] Hello. [ac: turn]' }).expect(200);
   const scene = body.episodes[0].projectScene;
   expect(scene).toMatchObject({ space: '3d', backgroundAssetId: 'living-room', scenes: [{ id: 'park' }] });
-  expect(scene.performance.warnings).toEqual(['Ira · turn is not available in 3D yet.']);
+  expect(scene.performance.warnings).toEqual([]);
   const [milo, ira] = scene.actors;
   expect(milo.timeline.marks.actions[0]).toMatchObject({ gesture: 'wave', startMs: 0, endMs: scene.performance.spans[0].endMs });
-  expect(ira.timeline.marks.body).toEqual([expect.objectContaining({ state: 'walk', by: -.3 })]);
+  expect(ira.timeline.marks.body).toEqual([expect.objectContaining({ state: 'walk', by: -.3 }), expect.objectContaining({ state: 'turn' })]);
   const { body: preview } = await app().get(path + '/scene').expect(200);
   expect(preview).toMatchObject({ audioUrl: null, scene: { space: '3d', background: 'living-room' } });
   expect(preview.scene.actors[0].character).toEqual(STARTERS_3D[0].character);

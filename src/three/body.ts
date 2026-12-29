@@ -357,7 +357,7 @@ export function makePerson(p: Person): Actor {
     inside.visible = tongue.visible = teeth.visible = H > 0.003;
     for (const e of eyes) {
       const shut = clamp(blink + (e.s < 0 ? wink : 0) + f.relaxed * 0.5), openness = Math.max(0.02, (1 - shut) * (1 + 0.16 * f.surprised - 0.1 * Math.max(0, smile)));
-      e.open.scale.y = openness; e.open.visible = openness > 0.06; e.lash.scale.y = mix(openness, -0.32, smooth(0.55, 1, shut)); e.lash.position.y = mix(0, -0.003, shut);
+      e.open.scale.y = openness; e.open.visible = openness > 0.14; e.lash.scale.y = mix(openness, -0.32, smooth(0.55, 1, shut)); e.lash.position.y = mix(0, -0.003, shut);
       e.pupil.position.x = -e.s * .003 + clamp(f.gazeX, -1, 1) * .007;
       e.pupil.position.y = -.001 + clamp(f.gazeY, -1, 1) * .008;
       e.glint.position.set(e.pupil.position.x + .004, e.pupil.position.y + .006, .0098);

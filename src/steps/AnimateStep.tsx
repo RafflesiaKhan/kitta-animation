@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
 import { roomChoices, type Room3D } from '../../shared/rooms3d';
 import { useThumbs3D } from '../useThumbs3D';
 import { EXPRESSIONS, is3D, isArt, isSvgRig, isVector } from '../../shared/types';
-import { DEFAULT_COMPOSITION, type BackgroundRecord, type ActionMark, type AnyCharacter, type Expression, type FrameState, type Gesture, type Marks, type StudioComposition, type Timeline } from '../../shared/types';
+import { DEFAULT_COMPOSITION, type BackgroundRecord, type ActionMark, type AnyCharacter, type FrameState, type Marks, type StudioComposition, type Timeline } from '../../shared/types';
 import { ALL_EXPRESSIONS, ALL_GESTURES, type AnyExpression } from '../../shared/catalog';
 import { isDeletedAction, missingActions, actionsForLibrary, LEGACY_ACTION_IDS, parseActions, replaceActions, type Action as LibraryAction } from '../../shared/actions';
 import { CharacterView } from '../../shared/character/CharacterView';
@@ -97,14 +97,14 @@ export function AnimateStep({ character, timeline, audioUrl, audioRef, onMarks, 
     }).catch(() => {});
   };
   useEffect(refresh, []);
-  const rig = isSvgRig(character), in3D = is3D(character);
+  const in3D = is3D(character), rig = isSvgRig(character) || in3D;
   const paletteExpressions = rig ? ALL_EXPRESSIONS : EXPRESSIONS;
   const paletteActions = isVector(character) ? library.filter((a) => a.name !== 'none' && a.name !== 'starterWalk') : library.filter((a) => (a.name === 'starterWalk' && !isArt(character) && !in3D) || LEGACY_ACTION_IDS.includes(a.name as typeof LEGACY_ACTION_IDS[number]));
 
-  const rigActions = rig ? [...ALL_GESTURES,...library.filter(a=>a.supports.includes('svg-rig')).map(a=>a.name)] : [];
+  const rigActions = in3D ? ALL_GESTURES : rig ? [...ALL_GESTURES,...library.filter(a=>a.supports.includes('svg-rig')).map(a=>a.name)] : [];
   const body = useMemo(() => placeBody(marks?.body ?? [], startX), [marks?.body, startX]);
 
-  const looks = in3D ? [...paletteExpressions.map(x => ({ expression: x as Expression })), ...paletteActions.map(a => ({ gesture: a.name as Gesture }))] : [];
+  const looks = in3D ? [...paletteExpressions.map(expression => ({ expression })), ...rigActions.map(gesture => ({ gesture }))] : [];
   const pictures = useThumbs3D(is3D(character) ? looks.map(look => ({ character, look })) : []);
 
   const backgroundPanel = background ?? <BackgroundPanel onPictures={setBackgrounds} character={character} composition={composition} onComposition={onComposition} />;
@@ -235,15 +235,15 @@ export function AnimateStep({ character, timeline, audioUrl, audioRef, onMarks, 
         </div>
         <h3>Actions</h3>
         <div className="triggers">
-          {rig ? rigActions.map((id) => <Tile key={id} character={character} kind="action" value={id} label={ALL_GESTURES.includes(id)?id:name(id, library)} onAdd={() => add('action', id, at())} />) : paletteActions.map((a, i) => {
+          {rig ? rigActions.map((id, i) => <Tile key={id} picture={pictures[paletteExpressions.length + i]} character={character} kind="action" value={id} label={ALL_GESTURES.includes(id)?id:name(id, library)} onAdd={() => add('action', id, at())} />) : paletteActions.map(a => {
             const capabilities = isVector(character) ? new Set(character.capabilities ?? []) : new Set<string>();
             const missing = a.needs.filter((need) => !capabilities.has(need));
             const reason = !a.supports.includes('vector') ? 'Only available on a reference SVG character' : missing.length ? `Needs ${missing.join(', ')}, which this character does not have` : undefined;
-            return <Tile key={a.name} picture={pictures[paletteExpressions.length + i]} character={character} kind="action" value={a.name} label={a.name === 'starterWalk' ? 'Walk in place' : a.label} disabled={!!reason} reason={reason} onAdd={() => !reason && add('action', a.name, at())} />;
+            return <Tile key={a.name} character={character} kind="action" value={a.name} label={a.name === 'starterWalk' ? 'Walk in place' : a.label} disabled={!!reason} reason={reason} onAdd={() => !reason && add('action', a.name, at())} />;
           })}
         </div>
         {!in3D && <NewAction character={character} refresh={refresh}/>}
-        {!rig && !in3D && library.some(a=>a.supports.includes('svg-rig')) && <p className="hint">Reference SVG only · {library.filter(a=>a.supports.includes('svg-rig')).map(a=>a.label).join(', ')}</p>}
+        {!rig && library.some(a=>a.supports.includes('svg-rig')) && <p className="hint">Reference SVG only · {library.filter(a=>a.supports.includes('svg-rig')).map(a=>a.label).join(', ')}</p>}
         <h3>Body moves</h3>
         <div ref={setPalette}/>
         <p className="hint">Drag onto the timeline, or click to add at the playhead.</p>

@@ -19,7 +19,7 @@ export const FEELING: Record<AnyExpression, Partial<FaceWeights>> = {
   happy: { smile: .86 },
   content: { smile: .53, relaxed: .75, pitch: -.05 },
   excited: { smile: 1, jaw: .44, surprised: .94, pitch: -.12 },
-  delighted: { smile: 1, relaxed: 1.75, brow: .6, jaw: .4, flush: .5, tilt: -.12 },
+  delighted: { smile: 1, relaxed: 2, brow: .6, jaw: .4, flush: .5, tilt: -.12 },
   laughing: { smile: 1, relaxed: 2, jaw: .92, pitch: -.24 },
   proud: { smile: .62, pitch: -.24, gazeY: -.66, brow: .36, relaxed: .38 },
   affectionate: { smile: .75, sad: .32, relaxed: .56, tilt: .19, flush: .9 },
@@ -44,7 +44,7 @@ export const FEELING: Record<AnyExpression, Partial<FaceWeights>> = {
   surprised: { surprised: .93, jaw: .48, purse: .85 },
   shocked: { surprised: 1, brow: .82, jaw: .94, pitch: -.16, purse: .42 },
   confused: { arch: -.96, sad: .32, slant: .45, tilt: -.24, gazeX: .4 },
-  sleepy: { relaxed: .68, pitch: .21, gazeY: -.5, jaw: .24, purse: .6 },
+  sleepy: { relaxed: .28, pitch: .21, gazeY: -.5, jaw: .24, purse: .6 },
   tired: { relaxed: 1.23, sad: .44, pitch: .21, tilt: .16, brow: -.45 },
   wink: { smile: .85, arch: .46, tilt: -.15, slant: .3 },
 };

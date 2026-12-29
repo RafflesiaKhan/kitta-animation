@@ -1,7 +1,8 @@
-import type { Character3D, Expression, Gesture } from '../../shared/types';
+import type { AnyExpression } from '../../shared/catalog';
+import type { Character3D, Gesture } from '../../shared/types';
 import { openPortrait } from './stage';
 
-export interface Look { expression?: Expression; gesture?: Gesture }
+export interface Look { expression?: AnyExpression; gesture?: Gesture }
 const SIZE = 168;
 let stage: ReturnType<typeof openPortrait> | undefined;
 const made = new Map<string, string>();

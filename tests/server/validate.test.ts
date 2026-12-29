@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { validateExport } from '../../server/validate';
+import { validateExport, validScriptLine } from '../../server/validate';
 import { STARTERS } from '../../shared/character/starters';
 
 const { name: _n, ...character } = STARTERS.kit;
@@ -61,4 +61,12 @@ describe('validateExport marks', () => {
     expect(validateExport({ character, timeline, format: { aspect: 'circle', transparent: true }, composition })).not.toBeNull();
     expect(validateExport({ character, timeline, format: { aspect: 'circle', transparent: false }, composition })).toBeNull();
   });
+});
+
+it('accepts native 3D names on script and recorded lines and rejects unknown ones', () => {
+  const line = { text: 'Ready?', voice: 'test', expression: 'skeptical', gesture: 'shake-head', startMs: 0, endMs: 900 };
+  expect(validScriptLine(line)).toBe(true);
+  expect(validScriptLine({ ...line, gesture: 'not-an-action' })).toBe(false);
+  expect(validScriptLine({ ...line, expression: 'not-a-face' })).toBe(false);
+  expect(validateExport({ character, format, timeline: { durationMs: 1000, cues: [], lines: [line] } })).toBeTruthy();
 });

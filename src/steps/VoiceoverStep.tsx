@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { EXPRESSIONS, GESTURES, is3D } from '../../shared/types';
-import type { AnyCharacter, Expression, Gesture, Line, ScriptLineInput } from '../../shared/types';
+import { EXPRESSIONS, GESTURES, is3D, isSvgRig } from '../../shared/types';
+import type { AnyCharacter, Gesture, Line, ScriptLineInput } from '../../shared/types';
 import { CUES, DEFAULT_SPEAKER, LANGUAGES, OPENAI_VOICES, PAUSES, PITCH_RANGE, SOUND_TAGS, SPEAKERS, SPEED_RANGE, TTS_PROVIDERS, TTS_PROVIDER_NAMES, VOICES, type TtsProvider, type VoiceStudioInfo } from '../../shared/voices';
 import * as api from '../api';
 import { SceneMenu } from '../SceneMenu';
 import { studioScenes, type Picture } from '../../shared/scenes';
 import { prepareLine, splitScript, tagWarnings } from '../../shared/direction';
 import { roomChoices, type Room3D } from '../../shared/rooms3d';
-import { isRigMove, canDraw, legacyExpression, legacyGesture } from '../../shared/catalog';
+import { ALL_EXPRESSIONS, ALL_GESTURES, type AnyExpression, isRigMove, canDraw, legacyExpression, legacyGesture } from '../../shared/catalog';
 import { STARTERS } from '../../shared/character/starters';
 import { Icon } from '../Icon';
 
@@ -43,23 +43,28 @@ const NEEDS_SETUP: Record<TtsProvider, string> = { gemini: 'To speak with Gemini
 const mmss = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
 
 /** The expression and gesture selects shared by script lines and uploaded-audio lines. */
-function TagSelects({ busy, expression, gesture, onExpression, onGesture }: {
-  busy: boolean; expression: Expression; gesture: Gesture;
-  onExpression: (x: Expression) => void; onGesture: (g: Gesture) => void;
+function TagSelects({ character, busy, expression, gesture, onExpression, onGesture }: {
+  character: AnyCharacter; busy: boolean; expression: AnyExpression; gesture: Gesture;
+  onExpression: (x: AnyExpression) => void; onGesture: (g: Gesture) => void;
 }) {
+  const full = is3D(character) || isSvgRig(character);
+  const expressions = full ? ALL_EXPRESSIONS : EXPRESSIONS;
+  const gestures = full ? ['none', ...ALL_GESTURES] : GESTURES;
   return (
     <>
-      <select aria-label="Expression" disabled={busy} value={expression} onChange={(e) => onExpression(e.target.value as Expression)}>
-        {EXPRESSIONS.map((x) => <option key={x} value={x}>{x}</option>)}
+      <select aria-label="Expression" disabled={busy} value={expression} onChange={(e) => onExpression(e.target.value as AnyExpression)}>
+        {!expressions.some(x => x === expression) && <option value={expression}>{expression} (saved)</option>}
+        {expressions.map((x) => <option key={x} value={x}>{x}</option>)}
       </select>
       <select aria-label="Gesture" disabled={busy} value={gesture} onChange={(e) => onGesture(e.target.value as Gesture)}>
-        {GESTURES.map((x) => <option key={x} value={x}>{x}</option>)}
+        {!gestures.includes(gesture) && <option value={gesture}>{gesture} (saved)</option>}
+        {gestures.map((x) => <option key={x} value={x}>{x}</option>)}
       </select>
     </>
   );
 }
 
-function UploadTab({ busy, error, onUpload, onAddExpressions, uploadLines, onEditUploadLine, geminiOk, ttsProviders, handAnimated }: TabProps) {
+function UploadTab({ character, busy, error, onUpload, onAddExpressions, uploadLines, onEditUploadLine, geminiOk, ttsProviders, handAnimated }: TabProps) {
   // Transcription works with Gemini or a local VoiceStudio (then the lines come untagged).
   const canListen = geminiOk || ttsProviders.includes('voicestudio');
   return (
@@ -87,7 +92,7 @@ function UploadTab({ busy, error, onUpload, onAddExpressions, uploadLines, onEdi
             <div key={i} className="line-card" data-testid="upload-line">
               <div className="line-chips">
                 <span>{mmss(l.startMs)}–{mmss(l.endMs)}</span>
-                <TagSelects busy={busy} expression={l.expression} gesture={l.gesture}
+                <TagSelects character={character} busy={busy} expression={l.expression} gesture={l.gesture}
                   onExpression={(expression) => onEditUploadLine(i, { expression })} onGesture={(gesture) => onEditUploadLine(i, { gesture })} />
               </div>
               <p className="hint">{l.text || '(whole clip)'}</p>
@@ -154,7 +159,7 @@ function ScriptTags({ character, texts, warnings }: { character: AnyCharacter; t
       return [`${name} can't draw ${exact.gesture}; it will ${fallback && gestures.has(fallback) ? `use ${fallback}` : 'skip the gesture'}`];
     }
     if ('body' in exact && isRigMove(exact.body.state) && !body.has(exact.body.state))
-      return ['fallback' in exact.body ? name + ' will celebrate instead of jumping.' : name + ' cannot perform ' + exact.body.state + (is3D(character) ? ' in 3D yet.' : '. Choose a reference SVG character.')];
+      return ['fallback' in exact.body ? name + ' will celebrate instead of jumping.' : name + ' cannot perform ' + exact.body.state + '. Choose a 3D or reference SVG character.'];
     if ('body' in exact && exact.body.state === 'sit' && !body.has('sit')) {
       return [`${name} can't sit; it will stay standing`];
     }
@@ -308,7 +313,7 @@ function ScriptTab({ character, rooms3D, busy, error, scriptLines: lines, onScri
         <div key={i} className="line-card" data-testid="script-line">
           <div className="line-chips">
             <span className="line-n">{String(i + 1).padStart(2, '0')}</span>
-            <TagSelects busy={busy} expression={l.expression} gesture={l.gesture}
+            <TagSelects character={character} busy={busy} expression={l.expression} gesture={l.gesture}
               onExpression={(expression) => update(i, { expression })} onGesture={(gesture) => update(i, { gesture })} />
             <input aria-label="Delivery note" disabled={busy} maxLength={200} placeholder="Delivery note (optional)" value={l.note ?? ''} onChange={(e) => update(i, { note: e.target.value })} />
             <button className="mini" aria-label="Preview line" disabled={busy || previewing !== null || !voiceOk || !l.text.trim() || (studioOn && studio?.running === false)} onClick={() => preview(i)}>{previewing === i ? '…' : <Icon name="play" size={14} />}</button>

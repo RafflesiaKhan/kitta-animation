@@ -1,3 +1,4 @@
+import { STARTERS_3D } from '../../shared/people3d';
 import { cleanup, createEvent, fireEvent, render, screen } from '@testing-library/react';
 import { createRef } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -132,12 +133,12 @@ it('drags the end of an expression to set how long it lasts', () => {
   expect(result(onMarks).expressions[1]).toEqual({ startMs: 100, endMs: 1200, expression: 'happy' });
 });
 
-it('sets and resets the full point on the playhead frame without moving a pinned block', () => {
+it.each(['svg', '3d'])('sets and resets the full point on the playhead frame without moving a pinned %s block', kind => {
   const rig = { kind: 'svg-rig', id: 'haru', name: 'Haru', packVersion: 1, pack: fixturePack() } as const;
   const marks: Marks = { expressions: [{ startMs: 0, expression: 'neutral' }],
     actions: [{ startMs: 1059, endMs: 1721, gesture: 'point-up', exact: true }] };
   const change = vi.fn<(edit: (m: Marks) => Marks) => void>();
-  const draw = (m: Marks) => <AnimateStep character={rig}
+  const draw = (m: Marks) => <AnimateStep character={kind === '3d' ? STARTERS_3D[0].character : rig}
     timeline={{ ...timeline, durationMs: 1721, marks: m }} audioUrl={null}
     audioRef={{ current: audio }} onMarks={change} />;
   const { rerender } = render(draw(marks));

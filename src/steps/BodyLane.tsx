@@ -75,12 +75,12 @@ export function BodyLane({ palette, character, body, total, startX, onMarks, see
 
   const buttons = (
     <div className="body-tools">
-      {BODY_STATES.filter((id) => !is3D(character) || allowed.has(id)).map((id) => (
+      {BODY_STATES.map((id) => (
         <button key={id} className="mini" aria-label={'Add ' + id} disabled={!allowed.has(id)} onClick={() => add(id)}>
           + {id}
         </button>
       ))}
-      {!allowed.has('jump') && !is3D(character) && <small>Turn through recoil need a reference SVG character.</small>}
+      {!allowed.has('jump') && !is3D(character) && <small>Turn through recoil need a 3D or reference SVG character.</small>}
     </div>
   );
   const edit = (patch: Partial<BodyMark>) => save(body.map((m, i) => (i === selected ? { ...m, ...patch } : m)));
