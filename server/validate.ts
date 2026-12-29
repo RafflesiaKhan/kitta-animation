@@ -1,3 +1,4 @@
+import { validPointPeak } from '../shared/marks';
 import { rigOptions, type SvgRigCharacter } from '../shared/svg-rig';
 import { isRigMove, ALL_EXPRESSIONS, ALL_GESTURES, BODY_STATES } from '../shared/catalog';
 import { EXPRESSIONS, SIT_TRANSITION_MS } from '../shared/types';
@@ -24,6 +25,7 @@ function validMarks(marks: unknown, durationMs: number): boolean {
     (e.endMs === undefined || (i > 0 && num(e.endMs) && e.endMs > e.startMs && e.endMs <= durationMs)));
   const acOk = ac.every((a, i) => isObj(a) && num(a.startMs) && num(a.endMs) && typeof a.gesture === 'string' && a.gesture !== 'none' &&
     (ALL_GESTURES.includes(a.gesture) || !!actionFor(a.gesture) || isDeletedAction(a.gesture)) && (a.exact === undefined || a.exact === true) &&
+    (a.peakAt === undefined || (a.gesture === 'point-up' && validPointPeak(a.peakAt))) &&
     a.startMs >= (i === 0 ? 0 : (ac[i - 1].endMs as number)) && a.endMs > a.startMs && a.endMs <= durationMs);
   if (!exOk || !acOk) return false;
   const body = marks.body;

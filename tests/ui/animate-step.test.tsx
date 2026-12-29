@@ -3,6 +3,7 @@ import { createRef } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ExportStep } from '../../src/steps/ExportStep';
 import { AnimateStep } from '../../src/steps/AnimateStep';
+import { fixturePack } from '../../shared/svg-rig-fixture';
 import { STARTERS } from '../../shared/character/starters';
 import type { Marks, Timeline } from '../../shared/types';
 import { marksOf } from '../../shared/marks';
@@ -129,4 +130,31 @@ it('drags the end of an expression to set how long it lasts', () => {
   fireEvent.pointerDown(screen.getByTestId('end-expression-1'), { clientX: 200 }); // happy currently runs to 2000 ms
   fireEvent.pointerUp(window, { clientX: 120 }); // 80 px of 400 = 0.8 s shorter
   expect(result(onMarks).expressions[1]).toEqual({ startMs: 100, endMs: 1200, expression: 'happy' });
+});
+
+it('sets and resets the full point on the playhead frame without moving a pinned block', () => {
+  const rig = { kind: 'svg-rig', id: 'haru', name: 'Haru', packVersion: 1, pack: fixturePack() } as const;
+  const marks: Marks = { expressions: [{ startMs: 0, expression: 'neutral' }],
+    actions: [{ startMs: 1059, endMs: 1721, gesture: 'point-up', exact: true }] };
+  const change = vi.fn<(edit: (m: Marks) => Marks) => void>();
+  const draw = (m: Marks) => <AnimateStep character={rig}
+    timeline={{ ...timeline, durationMs: 1721, marks: m }} audioUrl={null}
+    audioRef={{ current: audio }} onMarks={change} />;
+  const { rerender } = render(draw(marks));
+  const block = screen.getByRole('button', { name: /point-up at/i });
+  fireEvent.focus(block);
+  expect(screen.getByText(/Peak 1.200 s/)).toBeTruthy();
+  const align = screen.getByRole('button', { name: 'Set peak at playhead' });
+  audio.currentTime = 1.71;
+  fireEvent.click(align);
+  expect(change).not.toHaveBeenCalled();
+  expect(screen.getByRole('status').textContent).toMatch(/playhead/i);
+  audio.currentTime = 1.275;
+  fireEvent.click(align);
+  const updated = change.mock.calls[0][0](marks);
+  expect(updated.actions[0]).toMatchObject(marks.actions[0]);
+  rerender(draw(updated));
+  expect(screen.getByText(/Peak 1.267 s/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Reset peak' }));
+  expect(change.mock.calls[1][0](updated)).toEqual(marks);
 });

@@ -11,7 +11,11 @@ export interface Line { text: string; startMs: number; endMs: number; expression
 // Hand-placed animation (the Animate step): an expression holds until the next one, or until its endMs, after which the
 // expression before it shows again; an action plays once over its clip.
 export interface ExpressionMark { startMs: number; endMs?: number; expression: AnyExpression }
-export interface ActionMark { startMs: number; endMs: number; gesture: Exclude<Gesture, 'none'>; exact?: true }
+export interface ActionMark {
+  startMs: number; endMs: number; gesture: Exclude<Gesture, 'none'>; exact?: true;
+  /** First full upward point as a fraction of this action, retained when moved or resized. */
+  peakAt?: number;
+}
 export interface BodyMark {
   startMs: number; endMs: number; state: BodyState; fromX: number; toX: number;
   /** Authored relative travel, ±0.3. Reapply it when the composition's starting x changes. */
@@ -44,6 +48,7 @@ export interface FrameState {
   body?: { action: SvgRigAction; progress: number; durationMs: number };
   /** Exact script tags use the catalog fallback even if a vector library action shares the tag's name. */
   exactGesture?: true;
+  gesturePeakAt?: number;
   /** Unsaved action preview, never accepted from export requests. */
   draftMotion?: import('./action-tracks').Tracks;
   timeMs?: number;

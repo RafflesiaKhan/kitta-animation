@@ -174,6 +174,10 @@ Approved files live in `data/motions/`. Earlier files with no `supports` field s
 
 ## Natural movement
 
+In the 2D studio, pausing or scrubbing a voiceover shows the matching export frame. An automatic phrase blink only starts if the eyes have time to reopen before the cut.
+
+For an SVG character, choose **Animate → Actions → point-up**. The small triangle marks the first frame with the finger fully raised. Select the block, pause on a word using the waveform, then choose **Set peak at playhead**. The lift changes speed while the block and its return stay in place. If the word is outside the available range, drag or resize the block first. **Reset peak** restores the original timing.
+
 While the character talks it nods slightly and moves its hands on stressed syllables, lifts its brows at the start of a phrase, tilts and sways a little, and blinks at uneven intervals and at the end of phrases. The amount follows the expression (sad slumps and moves less, excited bounces, confused tilts, worried clasps the hands). Gestures: wave, nod, look down, celebrate, shrug, think (hand on chin), point and explain (open palms). All of it comes from the lip-sync timing, so it works with every voice source and the exported video matches the preview.
 
 When a provider is overloaded or rate-limited, each line is retried for about 25 seconds before giving up; the error then suggests the other providers you have set up. The server terminal logs the provider's own error message for every failure.

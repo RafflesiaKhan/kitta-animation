@@ -17,6 +17,13 @@ describe('validateExport marks', () => {
     expect(validateExport(withMarks(ended))?.timeline.marks).toEqual(ended);
     expect(validateExport({ character, format, timeline: { durationMs: 1000, cues: [], lines: [] } })).not.toBeNull();
   });
+  it('accepts a bounded relative peak on point-up only', () => {
+    const request = (peakAt: unknown, gesture = 'point-up') =>
+      withMarks({ ...marks, actions: [{ startMs: 0, endMs: 1000, gesture, peakAt }] });
+    expect(validateExport(request(0.31))?.timeline.marks?.actions[0]).toHaveProperty('peakAt', 0.31);
+    for (const value of [0, -0.5, 1, NaN, '0.2']) expect(validateExport(request(value))).toBeNull();
+    expect(validateExport(request(0.3, 'wave'))).toBeNull();
+  });
   it.each([
     ['unknown expression', { ...marks, expressions: [{ startMs: 0, expression: 'not-a-face' }] }],
     ['first expression not at 0', { ...marks, expressions: [{ startMs: 100, expression: 'happy' }] }],

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { addAction, addExpression, expressionAt, marksFromLines, marksOf, moveAction, moveExpression, removeAction, removeExpression, resizeAction, resizeExpression } from '../../shared/marks';
+import { addAction, addExpression, setPointPeak, expressionAt, marksFromLines, marksOf, moveAction, moveExpression, removeAction, removeExpression, resizeAction, resizeExpression } from '../../shared/marks';
 import type { Line, Marks, Timeline } from '../../shared/types';
 
 const lines: Line[] = [
@@ -90,4 +90,14 @@ describe('expression length', () => {
     expect(addExpression(ended, 1500, 'sad').expressions.slice(1, 3)).toEqual([{ startMs: 1000, expression: 'angry' }, { startMs: 1500, expression: 'sad' }]);
     expect(addExpression(ended, 1000, 'sad').expressions[1]).toEqual({ startMs: 1000, endMs: 2000, expression: 'sad' }); // same start: swapped, length kept
   });
+});
+
+it('keeps the point peak relative to the block when moving and resizing it', () => {
+  const marks: Marks = { expressions: [], actions: [{ startMs: 200, endMs: 1200, gesture: 'point-up' }] };
+  const timed = setPointPeak(marks, 0, 0.31);
+  const moved = moveAction(timed, 0, 400, 2000);
+  expect(resizeAction(moved, 0, 1600, 2000).actions[0])
+    .toEqual({ startMs: 400, endMs: 1600, gesture: 'point-up', peakAt: 0.31 });
+  expect(setPointPeak(marks, 0, 0.99)).toBe(marks);
+  expect(marks.actions[0]).not.toHaveProperty('peakAt');
 });

@@ -135,6 +135,7 @@ export function frameAt(t: Timeline, ms: number, idleOffsetMs = 0, startX = 0.5,
   return {
     ...movement,
     ...(action?.exact ? { exactGesture: true as const } : {}),
+    ...(action?.peakAt !== undefined ? { gesturePeakAt: action.peakAt } : {}),
     timeMs: ms,
     expression,
     fromExpression,

@@ -297,7 +297,11 @@ main.animate .timeline { grid-column: 1 / -1; }
 .trigger { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 4px; border: 1px solid var(--sand); border-radius: var(--r-md); background: var(--cream); color: var(--ink); cursor: grab; font-size: 12px; line-height: 16px; font-weight: 600; text-transform: capitalize; }
 .trigger:hover { background: var(--accent-tint); border-color: var(--accent); }
 .trigger:active { cursor: grabbing; }
-.timeline-head { display: flex; align-items: center; gap: 16px; margin-bottom: 12px; }
+.timeline-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 12px; }
+.point-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.point-tools .mini { margin: 0; }
+.point-peak { position: absolute; bottom: 0; transform: translateX(-50%); border: 6px solid transparent; border-top: 0; border-bottom-color: var(--ink); pointer-events: none; }
+.selected .point-peak { border-bottom-color: var(--accent); }
 .clock { font: 600 14px/20px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink); }
 .tracks { position: relative; display: flex; flex-direction: column; gap: 6px; user-select: none; }
 .track { display: grid; grid-template-columns: 88px minmax(0, 1fr); align-items: center; gap: 8px; }
