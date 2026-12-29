@@ -57,13 +57,6 @@ export function withTaggedLines(s: State, startedAudioId: string, lines: Line[])
   return { ...s, timeline: { ...timeline, lines } };
 }
 
-// Preview uses body !== undefined for pixel dimensions. frameAt uses its truthiness
-// for the initial expression blend. Keep this sentinel strictly local to Preview.
-export function pictureTimeline(timeline: Timeline | null, kind: StudioComposition['background']['kind']) {
-  if (!timeline || kind !== 'picture' || timeline.marks?.body !== undefined) return timeline;
-  return { ...timeline, marks: { ...marksOf(timeline), body: null } as unknown as Marks };
-}
-
 export function App() {
   const [step, setStep] = useState(0);
   const [space, setSpace] = useSpace();
@@ -307,9 +300,8 @@ export function App() {
   const actor = motionFraming(state.character, state.timeline?.marks);
   const composition = state.composition ?? DEFAULT_COMPOSITION;
   const timeline = useMemo(() => timelineIn(space, state.timeline), [space, state.timeline]);
-  const previewTimeline = useMemo(() => pictureTimeline(timeline, composition.background.kind), [timeline, composition.background.kind]);
   const preview = in3D ? <Preview3D studio={studio} rooms={rooms3D.rooms} timeline={timeline} audioUrl={audioUrl} status={status} audioRef={audioRef} aspect={aspect} />
-    : <Preview character={actor} timeline={previewTimeline} audioUrl={audioUrl} status={status} audioRef={audioRef} composition={composition} aspect={aspect} onComposition={(next) => setState((s) => ({ ...s, composition: next }))} />;
+    : <Preview character={actor} timeline={timeline} audioUrl={audioUrl} status={status} audioRef={audioRef} composition={composition} aspect={aspect} onComposition={(next) => setState((s) => ({ ...s, composition: next }))} />;
   return (
     <div className="app">
       <header>
